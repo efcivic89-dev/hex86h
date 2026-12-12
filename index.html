@@ -1671,7 +1671,7 @@ function spawnAll(){
   G.stairs=G.cave?{x:startRoom.x+startRoom.w-1.5,y:startRoom.y+startRoom.h-1.5,portal:false,cave:true}:{x:bossRoom.x+bossRoom.w-1.5,y:bossRoom.y+bossRoom.h-1.5,portal:isPortal()};
   G.merchant={x:startRoom.x+1.5,y:startRoom.y+1.5,name:'行商人ハルド',stock:[]};
   spawnExtras();
-  if(G.cave)G.vdeco=[];else villageSetup();
+  FENCEB=[];GATEB=[];if(G.cave)G.vdeco=[];else villageSetup();
   for(let k=0;k<10;k++){const rar=pick(['normal','magic','magic','magic','magic','rare','rare','rare']);G.merchant.stock.push(genItem(G.alvl+1,{rar}));}
 }
 function genProps(){
@@ -2015,12 +2015,37 @@ function vilPush(m,ox,oy){
   if(mn===dl)m.x=z.x0-pd-.05;else if(mn===dr)m.x=z.x1+pd+.05;else if(mn===dt_)m.y=z.y0-pd-.05;else m.y=z.y1+pd+.05;
 }
 function steer(e,tx,ty,w){
+  if(e===P){const dv=fenceDetour(e.x,e.y,tx,ty);if(dv){tx=dv[0];ty=dv[1];}}
   if(los(e.x,e.y,tx,ty,w))return [tx,ty];
   const key=Math.floor(ty)*MW+Math.floor(tx);
   if(key!==pFkey||G.t-pFt>.5){bfs(Math.floor(tx),Math.floor(ty),pF,70);pFkey=key;pFt=G.t;}
   return descend(pF,e.x,e.y)||[tx,ty];
 }
-function moveEnt(e,dx,dy){const nx=e.x+dx;if(!hitWall(nx,e.y,e.r))e.x=nx;const ny=e.y+dy;if(!hitWall(e.x,ny,e.r))e.y=ny;}
+/* ---- 村の柵：門(gate)以外は通れない。プレイヤーは柵に沿って滑り、クリック移動は門まで回り込む ---- */
+let FENCEB=[],GATEB=[];
+function segD(px,py,ax,ay,bx,by){const vx=bx-ax,vy=by-ay,l2=vx*vx+vy*vy||1;let t=((px-ax)*vx+(py-ay)*vy)/l2;t=t<0?0:t>1?1:t;return Math.hypot(px-(ax+vx*t),py-(ay+vy*t));}
+function fenceHit(x,y,ox,oy){
+  for(const q of FENCEB){const dn=segD(x,y,q.x,q.y,q.ex,q.ey);if(dn<.3&&dn<segD(ox,oy,q.x,q.y,q.ex,q.ey))return true;}
+  return false;
+}
+function segX(ax,ay,bx,by,cx,cy,dx,dy){const d=(bx-ax)*(dy-cy)-(by-ay)*(dx-cx);if(Math.abs(d)<1e-9)return false;const t=((cx-ax)*(dy-cy)-(cy-ay)*(dx-cx))/d,u=((cx-ax)*(by-ay)-(cy-ay)*(bx-ax))/d;return t>0&&t<1&&u>0&&u<1;}
+function fenceDetour(px,py,tx,ty){
+  if(!FENCEB.length)return null;
+  if(inVil(px,py,0)===inVil(tx,ty,0))return null;  /* 村の内か外か、同じ側なら柵は関係ない */
+  let best=null,bd=1e9;for(const g of GATEB){const d=Math.hypot(g.x-px,g.y-py)+Math.hypot(g.x-tx,g.y-ty);if(d<bd){bd=d;best=g;}}
+  if(!best)return null;
+  if(Math.hypot(best.x-px,best.y-py)<1.3){  /* 門の前：柵の向こう側（出る時は外、入る時は中）へ抜ける */
+    const z=vzone();let ox=best.x-(z?(z.x0+z.x1)/2:px),oy=best.y-(z?(z.y0+z.y1)/2:py);
+    if(Math.abs(ox)>Math.abs(oy)){oy=0;ox=Math.sign(ox)||1;}else{ox=0;oy=Math.sign(oy)||1;}
+    const inside=z?inVil(px,py,0):true,sg=inside?1:-1;
+    return [best.x+ox*sg*2.6,best.y+oy*sg*2.6];}
+  return [best.x,best.y];
+}
+function moveEnt(e,dx,dy){
+  const fz=(e===P&&FENCEB.length)?1:0;
+  const nx=e.x+dx;if(!hitWall(nx,e.y,e.r)&&!(fz&&fenceHit(nx,e.y,e.x,e.y)))e.x=nx;
+  const ny=e.y+dy;if(!hitWall(e.x,ny,e.r)&&!(fz&&fenceHit(e.x,ny,e.x,e.y)))e.y=ny;
+}
 function walk(e,wx,wy,spd,dt){
   const dx=wx-e.x,dy=wy-e.y,d=Math.hypot(dx,dy);if(d<.001)return d;const s=Math.min(d,spd*dt);
   e.face=Math.atan2(dy,dx);moveEnt(e,dx/d*s,dy/d*s);e.moving=true;return d;
@@ -5283,9 +5308,10 @@ function villageFence(r){
   const edge=(ax,ay,bx,by,ox,oy)=>{const n=Math.max(1,Math.round(Math.hypot(bx-ax,by-ay)));const seg=[];
     for(let i=0;i<n;i++){const t0=i/n,t1=(i+1)/n,mx=ax+(bx-ax)*(t0+t1)/2+ox*.8,my=ay+(by-ay)*(t0+t1)/2+oy*.8;
       seg.push({x:ax+(bx-ax)*t0,y:ay+(by-ay)*t0,ex:ax+(bx-ax)*t1,ey:ay+(by-ay)*t1,op:!isWall(Math.floor(mx),Math.floor(my)),mid:Math.abs(i+.5-n/2)});}
-    const op=seg.filter(q=>q.op).sort((a,b)=>a.mid-b.mid);op.forEach((q,i)=>{q.gate=i<3;});
+    const op=seg.filter(q=>q.op).sort((a,b)=>a.mid-b.mid);op.forEach((q,i)=>{q.gate=i<5;});
     for(const q of seg)pts.push(q);};
   edge(x0,y0,x1,y0,0,-1);edge(x1,y0,x1,y1,1,0);edge(x1,y1,x0,y1,0,1);edge(x0,y1,x0,y0,-1,0);
+  FENCEB=pts.filter(q=>!q.gate);GATEB=pts.filter(q=>q.gate).map(q=>({x:(q.x+q.ex)/2,y:(q.y+q.ey)/2}));
   pts.forEach((q,i)=>{G.vdeco.push({kind:'fence',x:q.x,y:q.y,ex:q.ex,ey:q.ey,gate:!!q.gate,pg:!!(pts[(i+pts.length-1)%pts.length].gate),i:i});});
 }
 function caveObj(){return G.objs.find(o=>o.kind==='cave');}
