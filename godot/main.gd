@@ -94,6 +94,12 @@ var testing := false
 var save_t := 0.0
 var touch_mode := false
 var mm_tex: ImageTexture
+var specials: Array = []
+var test_ev := ""
+var ev_t := 22.0
+var flash := 0.0
+var shake := 0.0
+var hb_t := 0.0
 var minimap: Control
 var stick_id := -1
 var stick_o := Vector2.ZERO
@@ -160,6 +166,8 @@ func _ready() -> void:
 			start_floor = int(a.substr(8))
 		elif a.begins_with("--diff="):
 			diff = int(a.substr(7))
+		elif a.begins_with("--ev="):
+			test_ev = a.substr(5)
 		elif a == "--touch":
 			touch_mode = true
 			stick_id = 0
@@ -215,6 +223,8 @@ func _ready() -> void:
 		php = pmaxhp
 		pmp = pmaxmp
 	_test_setup()
+	if test_ev != "":
+		fire_event(test_ev)
 	if near_n > 0:
 		_pack_near(near_n)
 	ptarget = ppos
@@ -234,6 +244,8 @@ func _pack_near(n: int) -> void:
 
 # ---------- 階層の切り替え ----------
 func enter_floor(f: int) -> void:
+	specials.clear()
+	ev_t = 20.0
 	floor_no = clampi(f, 1, Areas.FLOORS)
 	var a: Array = Areas.area(floor_no)
 	pal = Areas.PAL[a[0]]
@@ -288,6 +300,103 @@ func boss_hurt(d: float) -> void:
 		for k in 4:
 			ground.append({"p": boss["p"] + Vector2(rng.randf_range(-2.5, 2.5), rng.randf_range(-2.5, 2.5)),
 				"item": Items.make(rng, area_lvl + 2, Items.pick_rarity(rng, drop_bonus * 10.0))})
+
+# ---------- 恐怖イベント（ブラウザ版と同じ内容を移植）----------
+func special_hurt(sp: Dictionary, d: float) -> void:
+	sp["hp"] -= d * dmg_mult
+	sp["flash"] = 0.12
+	if sp["hp"] <= 0.0:
+		kills += 1
+		if rng.randf() < 0.5:
+			ground.append({"p": sp["p"], "item": Items.make(rng, area_lvl, Items.pick_rarity(rng, drop_bonus * 2.0))})
+
+func _in_village() -> bool:
+	return ppos.distance_to(village_c) < 10.0
+
+func fire_event(kind: String) -> void:
+	if kind == "dash":
+		# 凝視する影：遠くで立ち尽くして凝視 → 心音が速まる → 突然、通常の約4.4倍の速さで突進
+		var a := rng.randf() * TAU
+		var p := ppos + Vector2.from_angle(a) * 12.5
+		for k in 8:
+			if walkable(p.x, p.y):
+				break
+			a += 0.7
+			p = ppos + Vector2.from_angle(a) * 12.5
+		if not walkable(p.x, p.y):
+			return
+		specials.append({"p": p, "hp": 70.0 * (1.0 + 0.1 * floor_no) * Areas.DHP[diff], "state": "stare", "t": 3.0 + rng.randf() * 1.5, "spd": 0.0, "name": "凝視する影", "cd": 0.0, "flash": 0.0})
+		flash = 0.14
+	elif kind == "behind":
+		# 背後の気配：何も言わず、すぐ後ろに現れる
+		msg_text = "……すぐ後ろに"
+		msg_t = 2.0
+		var a2 := (iso(ppos + last_dir) - iso(ppos)).angle() + PI
+		var back := ppos - last_dir.normalized() * 3.0
+		if not walkable(back.x, back.y):
+			back = ppos + Vector2.from_angle(a2) * 2.0
+		if not walkable(back.x, back.y):
+			return
+		specials.append({"p": back, "hp": 90.0 * (1.0 + 0.1 * floor_no) * Areas.DHP[diff], "state": "wait", "t": 1.4, "spd": 4.4, "name": "背後の影", "cd": 0.0, "flash": 0.0})
+		shake = 0.3
+		flash = 0.2
+
+func _update_events(dt: float) -> void:
+	flash = maxf(0.0, flash - dt)
+	shake = maxf(0.0, shake - dt)
+	cam.offset = Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0)) * shake * 14.0
+	# 次のイベントまでの間隔（村の中・ボス戦中は起こさない）
+	var boss_near: bool = (not boss.is_empty()) and boss["alive"] and ppos.distance_to(boss["p"]) < 16.0
+	if not _in_village() and not boss_near and specials.size() < 2:
+		ev_t -= dt
+		if ev_t <= 0.0:
+			ev_t = rng.randf_range(20.0, 45.0)
+			fire_event("dash" if rng.randf() < 0.55 else "behind")
+	var nearest := 99.0
+	var i := specials.size() - 1
+	while i >= 0:
+		var sp: Dictionary = specials[i]
+		sp["flash"] = maxf(0.0, sp["flash"] - dt)
+		if sp["hp"] <= 0.0:
+			specials.remove_at(i)
+			i -= 1
+			continue
+		var d: Vector2 = ppos - sp["p"]
+		var l := d.length()
+		nearest = minf(nearest, l)
+		if sp["state"] == "stare":
+			sp["t"] -= dt
+			if sp["t"] <= 0.0:
+				sp["state"] = "rush"
+				sp["spd"] = ENEMY_SPEED * 4.4
+				sp["name"] = "疾走する影"
+				flash = 0.3
+				shake = 0.35
+				add_ring(sp["p"], 4.0, 0.5, Color(1.0, 0.2, 0.2))
+		elif sp["state"] == "wait":
+			sp["t"] -= dt
+			if sp["t"] <= 0.0:
+				sp["state"] = "rush"
+		elif sp["state"] == "rush":
+			sp["cd"] = maxf(0.0, sp["cd"] - dt)
+			if l > 1.3:
+				var np: Vector2 = sp["p"] + d / l * sp["spd"] * dt
+				if walkable(np.x, np.y):
+					sp["p"] = np
+				else:
+					sp["p"] += d / l * sp["spd"] * dt * 0.35
+			elif sp["cd"] <= 0.0 and not _in_village():
+				sp["cd"] = 0.9
+				php = maxf(0.0, php - 18.0 * Areas.DDMG[diff] * (1.0 + 0.05 * float(floor_no)) * def_k)
+				shake = maxf(shake, 0.15)
+				flash = maxf(flash, 0.12)
+		i -= 1
+	# 心音：凝視する影が近いほど速くなる
+	if nearest < 16.0:
+		hb_t -= dt
+		if hb_t <= 0.0:
+			hb_t = clampf(nearest / 16.0 * 0.9, 0.3, 0.9)
+			flash = maxf(flash, 0.05)
 
 func _update_boss(dt: float) -> void:
 	if not boss.is_empty() and boss["alive"]:
@@ -625,6 +734,10 @@ func hit_circle(c: Vector2, r: float, dmg: float, slow: float = 0.0, pull: float
 	if not boss.is_empty() and boss["alive"] and boss["p"].distance_to(c) <= r + 1.2:
 		boss_hurt(dmg)
 		n += 1
+	for sp in specials:
+		if sp["hp"] > 0.0 and sp["p"].distance_to(c) <= r + 0.9:
+			special_hurt(sp, dmg)
+			n += 1
 	return n
 
 func add_ring(c: Vector2, r: float, dur: float, col: Color, ang: float = 0.0, arc: float = 0.0) -> void:
@@ -674,6 +787,10 @@ func use_skill(slot: int, target: Vector2) -> void:
 				var bv: Vector2 = boss["p"] - ppos
 				if bv.length() <= float(sk["r"]) + 1.2 and (arc >= 6.0 or absf(angle_difference(ang, bv.angle())) <= arc * 0.5 + 0.3):
 					boss_hurt(float(sk["dmg"]) * float(hits))
+			for sp in specials:
+				var sv: Vector2 = sp["p"] - ppos
+				if sp["hp"] > 0.0 and sv.length() <= float(sk["r"]) + 0.9 and (arc >= 6.0 or absf(angle_difference(ang, sv.angle())) <= arc * 0.5 + 0.3):
+					special_hurt(sp, float(sk["dmg"]) * float(hits))
 			add_ring(ppos, sk["r"], 0.25, col, ang, arc)
 		"proj":
 			projs.append({"p": ppos + dir * 0.6, "v": dir * sk["spd"], "life": sk["life"], "dmg": sk["dmg"], "r": sk["r"],
@@ -872,6 +989,7 @@ func _process(dt: float) -> void:
 		elif atk_target == -1:
 			ptarget = g
 			moving = true
+	_update_events(dt)
 	_touch_update()
 	_update_player(dt)
 	_update_boss(dt)
@@ -1008,6 +1126,7 @@ func _update_player(dt: float) -> void:
 	if l < 0.15:
 		moving = false
 		return
+	last_dir = d / l
 	face = (iso(ppos + d / l) - iso(ppos)).angle()
 	var step := minf(l, WALK_SPEED * dt)
 	var nx := ppos + d / l * step
@@ -1031,6 +1150,16 @@ func _update_effects(dt: float) -> void:
 				p["pierce"] -= 1
 			else:
 				dead = true
+		if not dead:
+			for sp in specials:
+				if sp["hp"] > 0.0 and not p["hit"].has(sp) and p["p"].distance_to(sp["p"]) <= p["r"] + 0.8:
+					p["hit"][sp] = true
+					special_hurt(sp, p["dmg"])
+					if p["pierce"] > 0:
+						p["pierce"] -= 1
+					else:
+						dead = true
+						break
 		if not dead:
 			for e in query(p["p"], p["r"]):
 				if p["hit"].has(e):
@@ -1216,6 +1345,22 @@ func draw_actors(n: Node2D) -> void:
 		n.draw_circle(Vector2.ZERO, 14.0, Color(1.0, 0.8, 0.3, 0.3))
 		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		n.draw_string(font, sc + Vector2(-20, -20), "階段", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 0.9, 0.5))
+	# 影の者たち（恐怖イベント）
+	for sp in specials:
+		var sc2 := iso(sp["p"])
+		n.draw_set_transform(sc2, 0.0, Vector2(1.0, 0.42))
+		n.draw_circle(Vector2.ZERO, 15.0, Color(0, 0, 0, 0.5))
+		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		var body := Color(0.05, 0.04, 0.07) if sp["flash"] <= 0.0 else Color(0.8, 0.8, 0.9)
+		var stretch := 1.0 if sp["state"] != "rush" else 0.9
+		n.draw_colored_polygon(PackedVector2Array([sc2 + Vector2(-9, 0), sc2 + Vector2(9, 0), sc2 + Vector2(6, -52 * stretch), sc2 + Vector2(-6, -52 * stretch)]), body)
+		n.draw_circle(sc2 + Vector2(0, -58 * stretch), 7.0, Color(0.78, 0.76, 0.8) if sp["state"] == "stare" else Color(0.18, 0.15, 0.2))
+		var eye := Color(1.0, 0.1, 0.1) if sp["state"] == "rush" else Color(1.0, 0.95, 0.8)
+		n.draw_circle(sc2 + Vector2(-2.5, -59 * stretch), 1.6, eye)
+		n.draw_circle(sc2 + Vector2(2.5, -59 * stretch), 1.6, eye)
+		if sp["state"] == "rush":
+			for q in 3:
+				n.draw_line(sc2 + Vector2(0, -30) - (iso(ppos) - sc2).normalized() * (10.0 + q * 8.0), sc2 + Vector2(0, -30), Color(0.6, 0.1, 0.15, 0.4 - q * 0.1), 3.0)
 	# ボス
 	if not boss.is_empty() and boss["alive"]:
 		_draw_boss(n, font)
@@ -1386,6 +1531,8 @@ class Hud extends Control:
 		var cn: String = Heroes.CLASSES[main.cls]["name"]
 		draw_string(font, Vector2(x0 + 310, y0 + 24), "職業: " + cn + "  (F1〜F7 / Tab)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.9, 0.85, 0.7))
 		draw_string(font, Vector2(14, 26), "FPS %d   敵 %d / %d   倒した数 %d   （1〜0キー: 敵 ×1〜×10）" % [int(main.fps_avg), main._alive(), main.e_count, main.kills], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.9, 0.85, 0.7))
+		if main.flash > 0.0:
+			draw_rect(Rect2(Vector2.ZERO, vs), Color(0.6, 0.0, 0.0, minf(0.5, main.flash * 1.4)))
 		var ar: Array = Areas.area(main.floor_no)
 		draw_string(font, Vector2(14, 70), "ACT%d %s ・ %s ・ 階層 %d/%d  ［ ］キーで階層移動" % [ar[0], ar[1], Areas.DIFF_N[main.diff], main.floor_no, Areas.FLOORS], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.85, 0.75, 0.5))
 		if main.banner_t > 0.0:

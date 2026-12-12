@@ -50,6 +50,17 @@ static func pick_rarity(rng: RandomNumberGenerator, bonus: float) -> String:
 			return r
 	return "normal"
 
+## ディアブロ2の名品（ユニーク/エリートで一定確率で出る）  [名前, ボーナス]
+const FAMOUS := {
+	"armor": [["バルログスキン", {"def": 60, "life": 60, "dpct": 0}], ["ヴァイパーマギの皮", {"def": 40, "mp": 50, "life": 20}]],
+	"helm": [["ハーレクインクレスト", {"def": 35, "life": 50, "mp": 50, "dpct": 10}]],
+	"weapon": [["ウインドフォース", {"dmg": 40, "dpct": 25}], ["グリーフ", {"dmg": 55, "dpct": 30}], ["デスウェブ", {"dmg": 25, "mp": 60, "dpct": 25}]],
+	"ring": [["ストーン・オブ・ジョーダン", {"mp": 45, "dpct": 12}], ["ブルカトスの結婚指輪", {"life": 55, "dpct": 8}], ["レイヴンフロスト", {"mp": 25, "def": 20, "dpct": 6}]],
+	"amulet": [["マラのカレイドスコープ", {"life": 40, "mp": 40, "def": 25, "dpct": 10}]],
+	"boots": [["ウォートラベラー", {"def": 28, "life": 30, "dpct": 6}]],
+	"gloves": [["マジフィスト", {"def": 18, "mp": 30, "dpct": 10}], ["ヴェノムグリップ", {"def": 20, "life": 25, "dpct": 12}]]
+}
+
 static func make(rng: RandomNumberGenerator, ilvl: int, rar: String, slot: String = "") -> Dictionary:
 	if slot == "":
 		slot = SLOTS[rng.randi() % SLOTS.size()]
@@ -81,13 +92,23 @@ static func make(rng: RandomNumberGenerator, ilvl: int, rar: String, slot: Strin
 	elif rar == "unique":
 		var u: Array = UNIQ[slot]
 		nm = u[rng.randi() % u.size()]
+		nm = _famous(rng, it, slot, mul, nm)
 	elif rar == "set":
 		nm = "旅人の" + nm
 	elif rar == "elite":
 		var u2: Array = UNIQ[slot]
-		nm = "【極】" + u2[rng.randi() % u2.size()]
+		nm = _famous(rng, it, slot, mul, "【極】" + u2[rng.randi() % u2.size()])
 	it["name"] = nm
 	return it
+
+static func _famous(rng: RandomNumberGenerator, it: Dictionary, slot: String, mul: float, fallback: String) -> String:
+	if FAMOUS.has(slot) and rng.randf() < 0.35:
+		var f: Array = FAMOUS[slot][rng.randi() % FAMOUS[slot].size()]
+		var bonus: Dictionary = f[1]
+		for k in bonus:
+			it[k] += int(round(float(bonus[k]) * mul * 0.5))
+		return str(f[0])
+	return fallback
 
 static func color_of(it: Dictionary) -> Color:
 	return RAR[it["rar"]]["col"]
