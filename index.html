@@ -391,7 +391,7 @@ body.mob .chint{font-size:10px;margin:2px 0}body.mob .csec{margin:6px 0 3px;font
 .cview{overflow:hidden;flex:1;border-radius:14px}
 .ctrack{display:flex}.ctrack.anim{transition:transform .4s cubic-bezier(.22,.8,.3,1)}
 .cslide{flex:0 0 100%;box-sizing:border-box;display:flex;gap:18px;align-items:center;padding:14px 18px;border:1px solid rgba(217,180,106,.35);border-radius:14px;background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(0,0,0,.3));text-align:left}
-.cslide .cav{width:170px;height:140px;flex:none}
+.cslide .cav{width:220px;height:180px;flex:none}
 .cslide .cport{width:150px;height:200px;object-fit:cover;border-radius:10px;border:1px solid rgba(217,180,106,.6);box-shadow:0 0 18px rgba(0,0,0,.7);flex:none}
 @media (max-width:640px){.cslide .cport{width:110px;height:146px}}
 .cslide .cbody{flex:1;min-width:0}
@@ -1106,8 +1106,8 @@ function showClassSelect(mm){
   <div class="cdots" id="cdots">${ids.map(()=>'<i></i>').join('')}</div>
   <div class="btns cbt"><button class="btn pri" id="cstart" data-act="cls" data-c="${order[0]}" data-m="${mm?1:0}">この職業ではじめる</button><button class="btn ghost" data-act="back">戻る</button></div></div>`);
   const tr=document.getElementById('ctrack');if(!tr)return;let busy=false;
-  {const t0=performance.now();const loop=()=>{if(!tr.isConnected)return;const t=(performance.now()-t0)/1000;
-    for(const el of [tr.children[0],tr.children[1],tr.lastElementChild]){const cv=el&&el.querySelector('canvas.cav');if(cv)clsAnimDraw(cv,cv.dataset.cav,t);}
+  {let pn=performance.now(),t=0;const loop=()=>{if(!tr.isConnected)return;const nw=performance.now();t+=Math.min(.05,(nw-pn)/1000);pn=nw;/* 時間は一定の速さで進める（処理が重くても急に速くならない） */
+    for(const el of (busy?[tr.children[0],tr.children[1],tr.lastElementChild]:[tr.children[0]])){const cv=el&&el.querySelector('canvas.cav');if(cv)clsAnimDraw(cv,cv.dataset.cav,t);}
     requestAnimationFrame(loop);};loop();}
   const cur=()=>tr.firstElementChild.dataset.c;
   const upd=()=>{const c=cur();CSEL=ids.indexOf(c);const b=document.getElementById('cstart');if(b)b.dataset.c=c;
@@ -14393,20 +14393,22 @@ function clsAnimDraw(cv,cls,t){
   const sv={ctx:ctx,P:P,W:W,H:H,cx:cam.x,cy:cam.y,t:G.t};
   try{
     if(!cv._b)cv._b=newPlayer(cls);const base=cv._b;
-    const T=t%6.6,walk=T<1.4,s1=(T-2)/.55,s2=(T-3.7)/.55,cast=(T>=2&&T<3.4)?0:(T>=3.7&&T<5.1)?1:-1;
+    const T=t%8.4,walk=false,s1=(T-2)/.55,s2=(T-5)/.55,cast=(T>=2&&T<3.4)?0:(T>=5&&T<6.4)?1:-1;
     const ph=cast===0?s1:cast===1?s2:-1,melee=(cls==='warrior'||cls==='assassin');
     const pw=ph>=0&&ph<1?ph:-1;
     ctx=g;g.setTransform(2,0,0,2,0,0);g.clearRect(0,0,cw,ch);
-    const bg=g.createRadialGradient(cw/2,ch*.78,5,cw/2,ch*.78,95);bg.addColorStop(0,'rgba(190,130,60,.28)');bg.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=bg;g.fillRect(0,0,cw,ch);
+    const fl=.8+Math.sin(t*7.3)*.1+Math.sin(t*12.9+1)*.07,fr=.8+Math.sin(t*6.1+2)*.1+Math.sin(t*11.3)*.07;
+    for(const [lx,k] of [[18,fl],[cw-18,fr]]){const lg=g.createRadialGradient(lx,ch*.35,2,lx,ch*.35,120*k);lg.addColorStop(0,'rgba(255,150,60,'+(.34*k)+')');lg.addColorStop(1,'rgba(255,120,40,0)');g.fillStyle=lg;g.fillRect(0,0,cw,ch);g.fillStyle='rgba(255,200,120,'+(.8*k)+')';g.beginPath();g.ellipse(lx,ch*.35,3,5*k,0,0,6.2832);g.fill();}
+    const bg=g.createRadialGradient(cw/2,ch*.78,5,cw/2,ch*.78,100);bg.addColorStop(0,'rgba(200,130,60,'+(.3*(fl+fr)/1.6)+')');bg.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=bg;g.fillRect(0,0,cw,ch);
     g.fillStyle='rgba(0,0,0,.4)';g.beginPath();g.ellipse(cw/2,ch*.8+1,26,7,0,0,6.2832);g.fill();
     W=cw;H=ch;cam.x=0;cam.y=20*TH/2+H/2-ch*.8;G.t=t;
     P=Object.assign(Object.create(base),{x:10,y:10,face:.95,anim:walk?t*3.4:0,moving:walk,dead:false,god:0,slow:0,freeze:0,pull:null,pois:null,target:null,curseImm:0,amp:0,swing:pw>=0?.45*(1-pw):0,swD:.45,swk:melee?'m':'c',swc:cls==='mage'?'255,150,50':cls==='healer'?'255,235,150':cls==='necromancer'?'170,100,255':cls==='archer'?'255,240,200':'255,240,200',spin:0,hp:100});
-    g.save();g.translate(cw/2,ch*.8);g.scale(1.3,1.3);g.translate(-cw/2,-ch*.8);
+    g.save();g.translate(cw/2,ch*.8);g.scale(1.5,1.5);g.translate(-cw/2,-ch*.8);
     drawPlayer();
-    const X=cw/2,Y=ch*.8,a=cast===0?(T-2)/.8:cast===1?(T-3.7)/.8:-1,aa=cast===0?a:-1,bb=cast===1?a:-1;
-    const F=CAV_FX[cls];if(F)F(g,X,Y,cast===0?clamp((T-2.1)/.6,0,1.2):-1,cast===1?clamp((T-3.8)/.6,0,1.2):-1,t);
+    const X=cw/2,Y=ch*.8,a=cast===0?(T-2)/.8:cast===1?(T-5)/.8:-1,aa=cast===0?a:-1,bb=cast===1?a:-1;
+    const F=CAV_FX[cls];if(F)F(g,X,Y,cast===0?clamp((T-2.1)/.6,0,1.2):-1,cast===1?clamp((T-5.1)/.6,0,1.2):-1,t);
     g.restore();
-    const nm=(CAV_SK[cls]||[])[cast>=0?cast:0];if(cast>=0&&nm){const al=cast===0?clamp(1-Math.abs(T-2.7)/.9,0,1):clamp(1-Math.abs(T-4.4)/.9,0,1);g.globalAlpha=al;textOut('◆ '+nm,cw/2,16,'#ffe9a8','800 14px '+SERIF,'center');g.globalAlpha=1;}
+    const nm=(CAV_SK[cls]||[])[cast>=0?cast:0];if(cast>=0&&nm){const al=cast===0?clamp(1-Math.abs(T-2.7)/.9,0,1):clamp(1-Math.abs(T-5.7)/.9,0,1);g.globalAlpha=al;textOut('◆ '+nm,cw/2,16,'#ffe9a8','800 14px '+SERIF,'center');g.globalAlpha=1;}
   }catch(e){}
   finally{ctx=sv.ctx;P=sv.P;W=sv.W;H=sv.H;cam.x=sv.cx;cam.y=sv.cy;G.t=sv.t;}
 }
