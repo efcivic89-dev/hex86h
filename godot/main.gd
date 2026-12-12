@@ -94,6 +94,18 @@ var quest_open := false
 var portal_on := false
 var portal_a := Vector2.ZERO
 var portal_cd := 0.0
+var mode := ""  # "" = 通常 / "cow" = 牛の牧場 / "ghost" = 幽冥の線路
+var ret_floor := 1
+var ret_pos := Vector2.ZERO
+var tickets := 0
+var gate_on := false
+var gate_p := Vector2.ZERO
+var gate_cd := 0.0
+var train := {}
+var train_last := -999.0
+var e_el := PackedByteArray()
+const TRL := 26.0
+const TRC := 2.3
 var boss_c := Vector2.ZERO
 var boss := {}
 var stairs_on := false
@@ -243,6 +255,8 @@ func _ready() -> void:
 		picks = int(sv.get("picks", 0))
 		sp_kills = int(sv.get("spk", 0))
 		kills = int(sv.get("kills", 0))
+		tickets = int(sv.get("tk", 0))
+		mode = ""
 		bag = sv.get("bag", bag)
 		bag.resize(BAG_N)
 		recalc()
@@ -263,6 +277,20 @@ func _ready() -> void:
 	elif test_ui == "tp":
 		ppos = ppos + Vector2(8, 0)
 		use_portal()
+		ppos = ppos + Vector2(4, 0)
+	elif test_ui == "cow" or test_ui == "ghost":
+		enter_special(test_ui)
+		ppos = Vector2(20.5, 20.5)
+	elif test_ui == "train" or test_ui == "train2":
+		ppos = boss_c
+		train_last = -999.0
+		train_start()
+		if not train.is_empty():
+			train["t"] = 19.0 if test_ui == "train" else 25.0
+	elif test_ui == "gate":
+		tickets = 2
+		ppos = ppos + Vector2(8, 0)
+		use_ticket()
 		ppos = ppos + Vector2(4, 0)
 	if test_ev != "":
 		fire_event(test_ev)
@@ -292,8 +320,14 @@ func enter_floor(f: int) -> void:
 	floor_no = clampi(f, 1, Areas.FLOORS)
 	var a: Array = Areas.area(floor_no)
 	pal = Areas.PAL[a[0]]
+	if mode == "cow":
+		pal = {"fl": Color(0.30, 0.40, 0.22), "wl": Color(0.14, 0.10, 0.07), "en": Color(1, 1, 1), "bg": Color(0.06, 0.08, 0.05)}
+	elif mode == "ghost":
+		pal = {"fl": Color(0.16, 0.24, 0.26), "wl": Color(0.05, 0.09, 0.10), "en": Color(0.6, 1.0, 0.85), "bg": Color(0.02, 0.05, 0.06)}
 	RenderingServer.set_default_clear_color(pal["bg"])
-	rng.seed = 20261213 + floor_no * 131 + diff * 7919
+	rng.seed = 20261213 + floor_no * 131 + diff * 7919 + (99991 if mode != "" else 0)
+	train = {}
+	gate_on = false
 	ground.clear()
 	projs.clear()
 	rings.clear()
@@ -303,11 +337,18 @@ func enter_floor(f: int) -> void:
 	stairs_on = false
 	area_lvl = Areas.area_lvl(floor_no, diff)
 	drop_bonus = 1.0 + float(floor_no) * 0.12 + float(diff) * 0.8
-	_gen_map()
+	if mode == "":
+		_gen_map()
+	else:
+		_gen_special()
 	_build_floor()
 	_build_enemies()
 	_spawn_boss()
-	_spawn_npcs()
+	if mode == "":
+		_spawn_npcs()
+	else:
+		npcs = []
+		stalls = []
 	moving = false
 	ptarget = ppos
 	atk_target = -1
@@ -333,7 +374,14 @@ func _spawn_npcs() -> void:
 func _spawn_boss() -> void:
 	var a: Array = Areas.area(floor_no)
 	var mx: float = 1500.0 * float(a[4]) * (1.0 + 0.1 * float(floor_no)) * Areas.DHP[diff]
-	boss = {"p": boss_c, "hp": mx, "max": mx, "name": a[3], "alive": true, "nova": 4.0, "tele": 0.0}
+	var bn: String = a[3]
+	if mode == "cow":
+		bn = "牛王"
+		mx *= 1.6
+	elif mode == "ghost":
+		bn = "幽冥の車掌"
+		mx *= 1.2
+	boss = {"p": boss_c, "hp": mx, "max": mx, "name": bn, "alive": true, "nova": 4.0, "tele": 0.0}
 
 func boss_hurt(d: float) -> void:
 	if boss.is_empty() or not boss["alive"]:
@@ -350,6 +398,16 @@ func boss_hurt(d: float) -> void:
 		for k in 4:
 			ground.append({"p": boss["p"] + Vector2(rng.randf_range(-2.5, 2.5), rng.randf_range(-2.5, 2.5)),
 				"item": Items.make(rng, area_lvl + 2, Items.pick_rarity(rng, drop_bonus * 10.0))})
+		if mode == "ghost":
+			tickets += 1
+			msg_text = "車掌が切符を落とした（切符 %d枚）  階段が現れた" % tickets
+		elif mode == "cow":
+			for k in 6:
+				ground.append({"p": boss["p"] + Vector2(rng.randf_range(-3.0, 3.0), rng.randf_range(-3.0, 3.0)),
+					"item": Items.make(rng, area_lvl + 4, Items.pick_rarity(rng, drop_bonus * 25.0))})
+		elif rng.randf() < 0.25:
+			tickets += 1
+			msg_text += "  牛の切符を拾った（%d枚）" % tickets
 
 # ---------- 恐怖イベント（ブラウザ版と同じ内容を移植）----------
 func special_hurt(sp: Dictionary, d: float) -> void:
@@ -402,7 +460,10 @@ func _update_events(dt: float) -> void:
 		ev_t -= dt
 		if ev_t <= 0.0:
 			ev_t = rng.randf_range(20.0, 45.0)
-			fire_event("dash" if rng.randf() < 0.55 else "behind")
+			if rng.randf() < 0.25 and mode == "":
+				train_start()
+			else:
+				fire_event("dash" if rng.randf() < 0.55 else "behind")
 	var nearest := 99.0
 	var i := specials.size() - 1
 	while i >= 0:
@@ -477,7 +538,9 @@ func _update_boss(dt: float) -> void:
 		pmp = minf(pmaxmp, pmp + pmaxmp * 0.25 * dt)
 	# 階段
 	if stairs_on and ppos.distance_to(boss_c) < 1.4:
-		if floor_no >= Areas.FLOORS:
+		if mode != "":
+			leave_special()
+		elif floor_no >= Areas.FLOORS:
 			diff = mini(2, diff + 1)
 			enter_floor(1)
 			msg_text = "全ACTを制覇！  %s へ" % Areas.DIFF_N[diff]
@@ -512,10 +575,10 @@ func _test_setup() -> void:
 
 # ---------- セーブ（端末内: user://save.dat）----------
 func save_game(force_cloud: bool = false) -> void:
-	if testing or max_mode:
+	if testing or max_mode or mode != "":
 		return
 	var t := int(Time.get_unix_time_from_system())
-	var txt := var_to_str({"floor": floor_no, "diff": diff, "cls": cls, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills, "t": t})
+	var txt := var_to_str({"floor": floor_no, "diff": diff, "cls": cls, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills, "tk": tickets, "t": t})
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
 		f.store_string(txt)
@@ -527,6 +590,7 @@ func save_game(force_cloud: bool = false) -> void:
 ## 装備最強モード（ブラウザ版と同じ隠しコード「最強」）：全スロットが最強エリート装備。セーブはされない
 func start_max_mode() -> void:
 	max_mode = true
+	tickets = 3
 	for sl in Items.SLOTS:
 		eq[sl] = Items.make(rng, 60, "elite", sl)
 	recalc()
@@ -550,6 +614,8 @@ func apply_save(sv: Dictionary) -> void:
 	picks = int(sv.get("picks", 0))
 	sp_kills = int(sv.get("spk", 0))
 	kills = int(sv.get("kills", 0))
+	tickets = int(sv.get("tk", 0))
+	mode = ""
 	set_class(cls)
 	recalc()
 	php = pmaxhp
@@ -608,6 +674,10 @@ func _tp_to(p: Vector2) -> void:
 		cam.reset_smoothing()
 
 func use_portal() -> void:
+	if mode != "":
+		msg_text = "ここではタウン・ポータルは使えない"
+		msg_t = 2.0
+		return
 	if _in_village():
 		if portal_on:
 			portal_on = false
@@ -990,6 +1060,12 @@ func _build_enemies() -> void:
 	if mmi:
 		mmi.queue_free()
 	e_count = BASE_ENEMIES * mult
+	if mode == "cow":
+		e_count = 420
+	elif mode == "ghost":
+		e_count = 240
+	e_el.resize(e_count)
+	e_el.fill(0)
 	e_pos.resize(e_count)
 	e_hp.resize(e_count)
 	e_alive.resize(e_count)
@@ -1007,8 +1083,17 @@ func _build_enemies() -> void:
 			continue
 		if Rect2(vrect).grow(6.0).has_point(Vector2(x, y)):
 			continue
+		if mode != "" and Vector2(x, y).distance_to(ppos) < 12.0:
+			continue
 		e_pos[placed] = Vector2(x, y)
 		e_hp[placed] = 40.0 * (1.0 + 0.1 * float(floor_no)) * Areas.DHP[diff]
+		if mode == "cow":
+			e_hp[placed] *= 1.2
+		elif mode == "ghost":
+			e_hp[placed] *= 3.0
+		if mode != "" and rng.randf() < 0.08:
+			e_el[placed] = 1
+			e_hp[placed] *= 6.0
 		e_alive[placed] = 1
 		placed += 1
 	e_count = placed
@@ -1016,7 +1101,7 @@ func _build_enemies() -> void:
 	mm.transform_format = MultiMesh.TRANSFORM_2D
 	mm.use_colors = true
 	var q := QuadMesh.new()
-	q.size = Vector2(24, 36)
+	q.size = Vector2(36, 28) if mode == "cow" else Vector2(24, 36)
 	mm.mesh = q
 	mm.instance_count = e_count
 	mm.visible_instance_count = e_count
@@ -1030,9 +1115,15 @@ func _build_enemies() -> void:
 		buf[i * 12 + 9] = minf(1.0, ec.g * v)
 		buf[i * 12 + 10] = minf(1.0, ec.b * v)
 		buf[i * 12 + 11] = 1.0
+		if e_el[i] == 1:
+			buf[i * 12 + 0] = 1.5
+			buf[i * 12 + 5] = -1.5
+			buf[i * 12 + 8] = 1.0
+			buf[i * 12 + 9] = 0.82
+			buf[i * 12 + 10] = 0.35
 	mmi = MultiMeshInstance2D.new()
 	mmi.multimesh = mm
-	mmi.texture = _enemy_texture()
+	mmi.texture = _cow_texture() if mode == "cow" else _enemy_texture()
 	mmi.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	mmi.z_index = 1
 	add_child(mmi)
@@ -1070,6 +1161,9 @@ func hurt(i: int, dmg: float) -> void:
 	if e_hp[i] <= 0.0:
 		e_alive[i] = 0
 		kills += 1
+		if mode != "":
+			_special_drop(i)
+			return
 		if rng.randf() < 0.025 and ground.size() < 60:
 			ground.append({"p": e_pos[i] + Vector2(0.3, 0.2), "item": Items.make_scroll()})
 		if rng.randf() < drop_chance and ground.size() < 60:
@@ -1236,6 +1330,9 @@ func _touch_input(ev: InputEvent) -> void:
 			if p.distance_to(Vector2(930, 565)) <= 46.0:
 				use_portal()
 				return
+			if p.distance_to(Vector2(846, 565)) <= 40.0:
+				use_ticket()
+				return
 			var m := InputEventMouseButton.new()
 			m.position = p
 			m.button_index = MOUSE_BUTTON_LEFT
@@ -1306,6 +1403,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 				quest_open = false
 		elif ev.keycode == KEY_T or ev.keycode == KEY_P:
 			use_portal()
+		elif ev.keycode == KEY_G:
+			use_ticket()
 		elif ev.keycode == KEY_ESCAPE:
 			quest_open = false
 		elif ev.keycode == KEY_E:
@@ -1368,6 +1467,8 @@ func _process(dt: float) -> void:
 			ptarget = g
 			moving = true
 	_update_portal(dt)
+	_update_gate(dt)
+	_update_train(dt)
 	_update_events(dt)
 	_touch_update()
 	_update_player(dt)
@@ -1643,7 +1744,7 @@ func _update_enemies(dt: float) -> void:
 					p.y = ny
 				e_pos[i] = p
 			elif l2 <= 0.6:
-				php = maxf(0.0, php - 3.0 * def_k * sdt)
+				php = maxf(0.0, php - (6.6 if mode == "ghost" else 3.0) * def_k * sdt)
 		i += ENEMY_SLICES
 	slice = (slice + 1) % ENEMY_SLICES
 	if php <= 0.0:
@@ -1767,6 +1868,10 @@ func draw_actors(n: Node2D) -> void:
 		n.draw_string(font, nc + Vector2(-nw * 0.5, -46), npc["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, cc)
 		if npc["kind"] == "elder" and not quest_open:
 			n.draw_string(font, nc + Vector2(-6, -58 - 3.0 * sin(t_total * 4.0)), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(1.0, 0.85, 0.2))
+	if not train.is_empty():
+		_draw_train(n)
+	if gate_on:
+		_draw_portal(n, gate_p, Color(0.45, 1.0, 0.55))
 	# タウンポータル
 	if portal_on:
 		_draw_portal(n, portal_a)
@@ -1835,15 +1940,293 @@ func draw_actors(n: Node2D) -> void:
 			n.draw_circle(pc2, 6.0, pcol)
 			n.draw_circle(pc2, 3.0, Color(1, 1, 1, 0.9))
 
-func _draw_portal(n: Node2D, wp: Vector2) -> void:
+# ---------- 牛の牧場・幽冥の線路・幽霊列車（ブラウザ版と同じ）----------
+func _gen_special() -> void:
+	map.resize(MW * MH)
+	map.fill(0)
+	vrect = Rect2i(-60, -60, 8, 8)
+	fence.clear()
+	fence_set.clear()
+	gates.clear()
+	for yy in range(10, 110):
+		for xx in range(10, 110):
+			map[yy * MW + xx] = 1
+	var nb := 70 if mode == "cow" else 130
+	for i in nb:
+		var w := rng.randi_range(1, 3)
+		var h := rng.randi_range(1, 3)
+		var x := rng.randi_range(13, 104)
+		var y := rng.randi_range(13, 104)
+		if Vector2(x, y).distance_to(Vector2(14, 14)) < 10.0 or Vector2(x, y).distance_to(Vector2(105, 105)) < 10.0:
+			continue
+		for yy in h:
+			for xx in w:
+				map[(y + yy) * MW + x + xx] = 0
+	var arena: Array[Rect2i] = [Rect2i(10, 10, 100, 100)]
+	rooms_list = arena
+	village_c = Vector2(-60.0, -60.0)
+	ppos = Vector2(14.5, 14.5)
+	boss_c = Vector2(105.5, 105.5)
+
+func enter_special(kind: String) -> void:
+	ret_floor = floor_no
+	ret_pos = ppos
+	mode = kind
+	enter_floor(floor_no)
+	if kind == "cow":
+		msg_text = "牛の牧場 ― 無数の牛たち。奥に牛王がいる"
+	else:
+		msg_text = "幽冥の線路 ― 強敵ばかり。奥の車掌を倒せば切符が手に入る"
+	msg_t = 4.0
+
+func leave_special() -> void:
+	var f := ret_floor
+	var rp := ret_pos
+	mode = ""
+	enter_floor(f)
+	ppos = _safe_pos(rp)
+	ptarget = ppos
+	if cam:
+		cam.position = iso(ppos)
+		cam.reset_smoothing()
+	msg_text = "元の世界へ戻った"
+	msg_t = 3.0
+
+func use_ticket() -> void:
+	if mode != "":
+		msg_text = "ここでは使えない（外の世界で使う）"
+		msg_t = 2.0
+		return
+	if tickets <= 0:
+		msg_text = "牛の切符がありません（幽霊列車や強敵が落とす）"
+		msg_t = 2.5
+		return
+	tickets -= 1
+	gate_p = _safe_pos(ppos + last_dir.normalized() * 2.0)
+	gate_on = true
+	gate_cd = 1.2
+	add_ring(gate_p, 2.0, 0.6, Color(0.5, 1.0, 0.6))
+	msg_text = "緑の光の門が開いた ― くぐると「牛の牧場」へ（切符あと%d枚）" % tickets
+	msg_t = 3.5
+	save_game()
+
+func _update_gate(dt: float) -> void:
+	gate_cd = maxf(0.0, gate_cd - dt)
+	if gate_on and gate_cd <= 0.0 and mode == "" and ppos.distance_to(gate_p) < 1.2:
+		gate_on = false
+		enter_special("cow")
+
+func _special_drop(i: int) -> void:
+	var el: bool = e_el.size() > i and e_el[i] == 1
+	var nd := 3 if el else (1 if rng.randf() < 0.3 else 0)
+	for q in nd:
+		if ground.size() < 90:
+			ground.append({"p": e_pos[i] + Vector2(rng.randf_range(-0.4, 0.4), rng.randf_range(-0.4, 0.4)),
+				"item": Items.make(rng, area_lvl + 3, Items.pick_rarity(rng, drop_bonus * 8.0))})
+	if rng.randf() < 0.03 and ground.size() < 90:
+		ground.append({"p": e_pos[i] + Vector2(0.3, 0.2), "item": Items.make_scroll()})
+
+func train_start() -> void:
+	if mode != "" or not train.is_empty() or _in_village() or train_last > t_total - 150.0:
+		return
+	var a0 := rng.randf() * TAU
+	var st := Vector2.ZERO
+	var found := false
+	for k in 14:
+		var a := a0 + float(k) * 0.45
+		var d := 7.0 + float(k % 3) * 1.5
+		var p := ppos + Vector2.from_angle(a) * d
+		if walkable(p.x, p.y) and walkable(p.x + 1.0, p.y) and walkable(p.x, p.y + 1.0):
+			st = p
+			found = true
+			break
+	if not found:
+		return
+	var ax := Vector2(1, 0) if rng.randf() < 0.5 else Vector2(0, 1)
+	train = {"st": st, "ax": ax, "px": Vector2(-ax.y, ax.x), "t": 0.0, "arr": 24.0, "hit": false, "warn": false, "s": -999.0}
+	train_last = t_total
+	flash = 0.2
+	msg_text = "汽笛が鳴った… 見知らぬ駅が現れた！ 列車が来る前に駅へ（線路に入ると轢かれる）"
+	msg_t = 5.0
+
+func _update_train(dt: float) -> void:
+	if train.is_empty():
+		return
+	train["t"] += dt
+	var t: float = train["t"]
+	var arr: float = train["arr"]
+	var stop := 1.5 * TRC
+	var s := -999.0
+	if t >= arr - 6.0:
+		if t < arr:
+			var p := (t - (arr - 6.0)) / 6.0
+			s = -TRL + (TRL + stop) * (1.0 - pow(1.0 - p, 2.2))
+		elif t < arr + 8.0:
+			s = stop
+		else:
+			var p2 := (t - arr - 8.0) / 5.0
+			s = stop + (TRL + 6.0) * p2 * p2
+	train["s"] = s
+	if s > -900.0:
+		if not train["warn"]:
+			train["warn"] = true
+			shake = maxf(shake, 0.25)
+			msg_text = "列車が近づいてくる！"
+			msg_t = 2.0
+		var tp: Vector2 = train["st"] + train["px"] * 1.9
+		if not train["hit"]:
+			for i in 4:
+				var c: Vector2 = tp + train["ax"] * (s - float(i) * TRC)
+				if c.distance_to(ppos) < 1.15:
+					train["hit"] = true
+					php = maxf(1.0, php - maxf(60.0, pmaxhp * 0.6))
+					shake = 0.6
+					flash = 0.4
+					msg_text = "幽霊列車に撥ね飛ばされた！"
+					msg_t = 2.5
+					break
+		if t >= arr and t < arr + 8.0 and ppos.distance_to(train["st"]) < 2.8:
+			tickets += 1
+			train = {}
+			enter_special("ghost")
+			msg_text = "幽霊の車掌から切符を受け取った（切符 %d枚）  幽冥の線路へ" % tickets
+			msg_t = 4.0
+			return
+	if t > arr + 14.0:
+		train = {}
+
+func _cw(c: Vector2, ax: Vector2, px: Vector2, a: float, b: float, h: float) -> Vector2:
+	return iso(c + ax * a + px * b) + Vector2(0.0, -h)
+
+func _quad(n: Node2D, a: Vector2, b: Vector2, c2: Vector2, d: Vector2, col: Color) -> void:
+	n.draw_colored_polygon(PackedVector2Array([a, b, c2, d]), col)
+	n.draw_polyline(PackedVector2Array([a, b, c2, d, a]), Color(0, 0, 0, col.a * 0.7), 1.0)
+
+func _draw_train(n: Node2D) -> void:
+	var t: float = train["t"]
+	var arr: float = train["arr"]
+	var st: Vector2 = train["st"]
+	var ax: Vector2 = train["ax"]
+	var px: Vector2 = train["px"]
+	var fade := minf(1.0, t / 1.2)
+	if t > arr + 12.0:
+		fade *= clampf(1.0 - (t - arr - 12.0) / 2.0, 0.0, 1.0)
+	var tp := st + px * 1.9
+	# 線路
+	for k in range(-13, 14):
+		var m := tp + ax * float(k * 2)
+		n.draw_line(iso(m - px * 0.62), iso(m + px * 0.62), Color(0.23, 0.19, 0.15, 0.85 * fade), 3.0)
+	for sd in [-1.0, 1.0]:
+		n.draw_line(iso(tp + px * 0.4 * sd - ax * 27.0), iso(tp + px * 0.4 * sd + ax * 27.0), Color(0.6, 0.64, 0.66, 0.85 * fade), 2.0)
+	# 駅（ホーム・屋根・柱・看板・ランタン）
+	_quad(n, _cw(st, ax, px, -3.2, -1.0, 0), _cw(st, ax, px, 3.2, -1.0, 0), _cw(st, ax, px, 3.2, 1.0, 0), _cw(st, ax, px, -3.2, 1.0, 0), Color(0.28, 0.3, 0.29, fade))
+	_quad(n, _cw(st, ax, px, -3.2, -1.0, 7), _cw(st, ax, px, 3.2, -1.0, 7), _cw(st, ax, px, 3.2, 1.0, 7), _cw(st, ax, px, -3.2, 1.0, 7), Color(0.47, 0.5, 0.48, fade))
+	for a in [-2.6, 2.6]:
+		n.draw_line(_cw(st, ax, px, a, -0.8, 7), _cw(st, ax, px, a, -0.8, 52), Color(0.17, 0.15, 0.12, fade), 3.0)
+	_quad(n, _cw(st, ax, px, -3.2, -1.1, 52), _cw(st, ax, px, 3.2, -1.1, 52), _cw(st, ax, px, 3.2, 1.1, 52), _cw(st, ax, px, -3.2, 1.1, 52), Color(0.27, 0.22, 0.18, fade))
+	var lp := _cw(st, ax, px, -2.6, 0.6, 44)
+	n.draw_circle(lp, 26.0, Color(0.6, 1.0, 0.82, 0.12 * fade))
+	n.draw_circle(lp, 12.0, Color(0.7, 1.0, 0.85, 0.25 * fade))
+	var beam := iso(st)
+	n.draw_rect(Rect2(beam + Vector2(-6, -190), Vector2(12, 190)), Color(0.6, 1.0, 0.82, 0.12 * fade))
+	var font := ThemeDB.fallback_font
+	var left := int(ceil(arr - t))
+	if t < arr:
+		n.draw_string(font, beam + Vector2(-80, -104), "幽霊列車まで %d秒" % left, HORIZONTAL_ALIGNMENT_CENTER, 160, 15, Color(1.0, 0.7, 0.5, fade) if left <= 8 else Color(0.75, 1.0, 0.88, fade))
+	elif t < arr + 8.0:
+		n.draw_string(font, beam + Vector2(-80, -104), "乗車できる！ 近づけ", HORIZONTAL_ALIGNMENT_CENTER, 160, 16, Color(1.0, 0.9, 0.4, fade))
+	n.draw_string(font, _cw(st, ax, px, 0, -1.2, 40) + Vector2(-30, 0), "無 人 駅", HORIZONTAL_ALIGNMENT_CENTER, 60, 12, Color(0.85, 0.85, 0.7, fade))
+	# 列車
+	var s: float = train["s"]
+	if s < -900.0:
+		return
+	var cars: Array = []
+	for i in 4:
+		cars.append(tp + ax * (s - float(i) * TRC))
+	cars.sort_custom(func(a, b): return a.x + a.y < b.x + b.y)
+	for c in cars:
+		var hh := 36.0
+		var b0 := [_cw(c, ax, px, -1.05, -0.6, 4), _cw(c, ax, px, 1.05, -0.6, 4), _cw(c, ax, px, 1.05, 0.6, 4), _cw(c, ax, px, -1.05, 0.6, 4)]
+		var t0 := [_cw(c, ax, px, -1.05, -0.6, hh), _cw(c, ax, px, 1.05, -0.6, hh), _cw(c, ax, px, 1.05, 0.6, hh), _cw(c, ax, px, -1.05, 0.6, hh)]
+		var cols := [Color(0.15, 0.19, 0.18, 0.86), Color(0.2, 0.25, 0.24, 0.86), Color(0.18, 0.23, 0.22, 0.86), Color(0.13, 0.17, 0.16, 0.86)]
+		var order := [0, 1, 2, 3]
+		order.sort_custom(func(a, b): return (b0[a].y + b0[(a + 1) % 4].y) < (b0[b].y + b0[(b + 1) % 4].y))
+		for f in order:
+			var j: int = (f + 1) % 4
+			_quad(n, b0[f], b0[j], t0[j], t0[f], cols[f])
+		_quad(n, t0[0], t0[1], t0[2], t0[3], Color(0.24, 0.29, 0.28, 0.86))
+		for sd in [-0.61, 0.61]:
+			for k in range(-2, 3):
+				var a0 := float(k) * 0.38
+				var lit := 0.55 + 0.35 * sin(t_total * 9.0 + float(k))
+				_quad(n, _cw(c, ax, px, a0 - 0.13, sd, hh - 8.0), _cw(c, ax, px, a0 + 0.13, sd, hh - 8.0), _cw(c, ax, px, a0 + 0.13, sd, hh - 20.0), _cw(c, ax, px, a0 - 0.13, sd, hh - 20.0), Color(0.75, 1.0, 0.67, lit))
+		n.draw_circle(_cw(c, ax, px, 0, 0, hh * 0.5), 40.0, Color(0.5, 1.0, 0.75, 0.07))
+	var head: Vector2 = tp + ax * s
+	var hl := _cw(head, ax, px, 1.3, 0, 24)
+	n.draw_circle(hl, 30.0, Color(1.0, 1.0, 0.8, 0.28))
+	n.draw_circle(hl, 10.0, Color(1.0, 1.0, 0.85, 0.7))
+
+func _cow_texture() -> Texture2D:
+	# 36x28 の牛（横向き）を 4 倍の解像度で描く
+	var K := 4
+	var W := 36
+	var H := 28
+	var img := Image.create(W * K, H * K, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var hide := Color(0.93, 0.9, 0.82)
+	var shade := Color(0.55, 0.52, 0.45)
+	var spot := Color(0.15, 0.13, 0.11)
+	for py in H * K:
+		for px_ in W * K:
+			var x: float = (float(px_) + 0.5) / float(K)
+			var y: float = (float(py) + 0.5) / float(K)
+			var p := Vector2(x, y)
+			var sdf := 99.0
+			var ex: float = (x - 17.0) / 11.5
+			var ey: float = (y - 12.0) / 6.5
+			sdf = minf(sdf, (sqrt(ex * ex + ey * ey) - 1.0) * 6.5)
+			sdf = minf(sdf, p.distance_to(Vector2(30.0, 9.5)) - 4.4)
+			sdf = minf(sdf, p.distance_to(Vector2(33.0, 11.5)) - 2.6)
+			for lx in [9.0, 12.5, 21.0, 24.5]:
+				var q: float = clampf((y - 15.0) / 10.0, 0.0, 1.0)
+				sdf = minf(sdf, p.distance_to(Vector2(lx, 15.0 + q * 10.0)) - 1.5)
+			if sdf > 0.3:
+				continue
+			var a: float = clampf(0.5 - sdf * float(K) * 0.5, 0.0, 1.0)
+			var c: Color = hide.lerp(shade, clampf((y - 6.0) / 18.0, 0.0, 1.0) * 0.8)
+			if sdf < -0.3 and y < 18.0:
+				for sp_ in [Vector2(12, 10), Vector2(19, 13), Vector2(24, 9), Vector2(15, 14)]:
+					if p.distance_to(sp_) < 2.6:
+						c = spot
+				if p.distance_to(Vector2(29.0, 8.0)) < 1.9:
+					c = spot
+			if p.distance_to(Vector2(33.5, 12.5)) < 2.0 and x > 31.5:
+				c = Color(0.85, 0.6, 0.6)
+			c.a = a
+			img.set_pixel(px_, py, c)
+	# 角と赤い目
+	for hx in [28.0, 30.0]:
+		for py in range(int(3.0 * K), int(7.0 * K)):
+			for px_ in range(int((hx - 1.5) * K), int((hx + 1.5) * K)):
+				var d: float = Vector2((float(px_) + 0.5) / float(K), (float(py) + 0.5) / float(K)).distance_to(Vector2(hx + (hx - 29.0) * 0.8, 5.0))
+				if d < 1.1:
+					img.set_pixel(px_, py, Color(0.88, 0.84, 0.66, 1.0))
+	for py in range(int(7.0 * K), int(10.0 * K)):
+		for px_ in range(int(30.0 * K), int(34.0 * K)):
+			if Vector2((float(px_) + 0.5) / float(K), (float(py) + 0.5) / float(K)).distance_to(Vector2(32.2, 8.6)) < 0.9:
+				img.set_pixel(px_, py, Color(1.0, 0.2, 0.15, 1.0))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+func _draw_portal(n: Node2D, wp: Vector2, tint: Color = Color(0.45, 0.8, 1.0)) -> void:
 	var pc := iso(wp)
 	n.draw_set_transform(pc, 0.0, Vector2(1.0, 0.45))
-	n.draw_circle(Vector2.ZERO, 30.0, Color(0.3, 0.7, 1.0, 0.22))
+	n.draw_circle(Vector2.ZERO, 30.0, Color(tint.r * 0.6, tint.g * 0.9, tint.b, 0.22))
 	n.draw_set_transform(pc + Vector2(0, -30), 0.0, Vector2(0.55, 1.0))
 	for k in 3:
 		var r := 30.0 - float(k) * 7.0
-		n.draw_arc(Vector2.ZERO, r, t_total * (2.0 + k) + k, t_total * (2.0 + k) + k + 4.8, 28, Color(0.55, 0.85, 1.0, 0.9 - k * 0.2), 3.0)
-	n.draw_circle(Vector2.ZERO, 22.0, Color(0.5, 0.8, 1.0, 0.25 + 0.1 * sin(t_total * 5.0)))
+		n.draw_arc(Vector2.ZERO, r, t_total * (2.0 + k) + k, t_total * (2.0 + k) + k + 4.8, 28, Color(tint.r + 0.1, tint.g + 0.05, tint.b + 0.05, 0.9 - k * 0.2), 3.0)
+	n.draw_circle(Vector2.ZERO, 22.0, Color(tint.r, tint.g, tint.b, 0.25 + 0.1 * sin(t_total * 5.0)))
 	n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 func _draw_stall(n: Node2D, wp: Vector2, col: Color) -> void:
@@ -1956,6 +2339,9 @@ class Hud extends Control:
 		draw_circle(Vector2(930, 565), 34.0, Color(0.05, 0.1, 0.18, 0.8))
 		draw_arc(Vector2(930, 565), 34.0, 0.0, TAU, 28, Color(0.5, 0.8, 1.0), 3.0)
 		draw_string(font, Vector2(900, 570), "門 (T)", HORIZONTAL_ALIGNMENT_CENTER, 60, 14, Color(0.8, 0.92, 1.0))
+		draw_circle(Vector2(846, 565), 28.0, Color(0.05, 0.14, 0.08, 0.8))
+		draw_arc(Vector2(846, 565), 28.0, 0.0, TAU, 28, Color(0.55, 1.0, 0.6), 3.0)
+		draw_string(font, Vector2(806, 570), "切符%d (G)" % main.tickets, HORIZONTAL_ALIGNMENT_CENTER, 80, 13, Color(0.8, 1.0, 0.85))
 		for s in 3:
 			var c: Vector2 = main.TBTN[s][0]
 			var rr: float = main.TBTN[s][1]
@@ -2020,9 +2406,19 @@ class Hud extends Control:
 		if main.banner_t > 0.0 and not panel_up:
 			var al: float = minf(1.0, main.banner_t)
 			var bt := "ACT%d　%s" % [ar[0], ar[1]]
+			var b2: String = ar[2]
+			var b3: String = Areas.VNAME[ar[0]] + "（村）"
+			if main.mode == "cow":
+				bt = "牛の牧場"
+				b2 = "モォォ……　何かがおかしい"
+				b3 = "無数の牛たち。奥の牛王を倒せ（すべての装備が落ちる）"
+			elif main.mode == "ghost":
+				bt = "幽冥の線路"
+				b2 = "ここは、生者の来る場所ではない"
+				b3 = "強敵ばかり。奥の車掌を倒せば切符が手に入る"
 			draw_string(font, Vector2(vs.x * 0.5 - 200, 150), bt, HORIZONTAL_ALIGNMENT_CENTER, 400, 34, Color(0.95, 0.8, 0.45, al))
-			draw_string(font, Vector2(vs.x * 0.5 - 250, 182), ar[2], HORIZONTAL_ALIGNMENT_CENTER, 500, 16, Color(0.8, 0.75, 0.65, al))
-			draw_string(font, Vector2(vs.x * 0.5 - 250, 206), Areas.VNAME[ar[0]] + "（村）", HORIZONTAL_ALIGNMENT_CENTER, 500, 14, Color(0.6, 0.85, 1.0, al))
+			draw_string(font, Vector2(vs.x * 0.5 - 250, 182), b2, HORIZONTAL_ALIGNMENT_CENTER, 500, 16, Color(0.8, 0.75, 0.65, al))
+			draw_string(font, Vector2(vs.x * 0.5 - 250, 206), b3, HORIZONTAL_ALIGNMENT_CENTER, 500, 14, Color(0.6, 0.85, 1.0, al))
 		if main.msg_t > 0.0:
 			draw_string(font, Vector2(vs.x * 0.5 - 330, vs.y - 96), main.msg_text, HORIZONTAL_ALIGNMENT_CENTER, 660, 20, Color(1.0, 0.9, 0.5, minf(1.0, main.msg_t)))
 		draw_string(font, Vector2(14, 48), "左クリック=移動/攻撃（敵をクリック）  右クリック=スキル1  E=スキル2  T=ポータル", HORIZONTAL_ALIGNMENT_LEFT, vs.x - 280.0, 14, Color(0.7, 0.65, 0.55))
