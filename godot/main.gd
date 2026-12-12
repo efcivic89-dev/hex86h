@@ -90,6 +90,9 @@ var msg_t := 0.0
 var npcs: Array = []
 var pal := {}
 var start_floor := 1
+var testing := false
+var save_t := 0.0
+const SAVE_PATH := "user://save.dat"
 # 装備・持ち物
 var eq := {}
 var bag: Array = []
@@ -150,8 +153,14 @@ func _ready() -> void:
 			diff = int(a.substr(7))
 		elif a.begins_with("--do="):
 			script_actions = a.substr(5)
+	testing = OS.get_cmdline_user_args().size() > 0
 	g_w = int(MW / GC) + 2
 	floor_no = start_floor
+	var sv := {} if testing else _read_save()
+	if not sv.is_empty():
+		floor_no = int(sv.get("floor", 1))
+		diff = int(sv.get("diff", 0))
+		cls = String(sv.get("cls", cls))
 	enter_floor(floor_no)
 	actors = Actors.new()
 	actors.main = self
@@ -172,6 +181,13 @@ func _ready() -> void:
 	cl.add_child(hud)
 	bag.resize(BAG_N)
 	set_class(cls)
+	if not sv.is_empty():
+		eq = sv.get("eq", {})
+		bag = sv.get("bag", bag)
+		bag.resize(BAG_N)
+		recalc()
+		php = pmaxhp
+		pmp = pmaxmp
 	_test_setup()
 	if near_n > 0:
 		_pack_near(near_n)
@@ -215,6 +231,7 @@ func enter_floor(f: int) -> void:
 	ptarget = ppos
 	atk_target = -1
 	banner_t = 4.0
+	save_game()
 	if cam:
 		cam.position = iso(ppos)
 		cam.reset_smoothing()
@@ -306,6 +323,25 @@ func _test_setup() -> void:
 		inv_open = true
 		for k in 14:
 			bag[k] = Items.make(rng, area_lvl, Items.pick_rarity(rng, 6.0))
+
+# ---------- セーブ（端末内: user://save.dat）----------
+func save_game() -> void:
+	if testing:
+		return
+	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f:
+		f.store_string(var_to_str({"floor": floor_no, "diff": diff, "cls": cls, "eq": eq, "bag": bag}))
+
+func _read_save() -> Dictionary:
+	if not FileAccess.file_exists(SAVE_PATH):
+		return {}
+	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	var v = str_to_var(f.get_as_text()) if f else null
+	return v if v is Dictionary else {}
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
+		save_game()
 
 func set_class(c: String) -> void:
 	cls = c
@@ -713,6 +749,10 @@ func _process(dt: float) -> void:
 			moving = true
 	_update_player(dt)
 	_update_boss(dt)
+	save_t += dt
+	if save_t > 20.0:
+		save_t = 0.0
+		save_game()
 	_pickup()
 	_update_effects(dt)
 	_update_enemies(dt)
