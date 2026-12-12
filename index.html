@@ -7429,10 +7429,11 @@ function ldDraw(){
   {const bi=hfiBoss(G.floor),ci=hfiImg(P&&P.cls||'warrior'),sc=clamp(Math.min(W,H)/720,.5,1),bw=200*sc;
     if(bi)hfiDrawFrame(bi,W-bw-26*sc,H*.5-bw*.55,bw,bw,.9,12);
     if(ci)hfiDrawFrame(ci,26*sc,H*.5-bw*.75,bw*.8,bw*1.07,.9,12);}
-  /* 育成中の姿を並べる */
-  if(ph===2&&LD.last&&LD.last.length){const n=LD.last.length,sp=Math.min(96,W*.9/n),x0=W/2-sp*(n-1)/2,yb=H*.86;
-    for(let i=0;i<n;i++){const e=LD.last[i],a=i===n-1?1:.35+.5*i/n;ctx.globalAlpha=a;const sc=Math.min(1,80/e.bh);ctx.drawImage(e.cv,x0+i*sp-e.bw*sc/2,yb-e.bh*sc*.74,e.bw*sc,e.bh*sc);}ctx.globalAlpha=1;}
-  if(ph===1&&typeof HPC!=='undefined'&&HPC.size){let e=null;for(const v of HPC.values())e=v;if(e&&e.c){const sc=Math.min(1,110/e.c.height);ctx.drawImage(e.c,W/2-e.c.width*sc/2,H*.86-e.c.height*sc*.8,e.c.width*sc,e.c.height*sc);}}
+  /* 育成中の姿：1体だけをゆっくり切り替えて表示（以前は左から右へ一瞬で並んでちらついた） */
+  if(ph===2&&LD.last&&LD.last.length){
+    if(!LD.shown||tm-LD.shown.t>1.4){LD.shown={e:LD.last[LD.last.length-1],t:tm};}
+    const e=LD.shown.e,fa=Math.min(1,(tm-LD.shown.t)/.5),yb=H*.86,sc=Math.min(1,90/e.bh);
+    ctx.globalAlpha=.9*fa;ctx.drawImage(e.cv,W/2-e.bw*sc/2,yb-e.bh*sc*.74,e.bw*sc,e.bh*sc);ctx.globalAlpha=1;}
   ctx.textAlign='left';ctx.textBaseline='alphabetic';
 }
 /*LDR-END*/

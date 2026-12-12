@@ -92,6 +92,13 @@ var pal := {}
 var start_floor := 1
 var testing := false
 var save_t := 0.0
+var touch_mode := false
+var stick_id := -1
+var stick_o := Vector2.ZERO
+var stick_p := Vector2.ZERO
+var btn_touch := {}
+var last_dir := Vector2(1, 0)
+const TBTN := [[Vector2(1150, 505), 58.0], [Vector2(1030, 565), 44.0], [Vector2(1045, 440), 44.0]]
 const SAVE_PATH := "user://save.dat"
 # 装備・持ち物
 var eq := {}
@@ -151,6 +158,12 @@ func _ready() -> void:
 			start_floor = int(a.substr(8))
 		elif a.begins_with("--diff="):
 			diff = int(a.substr(7))
+		elif a == "--touch":
+			touch_mode = true
+			stick_id = 0
+			stick_o = Vector2(150, 470)
+			stick_p = Vector2(230, 450)
+			btn_touch[5] = 0
 		elif a.begins_with("--do="):
 			script_actions = a.substr(5)
 	testing = OS.get_cmdline_user_args().size() > 0
@@ -676,8 +689,90 @@ func use_skill(slot: int, target: Vector2) -> void:
 func attack_range() -> float:
 	return 1.9 if Heroes.CLASSES[cls]["melee"] else 9.0
 
-# ---------- 入力 ----------
+# ---------- タッチ操作（スマホ）----------
+# 左半分: ドラッグで移動する仮想スティック / 右下: 攻撃・スキルボタン / 画面タップ: 移動・攻撃
+func _nearest_target(r: float) -> Vector2:
+	var best := Vector2.ZERO
+	var bd := r * r
+	var found := false
+	for i in query(ppos, r):
+		var d := e_pos[i].distance_squared_to(ppos)
+		if d < bd:
+			bd = d
+			best = e_pos[i]
+			found = true
+	if not boss.is_empty() and boss["alive"] and boss["p"].distance_squared_to(ppos) < bd:
+		best = boss["p"]
+		found = true
+	return best if found else ppos + last_dir * 6.0
+
+func _touch_skill(slot: int) -> void:
+	use_skill(slot, _nearest_target(10.0))
+
+func _touch_input(ev: InputEvent) -> void:
+	if ev is InputEventScreenTouch:
+		touch_mode = true
+		var p: Vector2 = ev.position
+		if ev.pressed:
+			for s in 3:
+				if p.distance_to(TBTN[s][0]) <= TBTN[s][1] + 14.0:
+					btn_touch[ev.index] = s
+					_touch_skill(s)
+					return
+			var m := InputEventMouseButton.new()
+			m.position = p
+			m.button_index = MOUSE_BUTTON_LEFT
+			m.pressed = true
+			if _inv_mouse(m):
+				return
+			if p.x < 600.0 and p.y > 150.0 and stick_id == -1:
+				stick_id = ev.index
+				stick_o = p
+				stick_p = p
+				return
+			_left_press(inv_iso(get_canvas_transform().affine_inverse() * p))
+		else:
+			if ev.index == stick_id:
+				stick_id = -1
+				moving = false
+				ptarget = ppos
+			btn_touch.erase(ev.index)
+	elif ev is InputEventScreenDrag and ev.index == stick_id:
+		touch_mode = true
+		var d: Vector2 = ev.position - stick_o
+		if d.length() > 80.0:
+			d = d.normalized() * 80.0
+		stick_p = stick_o + d
+
+func _touch_update() -> void:
+	if stick_id != -1:
+		var d := stick_p - stick_o
+		if d.length() > 14.0:
+			var z := cam.zoom.x
+			var tg := inv_iso(iso(ppos) + d / z)
+			var dir := (tg - ppos).normalized()
+			last_dir = dir
+			ptarget = ppos + dir * 3.0
+			moving = true
+			atk_target = -1
+	for id in btn_touch:
+		var sl: int = btn_touch[id]
+		if sl == 0:
+			var tp := _nearest_target(10.0)
+			if ppos.distance_to(tp) <= attack_range():
+				moving = false
+				use_skill(0, tp)
+			elif stick_id == -1 and tp != ppos + last_dir * 6.0:
+				ptarget = tp
+				moving = true
+		else:
+			_touch_skill(sl)
+
 func _unhandled_input(ev: InputEvent) -> void:
+	if ev is InputEventScreenTouch or ev is InputEventScreenDrag:
+		_touch_input(ev)
+		get_viewport().set_input_as_handled()
+		return
 	if ev is InputEventMouseButton and ev.pressed:
 		if _inv_mouse(ev):
 			get_viewport().set_input_as_handled()
@@ -747,6 +842,7 @@ func _process(dt: float) -> void:
 		elif atk_target == -1:
 			ptarget = g
 			moving = true
+	_touch_update()
 	_update_player(dt)
 	_update_boss(dt)
 	save_t += dt
@@ -1161,8 +1257,31 @@ class Actors extends Node2D:
 # ---------- HUD（ディアブロ2風：赤い体力玉、青い魔力玉、スキルベルト） ----------
 class Hud extends Control:
 	var main
+	func _draw_touch(vs: Vector2) -> void:
+		var font := ThemeDB.fallback_font
+		if main.stick_id != -1:
+			draw_circle(main.stick_o, 80.0, Color(1, 1, 1, 0.08))
+			draw_arc(main.stick_o, 80.0, 0.0, TAU, 40, Color(0.9, 0.8, 0.5, 0.5), 3.0)
+			draw_circle(main.stick_p, 30.0, Color(0.9, 0.8, 0.5, 0.45))
+		else:
+			draw_arc(Vector2(150, 470), 80.0, 0.0, TAU, 40, Color(0.9, 0.8, 0.5, 0.18), 2.0)
+			draw_string(font, Vector2(90, 474), "ドラッグで移動", HORIZONTAL_ALIGNMENT_CENTER, 120, 14, Color(0.9, 0.85, 0.7, 0.4))
+		for s in 3:
+			var c: Vector2 = main.TBTN[s][0]
+			var rr: float = main.TBTN[s][1]
+			var held: bool = main.btn_touch.values().has(s)
+			draw_circle(c, rr, Color(0.1, 0.07, 0.05, 0.75 if not held else 0.95))
+			draw_arc(c, rr, 0.0, TAU, 32, Color(0.7, 0.55, 0.3), 3.0)
+			var sk: Dictionary = main.skills[s]
+			var nm: String = sk["n"]
+			draw_string(font, c + Vector2(-rr, 5), nm, HORIZONTAL_ALIGNMENT_CENTER, rr * 2.0, 14, Color(0.95, 0.9, 0.75))
+			if main.cds[s] > 0.0:
+				var f: float = clampf(main.cds[s] / maxf(sk["cd"], 0.01), 0.0, 1.0)
+				draw_arc(c, rr - 4.0, -PI / 2.0, -PI / 2.0 + TAU * f, 32, Color(0.2, 0.5, 1.0, 0.9), 6.0)
 	func _draw() -> void:
 		var vs := get_viewport_rect().size
+		if main.touch_mode or OS.has_feature("mobile"):
+			_draw_touch(vs)
 		var r := 62.0
 		_orb(Vector2(r + 14, vs.y - r - 8), r, main.php / main.pmaxhp, Color(0.75, 0.07, 0.07))
 		_orb(Vector2(vs.x - r - 14, vs.y - r - 8), r, main.pmp / main.pmaxmp, Color(0.1, 0.25, 0.8))
