@@ -105,6 +105,14 @@ var gate_cd := 0.0
 var train := {}
 var train_last := -999.0
 var e_el := PackedByteArray()
+var e_type := PackedInt32Array()
+var e_face := PackedFloat32Array()
+var e_mv := PackedByteArray()
+var e_spd := PackedFloat32Array()
+var e_ph := PackedFloat32Array()
+var mon_types: Array = []
+var mon_tex := {}
+const MonData = preload("res://mondata.gd")
 const TRL := 26.0
 const TRC := 2.3
 var boss_c := Vector2.ZERO
@@ -1164,6 +1172,18 @@ func _build_enemies() -> void:
 		e_count = 240
 	e_el.resize(e_count)
 	e_el.fill(0)
+	e_type.resize(e_count)
+	e_face.resize(e_count)
+	e_mv.resize(e_count)
+	e_mv.fill(0)
+	e_spd.resize(e_count)
+	e_ph.resize(e_count)
+	if mode == "cow":
+		mon_types = ["cow"]
+	elif mode == "ghost":
+		mon_types = MonData.GHOST
+	else:
+		mon_types = MonData.FAM[floor_no - 1]
 	e_pos.resize(e_count)
 	e_hp.resize(e_count)
 	e_alive.resize(e_count)
@@ -1184,7 +1204,14 @@ func _build_enemies() -> void:
 		if mode != "" and Vector2(x, y).distance_to(ppos) < 12.0:
 			continue
 		e_pos[placed] = Vector2(x, y)
-		e_hp[placed] = 40.0 * (1.0 + 0.1 * float(floor_no)) * Areas.DHP[diff]
+		# 同じ区画には同じ種類の敵が群れる（ブラウザ版の「群れ」と同じ見え方）
+		var ti: int = posmod(hash(Vector3i(int(x / 7.0), int(y / 7.0), floor_no)), mon_types.size())
+		var mt: Dictionary = MonData.MT[mon_types[ti]]
+		e_type[placed] = ti
+		e_face[placed] = rng.randf() * TAU
+		e_ph[placed] = rng.randf() * 6.0
+		e_spd[placed] = float(mt["spd"]) * 1.2
+		e_hp[placed] = float(mt["hp"]) * (1.0 + 0.16 * float(area_lvl - 1)) * Areas.DHP[diff]
 		if mode == "cow":
 			e_hp[placed] *= 1.2
 		elif mode == "ghost":
@@ -1225,6 +1252,8 @@ func _build_enemies() -> void:
 	mmi.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	mmi.z_index = 1
 	add_child(mmi)
+	mmi.visible = false  # 敵はブラウザ版と同じ絵を draw_actors で描く
+	_rebuild_grid()
 
 # ---------- 空間グリッド（当たり判定の高速化） ----------
 func _rebuild_grid() -> void:
@@ -1828,7 +1857,8 @@ func _update_enemies(dt: float) -> void:
 			var p := e_pos[i]
 			var d := ppos - p
 			var l2 := d.length_squared()
-			var sp := ENEMY_SPEED
+			var sp: float = e_spd[i]
+			e_mv[i] = 0
 			if e_slow[i] > 0.0:
 				e_slow[i] -= sdt
 				sp *= 0.35
@@ -1841,13 +1871,19 @@ func _update_enemies(dt: float) -> void:
 				if walkable(p.x, ny) and not in_vr(Vector2(p.x, ny)):
 					p.y = ny
 				e_pos[i] = p
+				e_face[i] = d.angle()
+				e_mv[i] = 1
 			elif l2 <= 0.6:
+				e_face[i] = d.angle()
+				e_mv[i] = 2
 				php = maxf(0.0, php - (6.6 if mode == "ghost" else 3.0) * def_k * sdt)
 		i += ENEMY_SLICES
 	slice = (slice + 1) % ENEMY_SLICES
 	if php <= 0.0:
 		php = pmaxhp
 		ppos = ppos
+	if not mmi.visible:
+		return
 	for k in e_count:
 		var s := iso(e_pos[k])
 		var o := k * 12
@@ -2024,7 +2060,9 @@ func draw_actors(n: Node2D) -> void:
 		acol = Items.color_of(eq["armor"])
 	if eq.has("weapon"):
 		wcol = Items.color_of(eq["weapon"])
+	_draw_enemies(n, true)
 	Heroes.draw(n, cls, c + Vector2(0, -lift), face, t_total, swing_t / 0.25 if swing_t > 0.0 else 0.0, moving, acol, wcol)
+	_draw_enemies(n, false)
 	# 飛び道具
 	for p in projs:
 		var pc2 := iso(p["p"]) + Vector2(0, -16)
@@ -2315,6 +2353,47 @@ func _cow_texture() -> Texture2D:
 				img.set_pixel(px_, py, Color(1.0, 0.2, 0.15, 1.0))
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
+
+func _mon_tex(t: String) -> Texture2D:
+	if mon_tex.has(t):
+		return mon_tex[t]
+	var path := "res://assets/mon/%s.webp" % t
+	var tx: Texture2D = null
+	if ResourceLoader.exists(path):
+		tx = load(path)
+	if tx == null:
+		var im := Image.load_from_file(path)
+		if im != null:
+			tx = ImageTexture.create_from_image(im)
+	mon_tex[t] = tx
+	return tx
+
+## 敵：ブラウザ版の絵（8方向×歩行6コマ＋待機＋攻撃）を、主人公との前後関係を守って描く
+func _draw_enemies(n: Node2D, behind: bool) -> void:
+	var ids := query(ppos, 19.0)
+	var pk := ppos.x + ppos.y
+	var lst: Array = []
+	for i in ids:
+		var k: float = e_pos[i].x + e_pos[i].y
+		if (k < pk) == behind:
+			lst.append(i)
+	lst.sort_custom(func(a, b): return e_pos[a].x + e_pos[a].y < e_pos[b].x + e_pos[b].y)
+	for i in lst:
+		var tx := _mon_tex(mon_types[e_type[i]])
+		if tx == null:
+			continue
+		var s := iso(e_pos[i])
+		var d: int = posmod(int(round(e_face[i] / (PI / 4.0))), 8)
+		var f := 6
+		if e_mv[i] == 1:
+			f = int(fposmod((t_total + e_ph[i]) * 6.7, 6.0))
+		elif e_mv[i] == 2:
+			f = 7 if fposmod(t_total + e_ph[i], 0.9) < 0.3 else 6
+		var el: bool = e_el.size() > i and e_el[i] == 1
+		var sc := (1.4 if el else 1.0) * 0.77  # ブラウザ版と同じ画面上の大きさ
+		var dst := Rect2(s + Vector2(-80.0 * sc, -124.8 * sc), Vector2(160.0, 160.0) * sc)
+		var col := Color(1.0, 0.85, 0.45) if el else Color.WHITE
+		n.draw_texture_rect_region(tx, dst, Rect2(float(f) * 160.0, float(d) * 160.0, 160.0, 160.0), col)
 
 func _draw_portal(n: Node2D, wp: Vector2, tint: Color = Color(0.45, 0.8, 1.0)) -> void:
 	var pc := iso(wp)
