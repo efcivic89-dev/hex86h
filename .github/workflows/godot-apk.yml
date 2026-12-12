@@ -50,7 +50,13 @@ jobs:
         run: |
           mkdir -p build
           godot --headless --path godot --import || true
-          godot --headless --path godot --export-debug Android "$PWD/build/fallen-sanctuary-godot.apk"
+          set +e
+          godot --headless --path godot --export-debug Android "$PWD/build/fallen-sanctuary-godot.apk" 2>&1 | tee export.log
+          st=${PIPESTATUS[0]}
+          if [ ! -f build/fallen-sanctuary-godot.apk ]; then
+            echo "::error title=godot-export::$(grep -v '^$' export.log | tail -n 25 | sed ':a;N;$!ba;s/\n/%0A/g')"
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: fallen-sanctuary-godot-apk
