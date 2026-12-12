@@ -1,0 +1,53 @@
+name: build-godot-apk
+# Godot版（godot/フォルダ）をAndroid用APKにビルドします。
+# 実行後、ActionsタブのRunを開き、「Artifacts」から fallen-sanctuary-godot-apk をダウンロードしてください。
+on:
+  workflow_dispatch:
+  push:
+    branches: [perf-minimap-autoquality, 'apk/**']
+    paths: ['godot/**', '.github/workflows/godot-apk.yml']
+permissions:
+  contents: read
+env:
+  GODOT_VERSION: "4.4.1"
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: android-actions/setup-android@v3
+      - name: Install Android build tools
+        run: sdkmanager "platform-tools" "build-tools;34.0.0" "platforms;android-34" "cmake;3.10.2.4988332" "ndk;28.1.13356709"
+      - name: Install Godot and export templates
+        run: |
+          B=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
+          curl -sL -o godot.zip $B/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
+          curl -sL -o tpl.tpz $B/Godot_v${GODOT_VERSION}-stable_export_templates.tpz
+          unzip -q godot.zip && mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot && chmod +x /usr/local/bin/godot
+          mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          unzip -q tpl.tpz -d tpl && mv tpl/templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
+      - name: Debug keystore and Godot editor settings
+        run: |
+          keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          mkdir -p ~/.config/godot
+          cat > ~/.config/godot/editor_settings-4.4.tres <<EOT
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/debug_keystore = "$PWD/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOT
+          sed -i 's/^          //' ~/.config/godot/editor_settings-4.4.tres
+      - name: Export APK
+        run: |
+          mkdir -p build
+          godot --headless --path godot --import || true
+          godot --headless --path godot --export-debug Android "$PWD/build/fallen-sanctuary-godot.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fallen-sanctuary-godot-apk
+          path: build/fallen-sanctuary-godot.apk
