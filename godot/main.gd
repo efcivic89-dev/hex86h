@@ -7,6 +7,7 @@ extends Node2D
 
 const Heroes = preload("res://heroes.gd")
 const Items = preload("res://items.gd")
+const Areas = preload("res://areas.gd")
 const TW := 64.0
 const TH := 32.0
 const MW := 120
@@ -75,6 +76,20 @@ var shot_after := -1.0
 var t_total := 0.0
 var script_actions := ""
 var near_n := 0
+# 階層・村・ボス
+var floor_no := 1
+var diff := 0
+var rooms_list: Array[Rect2i] = []
+var village_c := Vector2.ZERO
+var boss_c := Vector2.ZERO
+var boss := {}
+var stairs_on := false
+var banner_t := 0.0
+var msg_text := ""
+var msg_t := 0.0
+var npcs: Array = []
+var pal := {}
+var start_floor := 1
 # 装備・持ち物
 var eq := {}
 var bag: Array = []
@@ -129,12 +144,15 @@ func _ready() -> void:
 			test_inv = true
 		elif a.begins_with("--drops="):
 			test_drops = int(a.substr(8))
+		elif a.begins_with("--floor="):
+			start_floor = int(a.substr(8))
+		elif a.begins_with("--diff="):
+			diff = int(a.substr(7))
 		elif a.begins_with("--do="):
 			script_actions = a.substr(5)
 	g_w = int(MW / GC) + 2
-	_gen_map()
-	_build_floor()
-	_build_enemies()
+	floor_no = start_floor
+	enter_floor(floor_no)
 	actors = Actors.new()
 	actors.main = self
 	actors.z_index = 2
@@ -171,6 +189,99 @@ func _pack_near(n: int) -> void:
 		if walkable(p.x, p.y) and p.distance_to(ppos) > 2.5:
 			e_pos[k] = p
 			k += 1
+
+# ---------- 階層の切り替え ----------
+func enter_floor(f: int) -> void:
+	floor_no = clampi(f, 1, Areas.FLOORS)
+	var a: Array = Areas.area(floor_no)
+	pal = Areas.PAL[a[0]]
+	RenderingServer.set_default_clear_color(pal["bg"])
+	rng.seed = 20261213 + floor_no * 131 + diff * 7919
+	ground.clear()
+	projs.clear()
+	rings.clear()
+	pillars.clear()
+	rifts.clear()
+	boss = {}
+	stairs_on = false
+	area_lvl = Areas.area_lvl(floor_no, diff)
+	drop_bonus = 1.0 + float(floor_no) * 0.12 + float(diff) * 0.8
+	_gen_map()
+	_build_floor()
+	_build_enemies()
+	_spawn_boss()
+	_spawn_npcs()
+	moving = false
+	ptarget = ppos
+	atk_target = -1
+	banner_t = 4.0
+	if cam:
+		cam.position = iso(ppos)
+		cam.reset_smoothing()
+
+func _spawn_npcs() -> void:
+	npcs = [
+		{"p": village_c + Vector2(-3.0, -2.0), "name": "村長", "col": Color(0.9, 0.75, 0.4)},
+		{"p": village_c + Vector2(3.0, -2.0), "name": "商人", "col": Color(0.5, 0.7, 1.0)},
+		{"p": village_c + Vector2(0.0, 3.5), "name": "癒し手", "col": Color(0.6, 1.0, 0.7)},
+		{"p": village_c + Vector2(-3.5, 3.0), "name": "倉庫", "col": Color(0.8, 0.6, 0.35)}
+	]
+
+func _spawn_boss() -> void:
+	var a: Array = Areas.area(floor_no)
+	var mx: float = 1500.0 * float(a[4]) * (1.0 + 0.1 * float(floor_no)) * Areas.DHP[diff]
+	boss = {"p": boss_c, "hp": mx, "max": mx, "name": a[3], "alive": true, "nova": 4.0, "tele": 0.0}
+
+func boss_hurt(d: float) -> void:
+	if boss.is_empty() or not boss["alive"]:
+		return
+	boss["hp"] -= d * dmg_mult
+	if boss["hp"] <= 0.0:
+		boss["alive"] = false
+		kills += 1
+		stairs_on = true
+		msg_text = "%s を倒した！  階段が現れた" % boss["name"]
+		msg_t = 4.0
+		for k in 4:
+			ground.append({"p": boss["p"] + Vector2(rng.randf_range(-2.5, 2.5), rng.randf_range(-2.5, 2.5)),
+				"item": Items.make(rng, area_lvl + 2, Items.pick_rarity(rng, drop_bonus * 10.0))})
+
+func _update_boss(dt: float) -> void:
+	if not boss.is_empty() and boss["alive"]:
+		var d: Vector2 = ppos - boss["p"]
+		var l := d.length()
+		var k := 1.0 + float(floor_no) * 0.05
+		if l < 16.0 and l > 1.8:
+			var np: Vector2 = boss["p"] + d / l * 2.3 * dt
+			if walkable(np.x, np.y) and np.distance_to(village_c) > 8.5:
+				boss["p"] = np
+		elif l <= 1.8:
+			php = maxf(0.0, php - 12.0 * Areas.DDMG[diff] * k * def_k * dt)
+		if boss["tele"] > 0.0:
+			boss["tele"] -= dt
+			if boss["tele"] <= 0.0:
+				add_ring(boss["p"], 5.0, 0.5, Color(1.0, 0.25, 0.15))
+				if ppos.distance_to(boss["p"]) < 5.0:
+					php = maxf(0.0, php - 110.0 * Areas.DDMG[diff] * k * def_k)
+		else:
+			boss["nova"] -= dt
+			if boss["nova"] <= 0.0 and l < 14.0:
+				boss["nova"] = 5.0
+				boss["tele"] = 1.2
+	# 村の癒し手：近づくと回復
+	if npcs.size() > 2 and ppos.distance_to(npcs[2]["p"]) < 2.8:
+		php = minf(pmaxhp, php + pmaxhp * 0.25 * dt)
+		pmp = minf(pmaxmp, pmp + pmaxmp * 0.25 * dt)
+	# 階段
+	if stairs_on and ppos.distance_to(boss_c) < 1.4:
+		if floor_no >= Areas.FLOORS:
+			diff = mini(2, diff + 1)
+			enter_floor(1)
+			msg_text = "全ACTを制覇！  %s へ" % Areas.DIFF_N[diff]
+		else:
+			enter_floor(floor_no + 1)
+	banner_t = maxf(0.0, banner_t - dt)
+	msg_t = maxf(0.0, msg_t - dt)
 
 func recalc() -> void:
 	var t: Dictionary = Items.totals(eq)
@@ -248,14 +359,23 @@ func _gen_map() -> void:
 			y += signi(b.y - y)
 			for k in 2:
 				map[y * MW + x + k] = 1
+	rooms_list = rooms
 	var c := rooms[0].get_center()
-	ppos = Vector2(c.x + 0.5, c.y + 0.5)
+	village_c = Vector2(c.x + 0.5, c.y + 0.5)
+	ppos = village_c
+	var far := 0.0
+	boss_c = village_c
+	for r in rooms:
+		var rc := Vector2(r.get_center().x + 0.5, r.get_center().y + 0.5)
+		if rc.distance_to(village_c) > far:
+			far = rc.distance_to(village_c)
+			boss_c = rc
 
 func _make_tileset() -> TileSet:
 	var img := Image.create(128, 32, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
 	for t in 2:
-		var base := Color(0.30, 0.27, 0.23) if t == 0 else Color(0.13, 0.11, 0.10)
+		var base: Color = pal["fl"] if t == 0 else pal["wl"]
 		for y in 32:
 			for x in 64:
 				var dx: float = abs(x - 31.5) / 32.0
@@ -280,6 +400,8 @@ func _make_tileset() -> TileSet:
 	return ts
 
 func _build_floor() -> void:
+	if floor_layer:
+		floor_layer.queue_free()
 	floor_layer = TileMapLayer.new()
 	floor_layer.tile_set = _make_tileset()
 	add_child(floor_layer)
@@ -339,24 +461,31 @@ func _build_enemies() -> void:
 		var y := rng.randf_range(2, MH - 2)
 		if not walkable(x, y):
 			continue
-		if Vector2(x, y).distance_to(ppos) < 9.0:
+		if Vector2(x, y).distance_to(village_c) < 12.0:
 			continue
 		e_pos[placed] = Vector2(x, y)
-		e_hp[placed] = 60.0
+		e_hp[placed] = 40.0 * (1.0 + 0.1 * float(floor_no)) * Areas.DHP[diff]
 		e_alive[placed] = 1
 		placed += 1
 	e_count = placed
 	mm = MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_2D
+	mm.use_colors = true
 	var q := QuadMesh.new()
 	q.size = Vector2(24, 36)
 	mm.mesh = q
 	mm.instance_count = e_count
 	mm.visible_instance_count = e_count
-	buf.resize(e_count * 8)
+	buf.resize(e_count * 12)
+	var ec: Color = pal["en"]
 	for i in e_count:
-		buf[i * 8 + 0] = 1.0
-		buf[i * 8 + 5] = 1.0
+		var v := rng.randf_range(0.75, 1.1)
+		buf[i * 12 + 0] = 1.0
+		buf[i * 12 + 5] = 1.0
+		buf[i * 12 + 8] = minf(1.0, ec.r * v)
+		buf[i * 12 + 9] = minf(1.0, ec.g * v)
+		buf[i * 12 + 10] = minf(1.0, ec.b * v)
+		buf[i * 12 + 11] = 1.0
 	mmi = MultiMeshInstance2D.new()
 	mmi.multimesh = mm
 	mmi.texture = _enemy_texture()
@@ -414,6 +543,9 @@ func hit_circle(c: Vector2, r: float, dmg: float, slow: float = 0.0, pull: float
 					if walkable(np.x, np.y):
 						e_pos[i] = np
 		n += 1
+	if not boss.is_empty() and boss["alive"] and boss["p"].distance_to(c) <= r + 1.2:
+		boss_hurt(dmg)
+		n += 1
 	return n
 
 func add_ring(c: Vector2, r: float, dur: float, col: Color, ang: float = 0.0, arc: float = 0.0) -> void:
@@ -459,6 +591,10 @@ func use_skill(slot: int, target: Vector2) -> void:
 					var v := e_pos[i] - ppos
 					if arc >= 6.0 or absf(angle_difference(ang, v.angle())) <= arc * 0.5:
 						hurt(i, sk["dmg"])
+			if not boss.is_empty() and boss["alive"]:
+				var bv: Vector2 = boss["p"] - ppos
+				if bv.length() <= float(sk["r"]) + 1.2 and (arc >= 6.0 or absf(angle_difference(ang, bv.angle())) <= arc * 0.5 + 0.3):
+					boss_hurt(float(sk["dmg"]) * float(hits))
 			add_ring(ppos, sk["r"], 0.25, col, ang, arc)
 		"proj":
 			projs.append({"p": ppos + dir * 0.6, "v": dir * sk["spd"], "life": sk["life"], "dmg": sk["dmg"], "r": sk["r"],
@@ -520,6 +656,10 @@ func _unhandled_input(ev: InputEvent) -> void:
 			inv_open = not inv_open
 		elif ev.keycode == KEY_E:
 			use_skill(2, inv_iso(get_global_mouse_position()))
+		elif ev.keycode == KEY_BRACKETRIGHT:
+			enter_floor(floor_no + 1)
+		elif ev.keycode == KEY_BRACKETLEFT:
+			enter_floor(floor_no - 1)
 		elif ev.keycode >= KEY_F1 and ev.keycode <= KEY_F7:
 			set_class(Heroes.ORDER[ev.keycode - KEY_F1])
 		elif ev.keycode == KEY_TAB:
@@ -572,6 +712,7 @@ func _process(dt: float) -> void:
 			ptarget = g
 			moving = true
 	_update_player(dt)
+	_update_boss(dt)
 	_pickup()
 	_update_effects(dt)
 	_update_enemies(dt)
@@ -715,6 +856,13 @@ func _update_effects(dt: float) -> void:
 		p["p"] += p["v"] * dt
 		p["life"] -= dt
 		var dead: bool = p["life"] <= 0.0 or not walkable(p["p"].x, p["p"].y)
+		if not dead and not boss.is_empty() and boss["alive"] and not p["hit"].has("boss") and p["p"].distance_to(boss["p"]) <= p["r"] + 1.0:
+			p["hit"]["boss"] = true
+			boss_hurt(p["dmg"])
+			if p["pierce"] > 0:
+				p["pierce"] -= 1
+			else:
+				dead = true
 		if not dead:
 			for e in query(p["p"], p["r"]):
 				if p["hit"].has(e):
@@ -795,9 +943,9 @@ func _update_enemies(dt: float) -> void:
 				var l := sqrt(l2)
 				var nx := p.x + d.x / l * sp * sdt
 				var ny := p.y + d.y / l * sp * sdt
-				if walkable(nx, p.y):
+				if walkable(nx, p.y) and Vector2(nx, p.y).distance_squared_to(village_c) > 72.0:
 					p.x = nx
-				if walkable(p.x, ny):
+				if walkable(p.x, ny) and Vector2(p.x, ny).distance_squared_to(village_c) > 72.0:
 					p.y = ny
 				e_pos[i] = p
 			elif l2 <= 0.6:
@@ -809,7 +957,7 @@ func _update_enemies(dt: float) -> void:
 		ppos = ppos
 	for k in e_count:
 		var s := iso(e_pos[k])
-		var o := k * 8
+		var o := k * 12
 		if e_alive[k] == 1:
 			buf[o + 3] = s.x
 			buf[o + 7] = s.y - 14.0
@@ -873,8 +1021,37 @@ func draw_actors(n: Node2D) -> void:
 			n.draw_circle(oc + Vector2(0, -14), 6.0, Color(0.85, 0.9, 0.8))
 			n.draw_circle(oc + Vector2(0, -14), 11.0, Color(0.4, 1.0, 0.6, 0.2))
 			n.draw_rect(Rect2(oc + Vector2(-4, -9), Vector2(8, 12)), Color(0.75, 0.78, 0.7))
-	# 地面のアイテム（レア度の色で光る）
 	var font := ThemeDB.fallback_font
+	# 村の安全地帯・ワープ台
+	var vc := iso(village_c)
+	n.draw_set_transform(vc, 0.0, Vector2(1.0, 0.5))
+	n.draw_arc(Vector2.ZERO, 8.5 * 45.25, 0.0, TAU, 64, Color(0.9, 0.75, 0.4, 0.35), 2.0)
+	n.draw_circle(Vector2.ZERO, 22.0, Color(0.4, 0.7, 1.0, 0.25))
+	n.draw_arc(Vector2.ZERO, 22.0, 0.0, TAU, 24, Color(0.5, 0.8, 1.0, 0.8), 2.0)
+	n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	for npc in npcs:
+		var nc := iso(npc["p"])
+		var cc: Color = npc["col"]
+		n.draw_set_transform(nc, 0.0, Vector2(1.0, 0.42))
+		n.draw_circle(Vector2.ZERO, 11.0, Color(0, 0, 0, 0.4))
+		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		n.draw_rect(Rect2(nc + Vector2(-6, -30), Vector2(12, 26)), cc.darkened(0.3))
+		n.draw_circle(nc + Vector2(0, -35), 5.5, Color(0.75, 0.6, 0.5))
+		var nw := font.get_string_size(npc["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		n.draw_string(font, nc + Vector2(-nw * 0.5, -46), npc["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, cc)
+	# 階段（ボス撃破後）
+	if stairs_on:
+		var sc := iso(boss_c)
+		n.draw_set_transform(sc, 0.0, Vector2(1.0, 0.5))
+		for q in 3:
+			n.draw_arc(Vector2.ZERO, 26.0 - q * 6.0, t_total * 3.0 + q, t_total * 3.0 + q + 4.5, 20, Color(1.0, 0.85, 0.4, 0.9 - q * 0.2), 3.0)
+		n.draw_circle(Vector2.ZERO, 14.0, Color(1.0, 0.8, 0.3, 0.3))
+		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		n.draw_string(font, sc + Vector2(-20, -20), "階段", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 0.9, 0.5))
+	# ボス
+	if not boss.is_empty() and boss["alive"]:
+		_draw_boss(n, font)
+	# 地面のアイテム（レア度の色で光る）
 	for g in ground:
 		var gc: Vector2 = iso(g["p"])
 		var ic: Color = Items.color_of(g["item"])
@@ -909,6 +1086,32 @@ func draw_actors(n: Node2D) -> void:
 			n.draw_circle(pc2, 10.0, Color(pcol.r, pcol.g, pcol.b, 0.28))
 			n.draw_circle(pc2, 6.0, pcol)
 			n.draw_circle(pc2, 3.0, Color(1, 1, 1, 0.9))
+
+func _draw_boss(n: Node2D, font: Font) -> void:
+	var bc := iso(boss["p"])
+	if boss["tele"] > 0.0:
+		n.draw_set_transform(bc, 0.0, Vector2(1.0, 0.5))
+		n.draw_circle(Vector2.ZERO, 5.0 * 45.25, Color(1.0, 0.2, 0.1, 0.18 + 0.12 * sin(t_total * 20.0)))
+		n.draw_arc(Vector2.ZERO, 5.0 * 45.25, 0.0, TAU, 64, Color(1.0, 0.3, 0.1, 0.9), 3.0)
+		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	n.draw_set_transform(bc, 0.0, Vector2(1.0, 0.42))
+	n.draw_circle(Vector2.ZERO, 34.0, Color(0, 0, 0, 0.5))
+	n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var col: Color = pal["en"]
+	var body := Color(col.r * 0.55, col.g * 0.3, col.b * 0.3)
+	n.draw_colored_polygon(PackedVector2Array([bc + Vector2(-26, 0), bc + Vector2(26, 0), bc + Vector2(20, -64), bc + Vector2(-20, -64)]), body)
+	n.draw_colored_polygon(PackedVector2Array([bc + Vector2(-20, -64), bc + Vector2(-34, -90), bc + Vector2(-8, -70)]), Color(0.85, 0.8, 0.7))
+	n.draw_colored_polygon(PackedVector2Array([bc + Vector2(20, -64), bc + Vector2(34, -90), bc + Vector2(8, -70)]), Color(0.85, 0.8, 0.7))
+	n.draw_circle(bc + Vector2(0, -72), 15.0, body.lightened(0.15))
+	n.draw_circle(bc + Vector2(-5, -74), 2.5, Color(1.0, 0.8, 0.2))
+	n.draw_circle(bc + Vector2(5, -74), 2.5, Color(1.0, 0.8, 0.2))
+	n.draw_circle(bc + Vector2(0, -40), 40.0 + sin(t_total * 3.0) * 3.0, Color(1.0, 0.3, 0.1, 0.10))
+	var w := 90.0
+	n.draw_rect(Rect2(bc + Vector2(-w * 0.5, -112), Vector2(w, 7)), Color(0, 0, 0, 0.8))
+	n.draw_rect(Rect2(bc + Vector2(-w * 0.5, -112), Vector2(w * clampf(boss["hp"] / boss["max"], 0.0, 1.0), 7)), Color(0.8, 0.1, 0.1))
+	var nm: String = boss["name"]
+	var nw := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	n.draw_string(font, bc + Vector2(-nw * 0.5, -118), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.8, 0.4))
 
 class Actors extends Node2D:
 	var main
@@ -953,6 +1156,16 @@ class Hud extends Control:
 		var cn: String = Heroes.CLASSES[main.cls]["name"]
 		draw_string(font, Vector2(x0 + 310, y0 + 24), "職業: " + cn + "  (F1〜F7 / Tab)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.9, 0.85, 0.7))
 		draw_string(font, Vector2(14, 26), "FPS %d   敵 %d / %d   倒した数 %d   （1〜0キー: 敵 ×1〜×10）" % [int(main.fps_avg), main._alive(), main.e_count, main.kills], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.9, 0.85, 0.7))
+		var ar: Array = Areas.area(main.floor_no)
+		draw_string(font, Vector2(14, 70), "ACT%d %s ・ %s ・ 階層 %d/%d  ［ ］キーで階層移動" % [ar[0], ar[1], Areas.DIFF_N[main.diff], main.floor_no, Areas.FLOORS], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.85, 0.75, 0.5))
+		if main.banner_t > 0.0:
+			var al: float = minf(1.0, main.banner_t)
+			var bt := "ACT%d　%s" % [ar[0], ar[1]]
+			draw_string(font, Vector2(vs.x * 0.5 - 200, 150), bt, HORIZONTAL_ALIGNMENT_CENTER, 400, 34, Color(0.95, 0.8, 0.45, al))
+			draw_string(font, Vector2(vs.x * 0.5 - 250, 182), ar[2], HORIZONTAL_ALIGNMENT_CENTER, 500, 16, Color(0.8, 0.75, 0.65, al))
+			draw_string(font, Vector2(vs.x * 0.5 - 250, 206), Areas.VNAME[ar[0]] + "（村）", HORIZONTAL_ALIGNMENT_CENTER, 500, 14, Color(0.6, 0.85, 1.0, al))
+		if main.msg_t > 0.0:
+			draw_string(font, Vector2(vs.x * 0.5 - 300, 250), main.msg_text, HORIZONTAL_ALIGNMENT_CENTER, 600, 20, Color(1.0, 0.9, 0.5, minf(1.0, main.msg_t)))
 		draw_string(font, Vector2(14, 48), "左クリック=移動/攻撃（敵をクリック）  右クリック=スキル1  E=スキル2", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.7, 0.65, 0.55))
 	func _inventory(font: Font) -> void:
 		var pr: Rect2 = main.inv_panel()
