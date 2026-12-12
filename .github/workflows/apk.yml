@@ -1,0 +1,45 @@
+name: build-apk
+# 今のブラウザ版（index.html）をそのままAndroidアプリ(APK)に包んでビルドします。
+# 実行後、ActionsタブのRunを開き、下の「Artifacts」から fallen-sanctuary-debug-apk をダウンロードしてください。
+on:
+  workflow_dispatch:
+  push:
+    branches: [perf-minimap-autoquality, 'apk/**']
+    paths: ['index.html', 'assets/**', 'apk/**', '.github/workflows/apk.yml']
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: android-actions/setup-android@v3
+      - name: Web assets
+        run: |
+          mkdir -p apk/www
+          cp index.html manifest.json icon-192.png icon-512.png icon-512-maskable.png apk/www/
+          cp -r assets apk/www/assets
+      - name: Capacitor Android project
+        working-directory: apk
+        run: |
+          npm install --no-audit --no-fund
+          npx cap add android
+          npx cap sync android
+      - name: Landscape + fullscreen
+        working-directory: apk
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's#<activity#<activity android:screenOrientation="sensorLandscape"#' "$M"
+          S=android/app/src/main/res/values/styles.xml
+          sed -i 's#<item name="android:background">@null</item>#<item name="android:background">@null</item><item name="android:windowFullscreen">true</item>#' "$S" || true
+      - name: Build debug APK
+        working-directory: apk/android
+        run: ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fallen-sanctuary-debug-apk
+          path: apk/android/app/build/outputs/apk/debug/app-debug.apk

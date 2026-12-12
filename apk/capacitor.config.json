@@ -1,0 +1,8 @@
+{
+  "appId": "jp.hex86.fallensanctuary",
+  "appName": "墜ちた聖域",
+  "webDir": "www",
+  "backgroundColor": "#050303",
+  "android": { "allowMixedContent": false },
+  "server": { "androidScheme": "https" }
+}
