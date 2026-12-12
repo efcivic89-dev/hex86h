@@ -1,43 +1,65 @@
 extends Node2D
-## 墜ちた聖域 Godot版 — 移行の土台（プロトタイプ）
+## 墜ちた聖域 Godot版 — 移行の土台（フェーズ1：職業7種とスキルの動き）
 ## ・アイソメ表示（Web版と同じ TW=64 / TH=32、座標は「マス」単位）
-## ・敵は MultiMesh で一括描画（数千体でも1回の描画命令）
-## ・敵の更新は4分割して1フレームに1/4だけ動かす（スマホでも軽い）
-## ・操作: 左クリック=移動/攻撃  スペース or 右クリック=ノヴァ  1〜0=敵の倍率(1〜10倍)
+## ・敵は MultiMesh で一括描画。敵の更新は4分割。当たり判定は空間グリッドで高速化
+## ・操作: 左クリック=移動/攻撃（敵をクリックで攻撃）  右クリック=スキル1  Eキー=スキル2
+##        F1〜F7 / Tab=職業切替  1〜0=敵の倍率(×1〜×10)
 
+const Heroes = preload("res://heroes.gd")
 const TW := 64.0
 const TH := 32.0
 const MW := 120
 const MH := 120
 const BASE_ENEMIES := 500
-const WALK_SPEED := 6.0          # マス/秒（ディアブロ2の走り相当）
+const WALK_SPEED := 6.0
 const ENEMY_SPEED := 2.6
 const AGGRO := 14.0
 const ENEMY_SLICES := 4
+const GC := 3.0
 
-var map := PackedByteArray()      # 1=床 0=壁
+var map := PackedByteArray()
 var rng := RandomNumberGenerator.new()
 
 # プレイヤー
+var cls := "warrior"
+var skills: Array = []
 var ppos := Vector2.ZERO
 var ptarget := Vector2.ZERO
 var moving := false
+var face := 0.0
 var php := 1000.0
 var pmp := 600.0
 var pmaxhp := 1000.0
 var pmaxmp := 600.0
 var swing_t := 0.0
-var nova_t := 0.0
-var nova_cd := 0.0
+var cds := [0.0, 0.0, 0.0]
 var kills := 0
+var atk_target := -1
+var leap_t := 0.0
+var leap_from := Vector2.ZERO
+var leap_to := Vector2.ZERO
+var orbit_t := 0.0
+var orbit_n := 0
+var orbit_dmg := 0.0
+var orbit_tick := 0.0
 
-# 敵（PackedArray で持つ＝GDScriptでも速い）
+# 敵
 var e_pos := PackedVector2Array()
 var e_hp := PackedFloat32Array()
 var e_alive := PackedByteArray()
+var e_slow := PackedFloat32Array()
 var e_count := 0
 var mult := 10
 var slice := 0
+var g_w := 0
+var g_head := PackedInt32Array()
+var g_next := PackedInt32Array()
+
+# 演出・飛び道具
+var projs: Array = []
+var rings: Array = []
+var pillars: Array = []
+var rifts: Array = []
 
 var mm: MultiMesh
 var mmi: MultiMeshInstance2D
@@ -50,6 +72,8 @@ var fps_avg := 60.0
 var shot_path := ""
 var shot_after := -1.0
 var t_total := 0.0
+var script_actions := ""
+var near_n := 0
 
 func iso(p: Vector2) -> Vector2:
 	return Vector2((p.x - p.y) * TW * 0.5, (p.x + p.y) * TH * 0.5)
@@ -75,6 +99,13 @@ func _ready() -> void:
 			shot_after = float(a.substr(13))
 		elif a.begins_with("--mult="):
 			mult = int(a.substr(7))
+		elif a.begins_with("--class="):
+			cls = a.substr(8)
+		elif a.begins_with("--near="):
+			near_n = int(a.substr(7))
+		elif a.begins_with("--do="):
+			script_actions = a.substr(5)
+	g_w = int(MW / GC) + 2
 	_gen_map()
 	_build_floor()
 	_build_enemies()
@@ -85,7 +116,7 @@ func _ready() -> void:
 	cam = Camera2D.new()
 	cam.position_smoothing_enabled = true
 	cam.position_smoothing_speed = 9.0
-	cam.zoom = Vector2(1.3, 1.3)   # ディアブロ2風の表示範囲（Web版 VZ=1.3 と同じ）
+	cam.zoom = Vector2(1.3, 1.3)
 	add_child(cam)
 	cam.make_current()
 	var cl := CanvasLayer.new()
@@ -95,9 +126,41 @@ func _ready() -> void:
 	hud.set_anchors_preset(Control.PRESET_FULL_RECT)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cl.add_child(hud)
+	set_class(cls)
+	if near_n > 0:
+		_pack_near(near_n)
 	ptarget = ppos
+	cam.position = iso(ppos)
+	cam.reset_smoothing()
 
-# ---------- マップ生成（部屋＋通路） ----------
+# テスト用：敵の一部をプレイヤーの近くに集める
+func _pack_near(n: int) -> void:
+	var k := 0
+	var tries := 0
+	while k < mini(n, e_count) and tries < n * 60:
+		tries += 1
+		var p := ppos + Vector2(rng.randf_range(-9, 9), rng.randf_range(-9, 9))
+		if walkable(p.x, p.y) and p.distance_to(ppos) > 2.5:
+			e_pos[k] = p
+			k += 1
+
+func set_class(c: String) -> void:
+	cls = c
+	var d: Dictionary = Heroes.CLASSES[c]
+	skills = d["skills"]
+	pmaxhp = d["hp"]
+	pmaxmp = d["mp"]
+	php = pmaxhp
+	pmp = pmaxmp
+	cds = [0.0, 0.0, 0.0]
+	atk_target = -1
+	orbit_t = 0.0
+	projs.clear()
+	rings.clear()
+	pillars.clear()
+	rifts.clear()
+
+# ---------- マップ生成 ----------
 func _gen_map() -> void:
 	map.resize(MW * MH)
 	map.fill(0)
@@ -136,7 +199,6 @@ func _gen_map() -> void:
 	ppos = Vector2(c.x + 0.5, c.y + 0.5)
 
 func _make_tileset() -> TileSet:
-	# 暗い石畳（ディアブロ2風の落ち着いた色）と壁の2種類を絵として生成
 	var img := Image.create(128, 32, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
 	for t in 2:
@@ -150,8 +212,7 @@ func _make_tileset() -> TileSet:
 					var edge := 0.0
 					if dx + dy > 0.9:
 						edge = -0.09
-					var col := Color(base.r + n + edge, base.g + n + edge, base.b + n + edge, 1)
-					img.set_pixel(t * 64 + x, y, col)
+					img.set_pixel(t * 64 + x, y, Color(base.r + n + edge, base.g + n + edge, base.b + n + edge, 1))
 	var tex := ImageTexture.create_from_image(img)
 	var ts := TileSet.new()
 	ts.tile_shape = TileSet.TILE_SHAPE_ISOMETRIC
@@ -171,9 +232,7 @@ func _build_floor() -> void:
 	add_child(floor_layer)
 	for y in MH:
 		for x in MW:
-			var is_floor := map[y * MW + x] == 1
-			# 壁は床に隣接するマスだけ描く（描画マス数を減らして軽くする）
-			if is_floor:
+			if map[y * MW + x] == 1:
 				floor_layer.set_cell(Vector2i(x, y), 0, Vector2i(0, 0))
 			else:
 				var near := false
@@ -203,9 +262,7 @@ func _enemy_texture() -> Texture2D:
 			if y >= 28 and abs(abs(cx) - 3.5) < 2.2:
 				inb = true
 			if inb:
-				var c := body.lerp(dark, float(x) / 40.0 + float(y) / 90.0)
-				img.set_pixel(x, y, c)
-	# 目
+				img.set_pixel(x, y, body.lerp(dark, float(x) / 40.0 + float(y) / 90.0))
 	img.set_pixel(9, 7, Color(1, 0.8, 0.3))
 	img.set_pixel(14, 7, Color(1, 0.8, 0.3))
 	return ImageTexture.create_from_image(img)
@@ -217,6 +274,10 @@ func _build_enemies() -> void:
 	e_pos.resize(e_count)
 	e_hp.resize(e_count)
 	e_alive.resize(e_count)
+	e_slow.resize(e_count)
+	e_slow.fill(0.0)
+	g_next.resize(e_count)
+	g_head.resize(g_w * g_w)
 	var placed := 0
 	var tries := 0
 	while placed < e_count and tries < e_count * 40:
@@ -228,7 +289,7 @@ func _build_enemies() -> void:
 		if Vector2(x, y).distance_to(ppos) < 9.0:
 			continue
 		e_pos[placed] = Vector2(x, y)
-		e_hp[placed] = 30.0
+		e_hp[placed] = 60.0
 		e_alive[placed] = 1
 		placed += 1
 	e_count = placed
@@ -249,63 +310,235 @@ func _build_enemies() -> void:
 	mmi.z_index = 1
 	add_child(mmi)
 
+# ---------- 空間グリッド（当たり判定の高速化） ----------
+func _rebuild_grid() -> void:
+	g_head.fill(-1)
+	for i in e_count:
+		if e_alive[i] == 1:
+			var p := e_pos[i]
+			var c := int(p.y / GC) * g_w + int(p.x / GC)
+			g_next[i] = g_head[c]
+			g_head[c] = i
+
+func query(c: Vector2, r: float) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var x0 := maxi(0, int((c.x - r) / GC))
+	var x1 := mini(g_w - 1, int((c.x + r) / GC))
+	var y0 := maxi(0, int((c.y - r) / GC))
+	var y1 := mini(g_w - 1, int((c.y + r) / GC))
+	var r2 := r * r
+	for cy in range(y0, y1 + 1):
+		for cx in range(x0, x1 + 1):
+			var i := g_head[cy * g_w + cx]
+			while i != -1:
+				if e_alive[i] == 1 and e_pos[i].distance_squared_to(c) <= r2:
+					out.append(i)
+				i = g_next[i]
+	return out
+
+func hurt(i: int, dmg: float) -> void:
+	if e_alive[i] == 0:
+		return
+	e_hp[i] -= dmg
+	if e_hp[i] <= 0.0:
+		e_alive[i] = 0
+		kills += 1
+
+func hit_circle(c: Vector2, r: float, dmg: float, slow: float = 0.0, pull: float = 0.0, dt: float = 0.0) -> int:
+	var n := 0
+	for i in query(c, r):
+		hurt(i, dmg)
+		if e_alive[i] == 1:
+			if slow > 0.0:
+				e_slow[i] = maxf(e_slow[i], slow)
+			if pull > 0.0:
+				var d := c - e_pos[i]
+				var l := d.length()
+				if l > 0.3:
+					var np := e_pos[i] + d / l * minf(l, pull * dt)
+					if walkable(np.x, np.y):
+						e_pos[i] = np
+		n += 1
+	return n
+
+func add_ring(c: Vector2, r: float, dur: float, col: Color, ang: float = 0.0, arc: float = 0.0) -> void:
+	rings.append({"p": c, "r": r, "t": 0.0, "dur": dur, "col": col, "ang": ang, "arc": arc})
+
+# ---------- スキル ----------
+func clamp_target(from: Vector2, to: Vector2, rng_max: float) -> Vector2:
+	var d := to - from
+	var l := d.length()
+	if l < 0.01:
+		return from
+	var dir := d / l
+	var best := from
+	var s := 0.4
+	while s <= minf(l, rng_max):
+		var p := from + dir * s
+		if not walkable(p.x, p.y):
+			break
+		best = p
+		s += 0.4
+	return best
+
+func use_skill(slot: int, target: Vector2) -> void:
+	var sk: Dictionary = skills[slot]
+	if cds[slot] > 0.0 or pmp < sk["mp"]:
+		return
+	cds[slot] = sk["cd"]
+	pmp -= sk["mp"]
+	var dir := target - ppos
+	if dir.length() < 0.01:
+		dir = Vector2(1, 0)
+	dir = dir.normalized()
+	var ang := dir.angle()
+	face = (iso(ppos + dir) - iso(ppos)).angle()
+	swing_t = 0.25
+	var col: Color = sk["col"]
+	match sk["kind"]:
+		"arc":
+			var hits: int = sk.get("hits", 1)
+			var arc: float = sk["arc"]
+			for h in hits:
+				for i in query(ppos, sk["r"]):
+					var v := e_pos[i] - ppos
+					if arc >= 6.0 or absf(angle_difference(ang, v.angle())) <= arc * 0.5:
+						hurt(i, sk["dmg"])
+			add_ring(ppos, sk["r"], 0.25, col, ang, arc)
+		"proj":
+			projs.append({"p": ppos + dir * 0.6, "v": dir * sk["spd"], "life": sk["life"], "dmg": sk["dmg"], "r": sk["r"],
+				"pierce": sk.get("pierce", 0), "hit": {}, "boom": sk.get("boom", 0.0), "col": col, "line": sk.get("line", false)})
+		"fan":
+			var n: int = sk["n_arrows"]
+			for k in n:
+				var a: float = ang + (float(k) / float(n - 1) - 0.5) * float(sk["spread"])
+				projs.append({"p": ppos + dir * 0.6, "v": Vector2(cos(a), sin(a)) * sk["spd"], "life": sk["life"], "dmg": sk["dmg"], "r": sk["r"],
+					"pierce": 1, "hit": {}, "boom": 0.0, "col": col, "line": true})
+		"nova", "quake":
+			hit_circle(ppos, sk["r"], sk["dmg"], sk.get("slow", 0.0))
+			add_ring(ppos, sk["r"], 0.45, col)
+		"leap":
+			leap_from = ppos
+			leap_to = clamp_target(ppos, target, sk["range"])
+			leap_t = 0.28
+			moving = false
+		"tele":
+			var to := clamp_target(ppos, target, sk["range"])
+			hit_circle(ppos, sk["r"], sk["dmg"])
+			add_ring(ppos, sk["r"], 0.35, col)
+			ppos = to
+			ptarget = to
+			moving = false
+			hit_circle(ppos, sk["r"], sk["dmg"])
+			add_ring(ppos, sk["r"], 0.35, col)
+		"heal":
+			php = minf(pmaxhp, php + pmaxhp * sk["amt"])
+			add_ring(ppos, 2.0, 0.6, col)
+		"pillar":
+			var tp := clamp_target(ppos, target, 11.0)
+			pillars.append({"p": tp, "t": sk["dur"], "r": sk["r"], "dmg": sk["dmg"], "tick": 0.0, "col": col})
+		"pull":
+			var tp2 := clamp_target(ppos, target, 11.0)
+			rifts.append({"p": tp2, "t": sk["dur"], "r": sk["r"], "dmg": sk["dmg"], "tick": 0.0, "col": col})
+		"orbit":
+			orbit_t = sk["dur"]
+			orbit_n = sk["n_min"]
+			orbit_dmg = sk["dmg"]
+			add_ring(ppos, 2.4, 0.5, col)
+
+func attack_range() -> float:
+	return 1.9 if Heroes.CLASSES[cls]["melee"] else 9.0
+
 # ---------- 入力 ----------
 func _unhandled_input(ev: InputEvent) -> void:
 	if ev is InputEventMouseButton and ev.pressed:
+		var g := inv_iso(get_global_mouse_position())
 		if ev.button_index == MOUSE_BUTTON_LEFT:
-			var w := get_global_mouse_position()
-			var g := inv_iso(w)
-			ptarget = g
-			moving = true
+			_left_press(g)
 		elif ev.button_index == MOUSE_BUTTON_RIGHT:
-			_nova()
+			use_skill(1, g)
 	elif ev is InputEventKey and ev.pressed and not ev.echo:
-		if ev.keycode == KEY_SPACE:
-			_nova()
+		if ev.keycode == KEY_E:
+			use_skill(2, inv_iso(get_global_mouse_position()))
+		elif ev.keycode >= KEY_F1 and ev.keycode <= KEY_F7:
+			set_class(Heroes.ORDER[ev.keycode - KEY_F1])
+		elif ev.keycode == KEY_TAB:
+			set_class(Heroes.ORDER[(Heroes.ORDER.find(cls) + 1) % Heroes.ORDER.size()])
 		elif ev.keycode >= KEY_1 and ev.keycode <= KEY_9:
 			_set_mult(ev.keycode - KEY_0)
 		elif ev.keycode == KEY_0:
 			_set_mult(10)
 
+func _left_press(g: Vector2) -> void:
+	var best := -1
+	var bd := 1e9
+	for i in query(g, 1.2):
+		var d := e_pos[i].distance_squared_to(g)
+		if d < bd:
+			bd = d
+			best = i
+	atk_target = best
+	if best == -1:
+		ptarget = g
+		moving = true
+
 func _set_mult(m: int) -> void:
 	mult = m
 	_build_enemies()
 
-func _nova() -> void:
-	if nova_cd > 0.0 or pmp < 20.0:
-		return
-	nova_cd = 0.6
-	pmp -= 20.0
-	nova_t = 0.45
-	var r2 := 4.5 * 4.5
-	for i in e_count:
-		if e_alive[i] == 1 and e_pos[i].distance_squared_to(ppos) < r2:
-			e_hp[i] -= 60.0
-			if e_hp[i] <= 0.0:
-				e_alive[i] = 0
-				kills += 1
-
 # ---------- 更新 ----------
 func _process(dt: float) -> void:
-	dt = min(dt, 0.05)
+	dt = minf(dt, 0.05)
 	t_total += dt
-	fps_avg += (1.0 / max(dt, 0.0001) - fps_avg) * 0.05
-	nova_cd = max(0.0, nova_cd - dt)
-	nova_t = max(0.0, nova_t - dt)
-	pmp = min(pmaxmp, pmp + 8.0 * dt)
-	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		ptarget = inv_iso(get_global_mouse_position())
-		moving = true
+	fps_avg += (1.0 / maxf(dt, 0.0001) - fps_avg) * 0.05
+	for k in 3:
+		cds[k] = maxf(0.0, cds[k] - dt)
+	swing_t = maxf(0.0, swing_t - dt)
+	pmp = minf(pmaxmp, pmp + 10.0 * dt)
+	_rebuild_grid()
+	_run_script()
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and leap_t <= 0.0:
+		var g := inv_iso(get_global_mouse_position())
+		if atk_target >= 0 and e_alive[atk_target] == 1:
+			var ep := e_pos[atk_target]
+			if ppos.distance_to(ep) <= attack_range():
+				moving = false
+				use_skill(0, ep)
+			else:
+				ptarget = ep
+				moving = true
+		elif atk_target == -1:
+			ptarget = g
+			moving = true
 	_update_player(dt)
+	_update_effects(dt)
 	_update_enemies(dt)
 	cam.position = iso(ppos) + Vector2(0, -16)
 	hud.queue_redraw()
 	actors.queue_redraw()
 	if shot_path != "" and shot_after >= 0.0 and t_total > shot_after:
-		var img := get_viewport().get_texture().get_image()
-		img.save_png(shot_path)
-		print("SHOT ", shot_path, " fps=", snappedf(fps_avg, 0.1), " enemies=", e_count, " alive=", e_alive.count(1) if false else _alive())
+		get_viewport().get_texture().get_image().save_png(shot_path)
+		print("SHOT ", shot_path, " fps=", snappedf(fps_avg, 0.1), " enemies=", e_count, " alive=", _alive(), " kills=", kills, " class=", cls)
 		get_tree().quit()
+
+# 自動テスト用: --do="0.5:skill1:5,0;1.0:skill2:-4,3" のように時刻つきで技を撃つ
+var _script_done := {}
+func _run_script() -> void:
+	if script_actions == "":
+		return
+	for part in script_actions.split(";"):
+		if _script_done.has(part):
+			continue
+		var f := part.split(":")
+		if f.size() < 3 or t_total < float(f[0]):
+			continue
+		_script_done[part] = true
+		var xy := f[2].split(",")
+		var tgt := ppos + Vector2(float(xy[0]), float(xy[1]))
+		match f[1]:
+			"skill0": use_skill(0, tgt)
+			"skill1": use_skill(1, tgt)
+			"skill2": use_skill(2, tgt)
 
 func _alive() -> int:
 	var n := 0
@@ -314,6 +547,17 @@ func _alive() -> int:
 	return n
 
 func _update_player(dt: float) -> void:
+	if leap_t > 0.0:
+		leap_t -= dt
+		var u := 1.0 - maxf(leap_t, 0.0) / 0.28
+		ppos = leap_from.lerp(leap_to, u)
+		if leap_t <= 0.0:
+			ppos = leap_to
+			ptarget = ppos
+			var sk: Dictionary = skills[2]
+			hit_circle(ppos, sk["r"], sk["dmg"])
+			add_ring(ppos, sk["r"], 0.4, sk["col"])
+		return
 	if not moving:
 		return
 	var d := ptarget - ppos
@@ -321,38 +565,114 @@ func _update_player(dt: float) -> void:
 	if l < 0.15:
 		moving = false
 		return
-	var step: float = min(l, WALK_SPEED * dt)
+	face = (iso(ppos + d / l) - iso(ppos)).angle()
+	var step := minf(l, WALK_SPEED * dt)
 	var nx := ppos + d / l * step
 	if walkable(nx.x, ppos.y):
 		ppos.x = nx.x
 	if walkable(ppos.x, nx.y):
 		ppos.y = nx.y
 
+func _update_effects(dt: float) -> void:
+	# 飛び道具
+	var i := projs.size() - 1
+	while i >= 0:
+		var p: Dictionary = projs[i]
+		p["p"] += p["v"] * dt
+		p["life"] -= dt
+		var dead: bool = p["life"] <= 0.0 or not walkable(p["p"].x, p["p"].y)
+		if not dead:
+			for e in query(p["p"], p["r"]):
+				if p["hit"].has(e):
+					continue
+				p["hit"][e] = true
+				hurt(e, p["dmg"])
+				if p["pierce"] > 0:
+					p["pierce"] -= 1
+				else:
+					dead = true
+					break
+		if dead:
+			if p["boom"] > 0.0:
+				hit_circle(p["p"], p["boom"], p["dmg"] * 0.8)
+				add_ring(p["p"], p["boom"], 0.35, p["col"])
+			projs.remove_at(i)
+		i -= 1
+	# 輪の演出
+	i = rings.size() - 1
+	while i >= 0:
+		rings[i]["t"] += dt
+		if rings[i]["t"] >= rings[i]["dur"]:
+			rings.remove_at(i)
+		i -= 1
+	# 獄炎柱
+	i = pillars.size() - 1
+	while i >= 0:
+		var pl: Dictionary = pillars[i]
+		pl["t"] -= dt
+		pl["tick"] -= dt
+		if pl["tick"] <= 0.0:
+			pl["tick"] = 0.3
+			hit_circle(pl["p"], pl["r"], pl["dmg"])
+		if pl["t"] <= 0.0:
+			pillars.remove_at(i)
+		i -= 1
+	# 次元の裂け目（引き寄せ）
+	i = rifts.size() - 1
+	while i >= 0:
+		var rf: Dictionary = rifts[i]
+		rf["t"] -= dt
+		rf["tick"] -= dt
+		var tick := false
+		if rf["tick"] <= 0.0:
+			rf["tick"] = 0.35
+			tick = true
+		hit_circle(rf["p"], rf["r"], rf["dmg"] if tick else 0.0, 0.0, 7.0, dt)
+		if rf["t"] <= 0.0:
+			rifts.remove_at(i)
+		i -= 1
+	# 死霊（周回して近くの敵を斬る）
+	if orbit_t > 0.0:
+		orbit_t -= dt
+		orbit_tick -= dt
+		if orbit_tick <= 0.0:
+			orbit_tick = 0.25
+			for k in orbit_n:
+				hit_circle(orbit_pos(k), 1.4, orbit_dmg)
+
+func orbit_pos(k: int) -> Vector2:
+	var a := t_total * 3.0 + TAU * float(k) / float(maxi(orbit_n, 1))
+	return ppos + Vector2(cos(a), sin(a)) * 2.4
+
 func _update_enemies(dt: float) -> void:
-	# 1フレームで全体の1/ENEMY_SLICES だけ動かす（その分 dt を4倍して見た目の速度は同じ）
 	var sdt := dt * ENEMY_SLICES
-	var start := slice
-	var i := start
+	var i := slice
 	var a2 := AGGRO * AGGRO
 	while i < e_count:
 		if e_alive[i] == 1:
 			var p := e_pos[i]
 			var d := ppos - p
 			var l2 := d.length_squared()
+			var sp := ENEMY_SPEED
+			if e_slow[i] > 0.0:
+				e_slow[i] -= sdt
+				sp *= 0.35
 			if l2 < a2 and l2 > 0.6:
 				var l := sqrt(l2)
-				var nx := p.x + d.x / l * ENEMY_SPEED * sdt
-				var ny := p.y + d.y / l * ENEMY_SPEED * sdt
+				var nx := p.x + d.x / l * sp * sdt
+				var ny := p.y + d.y / l * sp * sdt
 				if walkable(nx, p.y):
 					p.x = nx
 				if walkable(p.x, ny):
 					p.y = ny
 				e_pos[i] = p
 			elif l2 <= 0.6:
-				php = max(0.0, php - 3.0 * sdt)
+				php = maxf(0.0, php - 3.0 * sdt)
 		i += ENEMY_SLICES
 	slice = (slice + 1) % ENEMY_SLICES
-	# 描画用バッファ（毎フレーム1回だけ書いて set で渡す）
+	if php <= 0.0:
+		php = pmaxhp
+		ppos = ppos
 	for k in e_count:
 		var s := iso(e_pos[k])
 		var o := k * 8
@@ -364,61 +684,127 @@ func _update_enemies(dt: float) -> void:
 			buf[o + 7] = -99999.0
 	mm.buffer = buf
 
+# ---------- 描画（キャラ・技の演出） ----------
 func draw_actors(n: Node2D) -> void:
-	# ノヴァの輪
 	var c := iso(ppos)
-	if nova_t > 0.0:
-		var k := 1.0 - nova_t / 0.45
-		n.draw_arc(c, 4.5 * TW * 0.5 * k, 0.0, TAU, 48, Color(0.5, 0.8, 1.0, 1.0 - k), 3.0)
-	# 影
-	n.draw_set_transform(c, 0.0, Vector2(1.0, 0.42))
-	n.draw_circle(Vector2.ZERO, 14.0, Color(0, 0, 0, 0.45))
-	n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	# プレイヤー（簡易：鎧の戦士）
-	var f := c + Vector2(0, -20)
-	n.draw_rect(Rect2(f + Vector2(-7, 0), Vector2(14, 20)), Color(0.45, 0.45, 0.5))
-	n.draw_rect(Rect2(f + Vector2(-7, 0), Vector2(14, 5)), Color(0.7, 0.6, 0.3))
-	n.draw_circle(f + Vector2(0, -6), 6.0, Color(0.75, 0.6, 0.5))
-	n.draw_rect(Rect2(f + Vector2(-8, -12), Vector2(16, 5)), Color(0.35, 0.35, 0.4))
-	n.draw_rect(Rect2(f + Vector2(9, 2), Vector2(3, 16)), Color(0.8, 0.8, 0.85))
+	# 輪・扇
+	for r in rings:
+		var k: float = r["t"] / r["dur"]
+		var col: Color = r["col"]
+		col.a = (1.0 - k) * 0.9
+		var rc := iso(r["p"])
+		var rr: float = r["r"] * 45.25 * (0.35 + 0.65 * k)
+		n.draw_set_transform(rc, 0.0, Vector2(1.0, 0.5))
+		if r["arc"] > 0.0 and r["arc"] < 6.0:
+			var a0: float = r["ang"] - r["arc"] * 0.5
+			var pts := PackedVector2Array([Vector2.ZERO])
+			for q in 13:
+				var a: float = a0 + r["arc"] * float(q) / 12.0
+				var gv := Vector2(cos(a), sin(a))
+				pts.append(Vector2((gv.x - gv.y) * 32.0, (gv.x + gv.y) * 32.0) * (r["r"] * (0.4 + 0.6 * k)) / 1.0 * 0.0 + Vector2(cos(a - PI * 0.25), sin(a - PI * 0.25)) * rr)
+			n.draw_colored_polygon(pts, Color(col.r, col.g, col.b, col.a * 0.35))
+			n.draw_arc(Vector2.ZERO, rr, a0 - PI * 0.25, a0 + r["arc"] - PI * 0.25, 20, col, 3.0)
+		else:
+			n.draw_arc(Vector2.ZERO, rr, 0.0, TAU, 56, col, 3.5)
+			col.a *= 0.18
+			n.draw_circle(Vector2.ZERO, rr, col)
+		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# 獄炎柱
+	for pl in pillars:
+		var pc := iso(pl["p"])
+		var col2: Color = pl["col"]
+		n.draw_set_transform(pc, 0.0, Vector2(1.0, 0.5))
+		col2.a = 0.35
+		n.draw_circle(Vector2.ZERO, pl["r"] * 45.25, col2)
+		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		for q in 5:
+			var h := 40.0 + sin(t_total * 9.0 + q * 1.7) * 14.0
+			var ox := (q - 2) * 9.0
+			col2.a = 0.8
+			n.draw_colored_polygon(PackedVector2Array([pc + Vector2(ox - 6, 0), pc + Vector2(ox + 6, 0), pc + Vector2(ox, -h)]), col2)
+	# 裂け目
+	for rf in rifts:
+		var rc2 := iso(rf["p"])
+		var col3: Color = rf["col"]
+		n.draw_set_transform(rc2, 0.0, Vector2(1.0, 0.5))
+		for q in 4:
+			col3.a = 0.5 - q * 0.1
+			n.draw_arc(Vector2.ZERO, rf["r"] * 45.25 * (1.0 - q * 0.22), t_total * 4.0 + q, t_total * 4.0 + q + 4.2, 24, col3, 3.0)
+		n.draw_circle(Vector2.ZERO, 9.0, Color(0.05, 0.0, 0.1, 0.9))
+		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# 死霊
+	if orbit_t > 0.0:
+		for k in orbit_n:
+			var oc := iso(orbit_pos(k))
+			n.draw_circle(oc + Vector2(0, -14), 6.0, Color(0.85, 0.9, 0.8))
+			n.draw_circle(oc + Vector2(0, -14), 11.0, Color(0.4, 1.0, 0.6, 0.2))
+			n.draw_rect(Rect2(oc + Vector2(-4, -9), Vector2(8, 12)), Color(0.75, 0.78, 0.7))
+	# キャラ（跳躍中は浮く）
+	var lift := 0.0
+	if leap_t > 0.0:
+		lift = sin((1.0 - leap_t / 0.28) * PI) * 46.0
+	Heroes.draw(n, cls, c + Vector2(0, -lift), face, t_total, swing_t / 0.25 if swing_t > 0.0 else 0.0, moving)
+	# 飛び道具
+	for p in projs:
+		var pc2 := iso(p["p"]) + Vector2(0, -16)
+		var pcol: Color = p["col"]
+		if p["line"]:
+			var tail := iso(p["p"] - p["v"].normalized() * 0.9) + Vector2(0, -16)
+			n.draw_line(tail, pc2, pcol, 2.5)
+			n.draw_circle(pc2, 3.0, Color(1, 1, 1, 0.9))
+		else:
+			n.draw_circle(pc2, 10.0, Color(pcol.r, pcol.g, pcol.b, 0.28))
+			n.draw_circle(pc2, 6.0, pcol)
+			n.draw_circle(pc2, 3.0, Color(1, 1, 1, 0.9))
 
 class Actors extends Node2D:
 	var main
 	func _draw() -> void:
 		main.draw_actors(self)
 
-# ---------- HUD（ディアブロ2風：左に赤い玉、右に青い玉、中央にスキルバー） ----------
+# ---------- HUD（ディアブロ2風：赤い体力玉、青い魔力玉、スキルベルト） ----------
 class Hud extends Control:
 	var main
 	func _draw() -> void:
 		var vs := get_viewport_rect().size
 		var r := 62.0
-		_orb(Vector2(r + 14, vs.y - r - 8), r, main.php / main.pmaxhp, Color(0.75, 0.07, 0.07), Color(0.25, 0.02, 0.02))
-		_orb(Vector2(vs.x - r - 14, vs.y - r - 8), r, main.pmp / main.pmaxmp, Color(0.1, 0.25, 0.8), Color(0.02, 0.04, 0.2))
-		# 中央のベルト
+		_orb(Vector2(r + 14, vs.y - r - 8), r, main.php / main.pmaxhp, Color(0.75, 0.07, 0.07))
+		_orb(Vector2(vs.x - r - 14, vs.y - r - 8), r, main.pmp / main.pmaxmp, Color(0.1, 0.25, 0.8))
 		var w := 560.0
 		var h := 58.0
 		var x0 := vs.x * 0.5 - w * 0.5
 		var y0 := vs.y - h - 6.0
+		var font := ThemeDB.fallback_font
 		draw_rect(Rect2(x0, y0, w, h), Color(0.08, 0.06, 0.05, 0.95))
 		draw_rect(Rect2(x0, y0, w, h), Color(0.42, 0.32, 0.18), false, 2.0)
-		for i in 10:
-			var sx := x0 + 10.0 + float(i) * 54.0
-			draw_rect(Rect2(sx, y0 + 8.0, 46, 42), Color(0.14, 0.11, 0.09))
-			draw_rect(Rect2(sx, y0 + 8.0, 46, 42), Color(0.35, 0.28, 0.16), false, 1.5)
-		var font := ThemeDB.fallback_font
+		var labels := ["左クリック", "右クリック", "E"]
+		for i in 3:
+			var sx := x0 + 10.0 + float(i) * 96.0
+			var sk: Dictionary = main.skills[i]
+			draw_rect(Rect2(sx, y0 + 8.0, 88, 42), Color(0.14, 0.11, 0.09))
+			var col: Color = sk["col"]
+			draw_rect(Rect2(sx + 2, y0 + 10.0, 84, 38), Color(col.r * 0.35, col.g * 0.35, col.b * 0.35, 0.9))
+			draw_rect(Rect2(sx, y0 + 8.0, 88, 42), Color(0.35, 0.28, 0.16), false, 1.5)
+			draw_string(font, Vector2(sx + 6, y0 + 26), sk["n"], HORIZONTAL_ALIGNMENT_LEFT, 82, 12, Color(0.95, 0.9, 0.75))
+			draw_string(font, Vector2(sx + 6, y0 + 43), labels[i] + ("  MP%d" % int(sk["mp"]) if sk["mp"] > 0 else ""), HORIZONTAL_ALIGNMENT_LEFT, 80, 11, Color(0.7, 0.65, 0.55))
+			var cdv: float = main.cds[i]
+			if cdv > 0.0:
+				var k: float = clampf(cdv / sk["cd"], 0.0, 1.0)
+				draw_rect(Rect2(sx, y0 + 8.0 + 42.0 * (1.0 - k), 88, 42.0 * k), Color(0, 0, 0, 0.55))
+		var cn: String = Heroes.CLASSES[main.cls]["name"]
+		draw_string(font, Vector2(x0 + 310, y0 + 24), "職業: " + cn + "  (F1〜F7 / Tab)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.9, 0.85, 0.7))
 		draw_string(font, Vector2(14, 26), "FPS %d   敵 %d / %d   倒した数 %d   （1〜0キー: 敵 ×1〜×10）" % [int(main.fps_avg), main._alive(), main.e_count, main.kills], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.9, 0.85, 0.7))
-		draw_string(font, Vector2(14, 48), "左クリック=移動  スペース/右クリック=ノヴァ", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.7, 0.65, 0.55))
-	func _orb(c: Vector2, r: float, ratio: float, col: Color, dark: Color) -> void:
+		draw_string(font, Vector2(14, 48), "左クリック=移動/攻撃（敵をクリック）  右クリック=スキル1  E=スキル2", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.7, 0.65, 0.55))
+	func _orb(c: Vector2, r: float, ratio: float, col: Color) -> void:
 		draw_circle(c, r + 5.0, Color(0.42, 0.32, 0.18))
 		draw_circle(c, r, Color(0.04, 0.02, 0.02))
-		ratio = clamp(ratio, 0.0, 1.0)
+		ratio = clampf(ratio, 0.0, 1.0)
 		var top := c.y + r - 2.0 * r * ratio
 		var pts := PackedVector2Array()
 		for i in 64:
 			var a := TAU * float(i) / 64.0
 			var p := c + Vector2(cos(a), sin(a)) * (r - 1.0)
-			pts.append(Vector2(p.x, max(p.y, top)))
+			pts.append(Vector2(p.x, maxf(p.y, top)))
 		if ratio > 0.01:
 			draw_colored_polygon(pts, col)
 			draw_circle(c + Vector2(-r * 0.3, -r * 0.35), r * 0.22, Color(1, 1, 1, 0.16))
