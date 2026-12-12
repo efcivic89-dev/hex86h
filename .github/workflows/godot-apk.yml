@@ -7,7 +7,7 @@ on:
     branches: [perf-minimap-autoquality, 'apk/**']
     paths: ['godot/**', '.github/workflows/godot-apk.yml']
 permissions:
-  contents: read
+  contents: write
 env:
   GODOT_VERSION: "4.4.1"
 jobs:
@@ -61,3 +61,11 @@ jobs:
         with:
           name: fallen-sanctuary-godot-apk
           path: build/fallen-sanctuary-godot.apk
+      # 最新のAPKを Releases の「apk-latest」に載せる（ログインなしでダウンロードできる）
+      - name: Publish to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp "build/fallen-sanctuary-godot.apk" "/tmp/fallen-sanctuary-godot.apk"
+          gh release view apk-latest >/dev/null 2>&1 || gh release create apk-latest --prerelease --title "最新ビルド（APK）" --notes "自動ビルドの最新APKです。" --target "${{ github.sha }}"
+          gh release upload apk-latest "/tmp/fallen-sanctuary-godot.apk" --clobber
