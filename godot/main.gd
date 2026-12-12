@@ -6,6 +6,7 @@ extends Node2D
 ##        F1〜F7 / Tab=職業切替  1〜0=敵の倍率(×1〜×10)
 
 const Heroes = preload("res://heroes.gd")
+const Items = preload("res://items.gd")
 const TW := 64.0
 const TH := 32.0
 const MW := 120
@@ -74,6 +75,25 @@ var shot_after := -1.0
 var t_total := 0.0
 var script_actions := ""
 var near_n := 0
+# 装備・持ち物
+var eq := {}
+var bag: Array = []
+var ground: Array = []
+var inv_open := false
+var dmg_mult := 1.0
+var def_k := 1.0
+var base_hp := 1000.0
+var base_mp := 600.0
+var area_lvl := 8
+var drop_bonus := 1.0
+var drop_chance := 0.06
+var hover_item = null
+var hover_pos := Vector2.ZERO
+var test_eq := ""
+var test_inv := false
+var test_drops := 0
+const BAG_N := 40
+const BAG_COLS := 8
 
 func iso(p: Vector2) -> Vector2:
 	return Vector2((p.x - p.y) * TW * 0.5, (p.x + p.y) * TH * 0.5)
@@ -103,6 +123,12 @@ func _ready() -> void:
 			cls = a.substr(8)
 		elif a.begins_with("--near="):
 			near_n = int(a.substr(7))
+		elif a.begins_with("--eq="):
+			test_eq = a.substr(5)
+		elif a.begins_with("--inv"):
+			test_inv = true
+		elif a.begins_with("--drops="):
+			test_drops = int(a.substr(8))
 		elif a.begins_with("--do="):
 			script_actions = a.substr(5)
 	g_w = int(MW / GC) + 2
@@ -126,7 +152,9 @@ func _ready() -> void:
 	hud.set_anchors_preset(Control.PRESET_FULL_RECT)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cl.add_child(hud)
+	bag.resize(BAG_N)
 	set_class(cls)
+	_test_setup()
 	if near_n > 0:
 		_pack_near(near_n)
 	ptarget = ppos
@@ -144,12 +172,37 @@ func _pack_near(n: int) -> void:
 			e_pos[k] = p
 			k += 1
 
+func recalc() -> void:
+	var t: Dictionary = Items.totals(eq)
+	var rh := php / maxf(pmaxhp, 1.0)
+	dmg_mult = 1.0 + float(t["dmg"]) / 60.0 + float(t["dpct"]) / 100.0
+	def_k = 100.0 / (100.0 + float(t["def"]))
+	pmaxhp = base_hp + float(t["life"])
+	pmaxmp = base_mp + float(t["mp"])
+	php = clampf(rh, 0.0, 1.0) * pmaxhp
+	pmp = minf(pmp, pmaxmp)
+
+func _test_setup() -> void:
+	if test_eq != "":
+		for s in Items.SLOTS:
+			eq[s] = Items.make(rng, area_lvl, test_eq, s)
+		recalc()
+		php = pmaxhp
+	for k in test_drops:
+		var rr: String = Items.RAR_ORDER[k % Items.RAR_ORDER.size()]
+		ground.append({"p": ppos + Vector2(2.5 + float(k % 4) * 2.2, -3.0 + float(k / 4) * 1.6), "item": Items.make(rng, area_lvl, rr)})
+	if test_inv:
+		inv_open = true
+		for k in 14:
+			bag[k] = Items.make(rng, area_lvl, Items.pick_rarity(rng, 6.0))
+
 func set_class(c: String) -> void:
 	cls = c
 	var d: Dictionary = Heroes.CLASSES[c]
 	skills = d["skills"]
-	pmaxhp = d["hp"]
-	pmaxmp = d["mp"]
+	base_hp = d["hp"]
+	base_mp = d["mp"]
+	recalc()
 	php = pmaxhp
 	pmp = pmaxmp
 	cds = [0.0, 0.0, 0.0]
@@ -339,10 +392,12 @@ func query(c: Vector2, r: float) -> PackedInt32Array:
 func hurt(i: int, dmg: float) -> void:
 	if e_alive[i] == 0:
 		return
-	e_hp[i] -= dmg
+	e_hp[i] -= dmg * dmg_mult
 	if e_hp[i] <= 0.0:
 		e_alive[i] = 0
 		kills += 1
+		if rng.randf() < drop_chance and ground.size() < 60:
+			ground.append({"p": e_pos[i], "item": Items.make(rng, area_lvl, Items.pick_rarity(rng, drop_bonus))})
 
 func hit_circle(c: Vector2, r: float, dmg: float, slow: float = 0.0, pull: float = 0.0, dt: float = 0.0) -> int:
 	var n := 0
@@ -452,13 +507,18 @@ func attack_range() -> float:
 # ---------- 入力 ----------
 func _unhandled_input(ev: InputEvent) -> void:
 	if ev is InputEventMouseButton and ev.pressed:
+		if _inv_mouse(ev):
+			get_viewport().set_input_as_handled()
+			return
 		var g := inv_iso(get_global_mouse_position())
 		if ev.button_index == MOUSE_BUTTON_LEFT:
 			_left_press(g)
 		elif ev.button_index == MOUSE_BUTTON_RIGHT:
 			use_skill(1, g)
 	elif ev is InputEventKey and ev.pressed and not ev.echo:
-		if ev.keycode == KEY_E:
+		if ev.keycode == KEY_I:
+			inv_open = not inv_open
+		elif ev.keycode == KEY_E:
 			use_skill(2, inv_iso(get_global_mouse_position()))
 		elif ev.keycode >= KEY_F1 and ev.keycode <= KEY_F7:
 			set_class(Heroes.ORDER[ev.keycode - KEY_F1])
@@ -497,7 +557,8 @@ func _process(dt: float) -> void:
 	pmp = minf(pmaxmp, pmp + 10.0 * dt)
 	_rebuild_grid()
 	_run_script()
-	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and leap_t <= 0.0:
+	hover_pos = get_viewport().get_mouse_position()
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and leap_t <= 0.0 and not (inv_open and inv_panel().has_point(hover_pos)) and not inv_button().has_point(hover_pos):
 		var g := inv_iso(get_global_mouse_position())
 		if atk_target >= 0 and e_alive[atk_target] == 1:
 			var ep := e_pos[atk_target]
@@ -511,6 +572,7 @@ func _process(dt: float) -> void:
 			ptarget = g
 			moving = true
 	_update_player(dt)
+	_pickup()
 	_update_effects(dt)
 	_update_enemies(dt)
 	cam.position = iso(ppos) + Vector2(0, -16)
@@ -539,6 +601,78 @@ func _run_script() -> void:
 			"skill0": use_skill(0, tgt)
 			"skill1": use_skill(1, tgt)
 			"skill2": use_skill(2, tgt)
+
+func _pickup() -> void:
+	var i := ground.size() - 1
+	while i >= 0:
+		if ground[i]["p"].distance_to(ppos) < 1.4:
+			var slot := bag.find(null)
+			if slot >= 0:
+				bag[slot] = ground[i]["item"]
+				ground.remove_at(i)
+		i -= 1
+
+# --- 持ち物画面のレイアウト（Hud と入力処理で共通） ---
+func inv_panel() -> Rect2:
+	var vs := get_viewport().get_visible_rect().size
+	return Rect2(vs.x * 0.5 - 390.0, 50.0, 780.0, 500.0)
+
+func eq_rect(slot: String) -> Rect2:
+	var o := inv_panel().position + Vector2(22.0, 58.0)
+	var pos := {"helm": Vector2(150, 0), "amulet": Vector2(226, 24), "weapon": Vector2(40, 84), "armor": Vector2(150, 84),
+		"offhand": Vector2(260, 84), "gloves": Vector2(40, 170), "belt": Vector2(150, 170), "ring": Vector2(260, 170), "boots": Vector2(150, 256)}
+	var p: Vector2 = pos[slot]
+	var big := slot == "armor" or slot == "weapon" or slot == "offhand"
+	return Rect2(o + p, Vector2(60.0, 76.0) if big else Vector2(60.0, 60.0))
+
+func bag_rect(i: int) -> Rect2:
+	var o := inv_panel().position + Vector2(396.0, 58.0)
+	return Rect2(o + Vector2(float(i % BAG_COLS) * 46.0, float(i / BAG_COLS) * 46.0), Vector2(42.0, 42.0))
+
+func inv_button() -> Rect2:
+	var vs := get_viewport().get_visible_rect().size
+	return Rect2(14.0, vs.y - 215.0, 96.0, 30.0)
+
+func equip_from_bag(i: int) -> void:
+	var it = bag[i]
+	if it == null:
+		return
+	var slot: String = it["slot"]
+	var old = eq.get(slot, null)
+	eq[slot] = it
+	bag[i] = old
+	recalc()
+
+func unequip(slot: String) -> void:
+	if not eq.has(slot):
+		return
+	var k := bag.find(null)
+	if k < 0:
+		return
+	bag[k] = eq[slot]
+	eq.erase(slot)
+	recalc()
+
+func _inv_mouse(ev: InputEventMouseButton) -> bool:
+	# true を返したらクリックは持ち物画面が処理した
+	var p := ev.position
+	if inv_button().has_point(p):
+		inv_open = not inv_open
+		return true
+	if not inv_open:
+		return false
+	for k in BAG_N:
+		if bag_rect(k).has_point(p):
+			if ev.button_index == MOUSE_BUTTON_LEFT:
+				equip_from_bag(k)
+			elif ev.button_index == MOUSE_BUTTON_RIGHT:
+				bag[k] = null
+			return true
+	for s in Items.SLOTS:
+		if eq_rect(s).has_point(p):
+			unequip(s)
+			return true
+	return inv_panel().has_point(p)
 
 func _alive() -> int:
 	var n := 0
@@ -667,7 +801,7 @@ func _update_enemies(dt: float) -> void:
 					p.y = ny
 				e_pos[i] = p
 			elif l2 <= 0.6:
-				php = maxf(0.0, php - 3.0 * sdt)
+				php = maxf(0.0, php - 3.0 * def_k * sdt)
 		i += ENEMY_SLICES
 	slice = (slice + 1) % ENEMY_SLICES
 	if php <= 0.0:
@@ -739,11 +873,30 @@ func draw_actors(n: Node2D) -> void:
 			n.draw_circle(oc + Vector2(0, -14), 6.0, Color(0.85, 0.9, 0.8))
 			n.draw_circle(oc + Vector2(0, -14), 11.0, Color(0.4, 1.0, 0.6, 0.2))
 			n.draw_rect(Rect2(oc + Vector2(-4, -9), Vector2(8, 12)), Color(0.75, 0.78, 0.7))
+	# 地面のアイテム（レア度の色で光る）
+	var font := ThemeDB.fallback_font
+	for g in ground:
+		var gc: Vector2 = iso(g["p"])
+		var ic: Color = Items.color_of(g["item"])
+		n.draw_circle(gc, 11.0, Color(ic.r, ic.g, ic.b, 0.22))
+		n.draw_colored_polygon(PackedVector2Array([gc + Vector2(0, -9), gc + Vector2(7, 0), gc + Vector2(0, 5), gc + Vector2(-7, 0)]), ic)
+		var rar: String = g["item"]["rar"]
+		if rar != "normal" or gc.distance_to(c) < 90.0:
+			var nm: String = g["item"]["name"]
+			var w := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+			n.draw_rect(Rect2(gc + Vector2(-w * 0.5 - 4, -30), Vector2(w + 8, 16)), Color(0, 0, 0, 0.7))
+			n.draw_string(font, gc + Vector2(-w * 0.5, -18), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, ic)
 	# キャラ（跳躍中は浮く）
 	var lift := 0.0
 	if leap_t > 0.0:
 		lift = sin((1.0 - leap_t / 0.28) * PI) * 46.0
-	Heroes.draw(n, cls, c + Vector2(0, -lift), face, t_total, swing_t / 0.25 if swing_t > 0.0 else 0.0, moving)
+	var acol := Color(0, 0, 0, 0)
+	var wcol := Color(0, 0, 0, 0)
+	if eq.has("armor"):
+		acol = Items.color_of(eq["armor"])
+	if eq.has("weapon"):
+		wcol = Items.color_of(eq["weapon"])
+	Heroes.draw(n, cls, c + Vector2(0, -lift), face, t_total, swing_t / 0.25 if swing_t > 0.0 else 0.0, moving, acol, wcol)
 	# 飛び道具
 	for p in projs:
 		var pc2 := iso(p["p"]) + Vector2(0, -16)
@@ -791,10 +944,69 @@ class Hud extends Control:
 			if cdv > 0.0:
 				var k: float = clampf(cdv / sk["cd"], 0.0, 1.0)
 				draw_rect(Rect2(sx, y0 + 8.0 + 42.0 * (1.0 - k), 88, 42.0 * k), Color(0, 0, 0, 0.55))
+		var ib: Rect2 = main.inv_button()
+		draw_rect(ib, Color(0.12, 0.09, 0.07, 0.95))
+		draw_rect(ib, Color(0.42, 0.32, 0.18), false, 2.0)
+		draw_string(font, ib.position + Vector2(8, 20), "持ち物 (I)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.95, 0.88, 0.7))
+		if main.inv_open:
+			_inventory(font)
 		var cn: String = Heroes.CLASSES[main.cls]["name"]
 		draw_string(font, Vector2(x0 + 310, y0 + 24), "職業: " + cn + "  (F1〜F7 / Tab)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.9, 0.85, 0.7))
 		draw_string(font, Vector2(14, 26), "FPS %d   敵 %d / %d   倒した数 %d   （1〜0キー: 敵 ×1〜×10）" % [int(main.fps_avg), main._alive(), main.e_count, main.kills], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.9, 0.85, 0.7))
 		draw_string(font, Vector2(14, 48), "左クリック=移動/攻撃（敵をクリック）  右クリック=スキル1  E=スキル2", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.7, 0.65, 0.55))
+	func _inventory(font: Font) -> void:
+		var pr: Rect2 = main.inv_panel()
+		draw_rect(pr, Color(0.06, 0.045, 0.04, 0.97))
+		draw_rect(pr, Color(0.5, 0.38, 0.2), false, 3.0)
+		draw_string(font, pr.position + Vector2(22, 34), "装備", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.9, 0.78, 0.5))
+		draw_string(font, pr.position + Vector2(396, 34), "持ち物（クリックで装備／右クリックで捨てる）", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.9, 0.78, 0.5))
+		var tip = null
+		for s in Items.SLOTS:
+			var r: Rect2 = main.eq_rect(s)
+			draw_rect(r, Color(0.12, 0.09, 0.07))
+			var it = main.eq.get(s, null)
+			if it != null:
+				var ic: Color = Items.color_of(it)
+				draw_rect(r.grow(-2), Color(ic.r * 0.28, ic.g * 0.28, ic.b * 0.28, 0.95))
+				draw_rect(r, ic, false, 2.0)
+				draw_string(font, r.position + Vector2(3, r.size.y * 0.5 + 4), it["base"], HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 4, 11, ic)
+				if r.has_point(main.hover_pos):
+					tip = it
+			else:
+				draw_rect(r, Color(0.35, 0.28, 0.16), false, 1.5)
+				draw_string(font, r.position + Vector2(3, r.size.y * 0.5 + 4), Items.SLOT_NAME[s], HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 4, 11, Color(0.5, 0.45, 0.38))
+		for k in main.BAG_N:
+			var br: Rect2 = main.bag_rect(k)
+			draw_rect(br, Color(0.12, 0.09, 0.07))
+			draw_rect(br, Color(0.3, 0.24, 0.14), false, 1.0)
+			var bi = main.bag[k]
+			if bi != null:
+				var bc: Color = Items.color_of(bi)
+				draw_rect(br.grow(-2), Color(bc.r * 0.3, bc.g * 0.3, bc.b * 0.3, 0.95))
+				draw_rect(br, bc, false, 2.0)
+				draw_string(font, br.position + Vector2(2, 24), bi["base"], HORIZONTAL_ALIGNMENT_LEFT, 40, 10, bc)
+				if br.has_point(main.hover_pos):
+					tip = bi
+		var t: Dictionary = Items.totals(main.eq)
+		draw_string(font, pr.position + Vector2(22, 470), "攻撃+%d  防御+%d  生命+%d  魔力+%d  ダメージ+%d%%" % [t["dmg"], t["def"], t["life"], t["mp"], t["dpct"]], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.85, 0.8, 0.65))
+		if tip != null:
+			_tip(font, tip)
+	func _tip(font: Font, it: Dictionary) -> void:
+		var ls: Array = Items.lines(it)
+		var w := 230.0
+		var h := 48.0 + float(ls.size()) * 20.0
+		var p: Vector2 = main.hover_pos + Vector2(16, 16)
+		var vs := get_viewport_rect().size
+		p.x = minf(p.x, vs.x - w - 6.0)
+		p.y = minf(p.y, vs.y - h - 6.0)
+		var ic: Color = Items.color_of(it)
+		draw_rect(Rect2(p, Vector2(w, h)), Color(0.03, 0.02, 0.02, 0.97))
+		draw_rect(Rect2(p, Vector2(w, h)), ic, false, 2.0)
+		draw_string(font, p + Vector2(10, 22), it["name"], HORIZONTAL_ALIGNMENT_LEFT, w - 14, 15, ic)
+		draw_string(font, p + Vector2(10, 40), Items.RAR[it["rar"]]["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, ic.darkened(0.15))
+		for q in ls.size():
+			var col := Color(0.7, 0.72, 1.0) if q > 0 else Color(0.7, 0.65, 0.55)
+			draw_string(font, p + Vector2(10, 62 + q * 20), ls[q], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
 	func _orb(c: Vector2, r: float, ratio: float, col: Color) -> void:
 		draw_circle(c, r + 5.0, Color(0.42, 0.32, 0.18))
 		draw_circle(c, r, Color(0.04, 0.02, 0.02))

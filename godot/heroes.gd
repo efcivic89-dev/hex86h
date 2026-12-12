@@ -72,10 +72,13 @@ const CLASSES := {
 const ORDER := ["warrior", "mage", "healer", "archer", "assassin", "necromancer", "warlock"]
 
 ## 画面座標 c（足元）にキャラを描く。face は画面上の向き(ラジアン)、swing は攻撃モーション(0〜1)
-static func draw(n: CanvasItem, cls: String, c: Vector2, face: float, t: float, swing: float, moving: bool) -> void:
+static func draw(n: CanvasItem, cls: String, c: Vector2, face: float, t: float, swing: float, moving: bool, acol: Color = Color(0, 0, 0, 0), wcol: Color = Color(0, 0, 0, 0)) -> void:
 	var d: Dictionary = CLASSES[cls]
 	var col: Color = d["col"]
 	var trim: Color = d["trim"]
+	if acol.a > 0.0:
+		trim = acol.darkened(0.12)
+	var wb := Color(0.85, 0.85, 0.9) if wcol.a == 0.0 else wcol.lerp(Color.WHITE, 0.45)
 	var cape: Color = d["cape"]
 	var dir := Vector2(cos(face), sin(face) * 0.5)
 	var bob := sin(t * 11.0) * 1.6 if moving else sin(t * 2.0) * 0.6
@@ -125,9 +128,11 @@ static func draw(n: CanvasItem, cls: String, c: Vector2, face: float, t: float, 
 	var wa := face + (swing * 2.4 - 1.2 if swing > 0.0 else 0.0)
 	var hand := f + Vector2(dir.x * 8.0, -22.0 + bob)
 	var wd := Vector2(cos(wa), sin(wa) * 0.5)
+	if wcol.a > 0.0:
+		n.draw_circle(hand + wd * 14.0, 9.0, Color(wcol.r, wcol.g, wcol.b, 0.22))
 	match cls:
 		"warrior":
-			n.draw_line(hand, hand + wd * 26.0, Color(0.85, 0.85, 0.9), 3.0)
+			n.draw_line(hand, hand + wd * 26.0, wb, 3.0)
 			n.draw_line(hand - wd * 3.0, hand + wd * 3.0 + Vector2(0, 0), trim, 4.0)
 			n.draw_circle(f + Vector2(-dir.x * 9.0, -20.0 + bob), 7.0, trim.darkened(0.25))
 		"mage":
@@ -139,8 +144,8 @@ static func draw(n: CanvasItem, cls: String, c: Vector2, face: float, t: float, 
 		"archer":
 			n.draw_arc(hand + wd * 8.0, 15.0, wa - 1.2, wa + 1.2, 14, Color(0.55, 0.38, 0.2), 2.5)
 		"assassin":
-			n.draw_line(hand, hand + wd * 14.0, Color(0.85, 0.85, 1.0), 2.5)
-			n.draw_line(f + Vector2(-dir.x * 8.0, -20.0 + bob), f + Vector2(-dir.x * 8.0, -20.0 + bob) - wd * 12.0, Color(0.8, 0.8, 1.0), 2.5)
+			n.draw_line(hand, hand + wd * 14.0, wb, 2.5)
+			n.draw_line(f + Vector2(-dir.x * 8.0, -20.0 + bob), f + Vector2(-dir.x * 8.0, -20.0 + bob) - wd * 12.0, wb, 2.5)
 		"necromancer":
 			n.draw_line(hand - wd * 8.0, hand + wd * 30.0, Color(0.8, 0.8, 0.72), 2.5)
 			n.draw_circle(hand + wd * 31.0, 4.5, Color(0.85, 0.85, 0.78))
