@@ -112,6 +112,11 @@ var e_spd := PackedFloat32Array()
 var e_ph := PackedFloat32Array()
 var mon_types: Array = []
 var torches: Array = []
+var blk := {}  # 村の家など、床の上にある通れない物
+var vil_objs: Array = []
+var vil_lights: Array = []
+var vil_tex := {}
+const VilData = preload("res://vildata.gd")
 var dark_rect: ColorRect
 var dark_mat: ShaderMaterial
 var dark_k := 1.0
@@ -228,7 +233,7 @@ func walkable(x: float, y: float) -> bool:
 	var iy := int(floor(y))
 	if ix < 0 or iy < 0 or ix >= MW or iy >= MH:
 		return false
-	return map[iy * MW + ix] == 1
+	return map[iy * MW + ix] == 1 and not blk.has(iy * MW + ix)
 
 func _ready() -> void:
 	rng.seed = 20261213
@@ -431,17 +436,73 @@ func enter_floor(f: int) -> void:
 		cam.reset_smoothing()
 
 func _spawn_npcs() -> void:
+	# ブラウザ版と同じ配置の村（家14軒・像・屋台・荷車・旗・街灯・NPC）
 	var c := village_c
-	stalls = [
-		{"p": c + Vector2(6.0, -5.0), "col": Color(0.62, 0.2, 0.16)},
-		{"p": c + Vector2(-7.0, 5.0), "col": Color(0.2, 0.5, 0.35)}
-	]
+	stalls = []
 	npcs = [
-		{"p": c + Vector2(-5.0, -4.0), "name": "村長", "kind": "elder", "col": Color(0.9, 0.75, 0.4)},
-		{"p": c + Vector2(6.0, -6.3), "name": "商人", "kind": "shop", "col": Color(0.5, 0.7, 1.0)},
-		{"p": c + Vector2(-7.0, 3.7), "name": "癒し手", "kind": "heal", "col": Color(0.6, 1.0, 0.7)},
-		{"p": c + Vector2(7.0, 5.0), "name": "倉庫", "kind": "stash", "col": Color(0.8, 0.6, 0.35)}
+		{"p": c + Vector2(-3.2, -1.2), "name": "村長", "kind": "elder", "col": Color(0.9, 0.75, 0.4)},
+		{"p": c + Vector2(8.0, -7.1), "name": "商人", "kind": "shop", "col": Color(0.5, 0.7, 1.0)},
+		{"p": c + Vector2(3.6, 0.8), "name": "癒し手", "kind": "heal", "col": Color(0.6, 1.0, 0.7)},
+		{"p": c + Vector2(-7.2, -1.0), "name": "倉庫", "kind": "stash", "col": Color(0.8, 0.6, 0.35)}
 	]
+	vil_objs.clear()
+	vil_lights.clear()
+	blk.clear()
+	for l in VilData.LAY:
+		var wp: Vector2 = c + Vector2(float(l[1]), float(l[2]))
+		var m: Array = VilData.META[l[0]]
+		vil_objs.append({"i": int(l[0]), "p": wp, "k": wp.x + wp.y, "ax": float(m[0]), "ay": float(m[1]), "kind": String(l[3])})
+		var kind: String = l[3]
+		if kind == "lamp":
+			vil_lights.append([wp, 170.0, Color(1.0, 0.67, 0.31, 0.8), 60.0])
+		elif kind == "bonfire":
+			vil_lights.append([wp, 230.0, Color(1.0, 0.6, 0.28, 0.9), 20.0])
+		var br := Vector2i(0, 0)
+		if kind == "house":
+			br = Vector2i(2, 1)
+		elif kind == "statue" or kind == "stash" or kind == "coach":
+			br = Vector2i(1, 1) if kind != "statue" else Vector2i(0, 0)
+		if kind == "house" or kind == "statue" or kind == "stash" or kind == "coach" or kind == "stall" or kind == "cart":
+			for dy in range(-br.y, br.y + 1):
+				for dx in range(-br.x, br.x + 1):
+					var bx := int(floor(wp.x)) + dx
+					var by := int(floor(wp.y)) + dy
+					if bx >= 0 and by >= 0 and bx < MW and by < MH:
+						blk[by * MW + bx] = true
+	vil_objs.sort_custom(func(a, b): return a["k"] < b["k"])
+
+func _vil_tex(i: int) -> Texture2D:
+	if vil_tex.has(i):
+		return vil_tex[i]
+	var path := "res://assets/vil/v%d.png" % i
+	var tx: Texture2D = null
+	if ResourceLoader.exists(path):
+		tx = load(path)
+	if tx == null:
+		var im := Image.load_from_file(path)
+		if im != null:
+			tx = ImageTexture.create_from_image(im)
+	vil_tex[i] = tx
+	return tx
+
+func _draw_village(n: Node2D, behind: bool) -> void:
+	if mode != "":
+		return
+	var pk := ppos.x + ppos.y
+	for o in vil_objs:
+		if (o["k"] < pk) != behind:
+			continue
+		var wp: Vector2 = o["p"]
+		if absf(wp.x - ppos.x) + absf(wp.y - ppos.y) > 44.0:
+			continue
+		var tx := _vil_tex(o["i"])
+		if tx != null:
+			n.draw_texture(tx, iso(wp) - Vector2(o["ax"], o["ay"]))
+		if o["kind"] == "bonfire":
+			var vc := iso(wp)
+			var fl := 1.0 + 0.2 * sin(t_total * 11.0)
+			n.draw_colored_polygon(PackedVector2Array([vc + Vector2(-9, -2), vc + Vector2(9, -2), vc + Vector2(0, -26 * fl)]), Color(1.0, 0.45, 0.1, 0.9))
+			n.draw_colored_polygon(PackedVector2Array([vc + Vector2(-5, -2), vc + Vector2(5, -2), vc + Vector2(0, -15 * fl)]), Color(1.0, 0.85, 0.3))
 
 func _spawn_boss() -> void:
 	var a: Array = Areas.area(floor_no)
@@ -915,8 +976,9 @@ func _npc_click(g: Vector2) -> bool:
 func _gen_map() -> void:
 	map.resize(MW * MH)
 	map.fill(0)
-	var vw := 26
-	var vh := 22
+	var vw := 52
+	var vh := 44
+	blk.clear()
 	vrect = Rect2i(rng.randi_range(6, MW - vw - 6), rng.randi_range(6, MH - vh - 6), vw, vh)
 	var rooms: Array[Rect2i] = [vrect]
 	for yy in range(vrect.position.y, vrect.end.y):
@@ -2043,32 +2105,6 @@ func draw_actors(n: Node2D) -> void:
 			n.draw_line(gp, gp + Vector2(0, -36), wood, 6.0)
 			n.draw_circle(gp + Vector2(0, -40), 4.5, Color(1.0, 0.7, 0.25, 0.55 + 0.25 * sin(t_total * 6.0 + gp.x)))
 			n.draw_circle(gp + Vector2(0, -40), 2.2, Color(1.0, 0.9, 0.5))
-	for st in stalls:
-		_draw_stall(n, st["p"], st["col"])
-	# 焚き火
-	n.draw_set_transform(vc, 0.0, Vector2(1.0, 0.5))
-	n.draw_circle(Vector2.ZERO, 20.0, Color(0.1, 0.07, 0.05, 0.7))
-	n.draw_arc(Vector2.ZERO, 20.0, 0.0, TAU, 24, Color(0.45, 0.4, 0.35), 3.0)
-	n.draw_circle(Vector2.ZERO, 70.0, Color(1.0, 0.55, 0.2, 0.07 + 0.03 * sin(t_total * 9.0)))
-	n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	var fl := 1.0 + 0.2 * sin(t_total * 11.0)
-	n.draw_colored_polygon(PackedVector2Array([vc + Vector2(-9, -2), vc + Vector2(9, -2), vc + Vector2(0, -26 * fl)]), Color(1.0, 0.45, 0.1, 0.95))
-	n.draw_colored_polygon(PackedVector2Array([vc + Vector2(-5, -2), vc + Vector2(5, -2), vc + Vector2(0, -15 * fl)]), Color(1.0, 0.85, 0.3))
-	# 依頼掲示板（村長のそば）
-	for npc in npcs:
-		var nc := iso(npc["p"])
-		var cc: Color = npc["col"]
-		n.draw_set_transform(nc, 0.0, Vector2(1.0, 0.42))
-		n.draw_circle(Vector2.ZERO, 11.0, Color(0, 0, 0, 0.4))
-		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		n.draw_colored_polygon(PackedVector2Array([nc + Vector2(-7, -2), nc + Vector2(7, -2), nc + Vector2(5, -28), nc + Vector2(-5, -28)]), cc.darkened(0.3))
-		n.draw_rect(Rect2(nc + Vector2(-7, -16), Vector2(14, 3)), cc.darkened(0.55))
-		n.draw_circle(nc + Vector2(0, -34), 5.5, Color(0.8, 0.65, 0.52))
-		n.draw_circle(nc + Vector2(0, -36), 5.5, cc.darkened(0.45), false, 1.5)
-		var nw := font.get_string_size(npc["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-		n.draw_string(font, nc + Vector2(-nw * 0.5, -46), npc["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, cc)
-		if npc["kind"] == "elder" and not quest_open:
-			n.draw_string(font, nc + Vector2(-6, -58 - 3.0 * sin(t_total * 4.0)), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(1.0, 0.85, 0.2))
 	# 壁の松明（ブラウザ版と同じく、壁の一部に灯る）
 	var tcl := Color(AMB[floor_no - 1][5] / 255.0, AMB[floor_no - 1][6] / 255.0, AMB[floor_no - 1][7] / 255.0)
 	for tp in torches:
@@ -2139,9 +2175,11 @@ func draw_actors(n: Node2D) -> void:
 		acol = Items.color_of(eq["armor"])
 	if eq.has("weapon"):
 		wcol = Items.color_of(eq["weapon"])
+	_draw_village(n, true)
 	_draw_enemies(n, true)
 	Heroes.draw(n, cls, c + Vector2(0, -lift), face, t_total, swing_t / 0.25 if swing_t > 0.0 else 0.0, moving, acol, wcol)
 	_draw_enemies(n, false)
+	_draw_village(n, false)
 	# 飛び道具
 	for p in projs:
 		var pc2 := iso(p["p"]) + Vector2(0, -16)
@@ -2441,7 +2479,7 @@ func _update_dark(dt: float) -> void:
 	var a: float = minf(0.84, float(am[3]) + 0.2) if am[4] else (0.74 if floor_no == Areas.FLOORS else 0.79)
 	if mode == "ghost":
 		a = 0.82
-	var tgt := 0.35 if _in_village() else 1.0
+	var tgt := 0.8 if _in_village() else 1.0
 	dark_k += (tgt - dark_k) * minf(1.0, dt * 3.0)
 	var vs := get_viewport().get_visible_rect().size
 	var xf := get_viewport().get_canvas_transform()
@@ -2464,9 +2502,14 @@ func _update_dark(dt: float) -> void:
 		lp.append(Vector3(s.x, s.y, 190.0 * z))
 		lc.append(Color(tcl.r, tcl.g, tcl.b, 0.85 * fl))
 	if mode == "":
-		var bf: Vector2 = xf * (iso(village_c) + Vector2(0, -20))
-		lp.append(Vector3(bf.x, bf.y, 260.0 * z))
-		lc.append(Color(1.0, 0.65, 0.3, 0.9))
+		for vl in vil_lights:
+			if lp.size() >= 38:
+				break
+			var vp: Vector2 = xf * (iso(vl[0]) + Vector2(0, -float(vl[3])))
+			if vp.x < -260.0 or vp.y < -260.0 or vp.x > vs.x + 260.0 or vp.y > vs.y + 260.0:
+				continue
+			lp.append(Vector3(vp.x, vp.y, float(vl[1]) * z))
+			lc.append(vl[2])
 	if portal_on:
 		var q: Vector2 = xf * (iso(portal_a) + Vector2(0, -24))
 		lp.append(Vector3(q.x, q.y, 190.0 * z))
