@@ -81,6 +81,18 @@ var floor_no := 1
 var diff := 0
 var rooms_list: Array[Rect2i] = []
 var village_c := Vector2.ZERO
+var vrect := Rect2i(0, 0, 26, 22)
+var fence: Array = []
+var fence_set := {}
+var gates: Array = []
+var stalls: Array = []
+var qs := {}
+var picks := 0
+var sp_kills := 0
+var quest_open := false
+var portal_on := false
+var portal_a := Vector2.ZERO
+var portal_cd := 0.0
 var boss_c := Vector2.ZERO
 var boss := {}
 var stairs_on := false
@@ -96,6 +108,7 @@ var touch_mode := false
 var mm_tex: ImageTexture
 var specials: Array = []
 var test_ev := ""
+var test_ui := ""
 var ev_t := 22.0
 var flash := 0.0
 var shake := 0.0
@@ -166,6 +179,8 @@ func _ready() -> void:
 			start_floor = int(a.substr(8))
 		elif a.begins_with("--diff="):
 			diff = int(a.substr(7))
+		elif a.begins_with("--ui="):
+			test_ui = a.substr(5)
 		elif a.begins_with("--ev="):
 			test_ev = a.substr(5)
 		elif a == "--touch":
@@ -217,12 +232,27 @@ func _ready() -> void:
 	set_class(cls)
 	if not sv.is_empty():
 		eq = sv.get("eq", {})
+		qs = sv.get("qs", {})
+		picks = int(sv.get("picks", 0))
+		sp_kills = int(sv.get("spk", 0))
+		kills = int(sv.get("kills", 0))
 		bag = sv.get("bag", bag)
 		bag.resize(BAG_N)
 		recalc()
 		php = pmaxhp
 		pmp = pmaxmp
+	if sv.is_empty():
+		bag[0] = Items.make_scroll()
+		bag[1] = Items.make_scroll()
 	_test_setup()
+	if test_ui == "quest":
+		quest_open = true
+		quest_accept_all()
+		kills += 30
+	elif test_ui == "tp":
+		ppos = ppos + Vector2(8, 0)
+		use_portal()
+		ppos = ppos + Vector2(4, 0)
 	if test_ev != "":
 		fire_event(test_ev)
 	if near_n > 0:
@@ -245,6 +275,8 @@ func _pack_near(n: int) -> void:
 # ---------- 階層の切り替え ----------
 func enter_floor(f: int) -> void:
 	specials.clear()
+	portal_on = false
+	quest_open = false
 	ev_t = 20.0
 	floor_no = clampi(f, 1, Areas.FLOORS)
 	var a: Array = Areas.area(floor_no)
@@ -275,11 +307,16 @@ func enter_floor(f: int) -> void:
 		cam.reset_smoothing()
 
 func _spawn_npcs() -> void:
+	var c := village_c
+	stalls = [
+		{"p": c + Vector2(6.0, -5.0), "col": Color(0.62, 0.2, 0.16)},
+		{"p": c + Vector2(-7.0, 5.0), "col": Color(0.2, 0.5, 0.35)}
+	]
 	npcs = [
-		{"p": village_c + Vector2(-3.0, -2.0), "name": "村長", "col": Color(0.9, 0.75, 0.4)},
-		{"p": village_c + Vector2(3.0, -2.0), "name": "商人", "col": Color(0.5, 0.7, 1.0)},
-		{"p": village_c + Vector2(0.0, 3.5), "name": "癒し手", "col": Color(0.6, 1.0, 0.7)},
-		{"p": village_c + Vector2(-3.5, 3.0), "name": "倉庫", "col": Color(0.8, 0.6, 0.35)}
+		{"p": c + Vector2(-5.0, -4.0), "name": "村長", "kind": "elder", "col": Color(0.9, 0.75, 0.4)},
+		{"p": c + Vector2(6.0, -6.3), "name": "商人", "kind": "shop", "col": Color(0.5, 0.7, 1.0)},
+		{"p": c + Vector2(-7.0, 3.7), "name": "癒し手", "kind": "heal", "col": Color(0.6, 1.0, 0.7)},
+		{"p": c + Vector2(7.0, 5.0), "name": "倉庫", "kind": "stash", "col": Color(0.8, 0.6, 0.35)}
 	]
 
 func _spawn_boss() -> void:
@@ -295,6 +332,8 @@ func boss_hurt(d: float) -> void:
 		boss["alive"] = false
 		kills += 1
 		stairs_on = true
+		_qst()["bd"] = true
+		ground.append({"p": boss["p"] + Vector2(1.5, 0.5), "item": Items.make_scroll()})
 		msg_text = "%s を倒した！  階段が現れた" % boss["name"]
 		msg_t = 4.0
 		for k in 4:
@@ -307,11 +346,12 @@ func special_hurt(sp: Dictionary, d: float) -> void:
 	sp["flash"] = 0.12
 	if sp["hp"] <= 0.0:
 		kills += 1
+		sp_kills += 1
 		if rng.randf() < 0.5:
 			ground.append({"p": sp["p"], "item": Items.make(rng, area_lvl, Items.pick_rarity(rng, drop_bonus * 2.0))})
 
 func _in_village() -> bool:
-	return ppos.distance_to(village_c) < 10.0
+	return Rect2(vrect).grow(-1.0).has_point(ppos)
 
 func fire_event(kind: String) -> void:
 	if kind == "dash":
@@ -405,7 +445,7 @@ func _update_boss(dt: float) -> void:
 		var k := 1.0 + float(floor_no) * 0.05
 		if l < 16.0 and l > 1.8:
 			var np: Vector2 = boss["p"] + d / l * 2.3 * dt
-			if walkable(np.x, np.y) and np.distance_to(village_c) > 8.5:
+			if walkable(np.x, np.y) and not in_vr(np):
 				boss["p"] = np
 		elif l <= 1.8:
 			php = maxf(0.0, php - 12.0 * Areas.DDMG[diff] * k * def_k * dt)
@@ -465,7 +505,7 @@ func save_game() -> void:
 		return
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
-		f.store_string(var_to_str({"floor": floor_no, "diff": diff, "cls": cls, "eq": eq, "bag": bag}))
+		f.store_string(var_to_str({"floor": floor_no, "diff": diff, "cls": cls, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills}))
 
 func _read_save() -> Dictionary:
 	if not FileAccess.file_exists(SAVE_PATH):
@@ -495,12 +535,201 @@ func set_class(c: String) -> void:
 	pillars.clear()
 	rifts.clear()
 
+# ---------- タウンポータル ----------
+func portal_b() -> Vector2:
+	return village_c + Vector2(0.0, -5.0)
+
+func _safe_pos(p: Vector2) -> Vector2:
+	for o in [Vector2(0, 0), Vector2(1.5, 0), Vector2(-1.5, 0), Vector2(0, 1.5), Vector2(0, -1.5), Vector2(2.5, 2.5)]:
+		if walkable(p.x + o.x, p.y + o.y):
+			return p + o
+	return p
+
+func _tp_to(p: Vector2) -> void:
+	ppos = _safe_pos(p)
+	ptarget = ppos
+	moving = false
+	atk_target = -1
+	portal_cd = 1.4
+	flash = 0.25
+	if cam:
+		cam.position = iso(ppos)
+		cam.reset_smoothing()
+
+func use_portal() -> void:
+	if _in_village():
+		if portal_on:
+			portal_on = false
+			msg_text = "光の門をくぐって戻った"
+			msg_t = 2.5
+			_tp_to(portal_a)
+		else:
+			msg_text = "開いているポータルがありません"
+			msg_t = 2.0
+		return
+	var k := -1
+	for i in bag.size():
+		if bag[i] != null and bag[i].get("tp", false):
+			k = i
+			break
+	if k < 0:
+		msg_text = "タウン・ポータルの巻物がありません"
+		msg_t = 2.0
+		return
+	bag[k] = null
+	portal_a = _safe_pos(ppos + last_dir * 2.0)
+	portal_on = true
+	portal_cd = 1.0
+	add_ring(portal_a, 2.0, 0.6, Color(0.4, 0.8, 1.0))
+	msg_text = "光の門が開いた  くぐると村へ戻れる（村でTキーで元の場所へ）"
+	msg_t = 3.5
+
+func _update_portal(dt: float) -> void:
+	portal_cd = maxf(0.0, portal_cd - dt)
+	if not portal_on or portal_cd > 0.0:
+		return
+	if not _in_village() and ppos.distance_to(portal_a) < 1.2:
+		_tp_to(portal_b() + Vector2(0.0, 1.8))
+		msg_text = "村へ戻った  ポータルをくぐるか、Tキーで元の場所へ"
+		msg_t = 3.0
+	elif _in_village() and ppos.distance_to(portal_b()) < 1.2:
+		portal_on = false
+		_tp_to(portal_a)
+		msg_text = "元の場所へ戻った"
+		msg_t = 2.5
+
+# ---------- 村長クエスト（ブラウザ版と同じ4依頼＋全部達成ボーナス）----------
+func _qst() -> Dictionary:
+	var k := "%d_%d" % [diff, floor_no]
+	if not qs.has(k):
+		qs[k] = {"acc": false, "k0": 0, "p0": 0, "s0": 0, "bd": false, "cl": [false, false, false, false], "bonus": false}
+	return qs[k]
+
+func quest_need(i: int) -> int:
+	return [18 + floor_no * 2, 3 + floor_no / 4, 1 + (1 if floor_no >= 8 else 0), 1][i]
+
+func quest_prog(i: int) -> int:
+	var st := _qst()
+	if i == 0:
+		return mini(kills - int(st["k0"]), quest_need(0)) if st["acc"] else 0
+	if i == 1:
+		return mini(picks - int(st["p0"]), quest_need(1)) if st["acc"] else 0
+	if i == 2:
+		return mini(sp_kills - int(st["s0"]), quest_need(2)) if st["acc"] else 0
+	return 1 if (st["acc"] and st["bd"]) else 0
+
+func quest_text(i: int) -> String:
+	var a: Array = Areas.area(floor_no)
+	return ["魔物を%d体倒す", "アイテムを%d個拾う", "影の者を%d体倒す", a[3] + " を倒す"][i] % ([quest_need(i)] if i < 3 else [])
+
+func quest_title(i: int) -> String:
+	return ["①魔物退治", "②宝探し", "③影狩り", "④ボス撃破"][i]
+
+func quest_reward_text(i: int) -> String:
+	return ["マジック以上", "マジック以上", "レア以上", "レア以上（ユニーク40%）"][i]
+
+func quest_accept_all() -> void:
+	var st := _qst()
+	if st["acc"]:
+		return
+	st["acc"] = true
+	st["k0"] = kills
+	st["p0"] = picks
+	st["s0"] = sp_kills
+	msg_text = "依頼を4つ受けた！"
+	msg_t = 2.5
+
+func _give(it: Dictionary) -> void:
+	var k := bag.find(null)
+	if k >= 0:
+		bag[k] = it
+	else:
+		ground.append({"p": ppos + Vector2(0.8, 0.8), "item": it})
+
+func _reward_item(minr: String, uniq: float, bonus_lv: int) -> Dictionary:
+	var rar := Items.pick_rarity(rng, 12.0)
+	if Items.RAR_ORDER.find(rar) < Items.RAR_ORDER.find(minr):
+		rar = minr
+	if rng.randf() < uniq:
+		rar = "unique"
+	return Items.make(rng, area_lvl + bonus_lv, rar)
+
+func quest_claim_all() -> void:
+	var st := _qst()
+	if not st["acc"]:
+		return
+	var n := 0
+	var cl: Array = st["cl"]
+	for i in 4:
+		if not cl[i] and quest_prog(i) >= quest_need(i):
+			cl[i] = true
+			n += 1
+			_give(_reward_item(["magic", "magic", "rare", "rare"][i], [0.0, 0.0, 0.15, 0.4][i], 1))
+	if cl[0] and cl[1] and cl[2] and cl[3] and not st["bonus"]:
+		st["bonus"] = true
+		_give(Items.make(rng, area_lvl + 3, "elite" if rng.randf() < 0.15 else "unique"))
+		msg_text = "★全部達成ボーナス！ ユニーク装備を受け取った"
+		msg_t = 4.0
+	elif n > 0:
+		msg_text = "報酬を%d個受け取った（持ち物を確認）" % n
+		msg_t = 3.0
+	else:
+		msg_text = "達成した依頼がありません"
+		msg_t = 2.0
+
+func quest_panel() -> Rect2:
+	var vs := get_viewport().get_visible_rect().size
+	return Rect2(vs.x * 0.5 - 300.0, 92.0, 600.0, 450.0)
+
+func quest_btn(k: int) -> Rect2:
+	var pr := quest_panel()
+	return Rect2(pr.position.x + 22.0 + float(k) * 190.0, pr.end.y - 58.0, 176.0, 40.0)
+
+func _quest_mouse(p: Vector2) -> void:
+	if quest_btn(0).has_point(p):
+		quest_accept_all()
+	elif quest_btn(1).has_point(p):
+		quest_claim_all()
+	elif quest_btn(2).has_point(p) or not quest_panel().has_point(p):
+		quest_open = false
+
+func _npc_click(g: Vector2) -> bool:
+	for npc in npcs:
+		if g.distance_to(npc["p"]) < 1.3:
+			if ppos.distance_to(npc["p"]) > 9.0:
+				msg_text = "もっと近づいて話しかけよう"
+				msg_t = 2.0
+				return true
+			match npc["kind"]:
+				"elder":
+					quest_open = true
+					inv_open = false
+				"heal":
+					php = pmaxhp
+					pmp = pmaxmp
+					msg_text = "癒し手：傷が癒えた"
+					msg_t = 2.0
+				"shop":
+					msg_text = "商人：品揃えは準備中だ（ブラウザ版と同じ内容に順次対応）"
+					msg_t = 3.0
+				_:
+					msg_text = "倉庫：準備中（持ち物は40個まで）"
+					msg_t = 3.0
+			return true
+	return false
+
 # ---------- マップ生成 ----------
 func _gen_map() -> void:
 	map.resize(MW * MH)
 	map.fill(0)
-	var rooms: Array[Rect2i] = []
-	for i in 28:
+	var vw := 26
+	var vh := 22
+	vrect = Rect2i(rng.randi_range(6, MW - vw - 6), rng.randi_range(6, MH - vh - 6), vw, vh)
+	var rooms: Array[Rect2i] = [vrect]
+	for yy in range(vrect.position.y, vrect.end.y):
+		for xx in range(vrect.position.x, vrect.end.x):
+			map[yy * MW + xx] = 1
+	for i in 44:
 		var w := rng.randi_range(8, 16)
 		var h := rng.randi_range(8, 16)
 		var x := rng.randi_range(2, MW - w - 3)
@@ -531,9 +760,40 @@ func _gen_map() -> void:
 			for k in 2:
 				map[y * MW + x + k] = 1
 	rooms_list = rooms
+	# 村の柵：外側が通路になっている所だけ「門」、それ以外は通れない柵
+	fence.clear()
+	fence_set.clear()
+	gates.clear()
+	var x0 := vrect.position.x
+	var x1 := vrect.end.x - 1
+	var y0 := vrect.position.y
+	var y1 := vrect.end.y - 1
+	for y in range(y0, y1 + 1):
+		for x in range(x0, x1 + 1):
+			if x != x0 and x != x1 and y != y0 and y != y1:
+				continue
+			var out := Vector2i(0, 0)
+			if y == y0:
+				out = Vector2i(0, -1)
+			elif y == y1:
+				out = Vector2i(0, 1)
+			elif x == x0:
+				out = Vector2i(-1, 0)
+			else:
+				out = Vector2i(1, 0)
+			var corner: bool = (x == x0 or x == x1) and (y == y0 or y == y1)
+			var ox: int = x + out.x
+			var oy: int = y + out.y
+			var open: bool = ox >= 0 and oy >= 0 and ox < MW and oy < MH and map[oy * MW + ox] == 1
+			if open and not corner:
+				gates.append(Vector2i(x, y))
+			else:
+				map[y * MW + x] = 0
+				fence.append(Vector2i(x, y))
+				fence_set[Vector2i(x, y)] = true
 	var c := rooms[0].get_center()
 	village_c = Vector2(c.x + 0.5, c.y + 0.5)
-	ppos = village_c
+	ppos = village_c + Vector2(0.0, 3.0)
 	var far := 0.0
 	boss_c = village_c
 	for r in rooms:
@@ -541,6 +801,9 @@ func _gen_map() -> void:
 		if rc.distance_to(village_c) > far:
 			far = rc.distance_to(village_c)
 			boss_c = rc
+
+func in_vr(p: Vector2) -> bool:
+	return Rect2(vrect).grow(0.4).has_point(p)
 
 func _make_tileset() -> TileSet:
 	var img := Image.create(128, 32, false, Image.FORMAT_RGBA8)
@@ -649,7 +912,7 @@ func _build_enemies() -> void:
 		var y := rng.randf_range(2, MH - 2)
 		if not walkable(x, y):
 			continue
-		if Vector2(x, y).distance_to(village_c) < 12.0:
+		if Rect2(vrect).grow(6.0).has_point(Vector2(x, y)):
 			continue
 		e_pos[placed] = Vector2(x, y)
 		e_hp[placed] = 40.0 * (1.0 + 0.1 * float(floor_no)) * Areas.DHP[diff]
@@ -713,6 +976,8 @@ func hurt(i: int, dmg: float) -> void:
 	if e_hp[i] <= 0.0:
 		e_alive[i] = 0
 		kills += 1
+		if rng.randf() < 0.025 and ground.size() < 60:
+			ground.append({"p": e_pos[i] + Vector2(0.3, 0.2), "item": Items.make_scroll()})
 		if rng.randf() < drop_chance and ground.size() < 60:
 			ground.append({"p": e_pos[i], "item": Items.make(rng, area_lvl, Items.pick_rarity(rng, drop_bonus))})
 
@@ -866,6 +1131,9 @@ func _touch_input(ev: InputEvent) -> void:
 					btn_touch[ev.index] = s
 					_touch_skill(s)
 					return
+			if p.distance_to(Vector2(930, 565)) <= 46.0:
+				use_portal()
+				return
 			var m := InputEventMouseButton.new()
 			m.position = p
 			m.button_index = MOUSE_BUTTON_LEFT
@@ -932,6 +1200,12 @@ func _unhandled_input(ev: InputEvent) -> void:
 	elif ev is InputEventKey and ev.pressed and not ev.echo:
 		if ev.keycode == KEY_I:
 			inv_open = not inv_open
+			if inv_open:
+				quest_open = false
+		elif ev.keycode == KEY_T:
+			use_portal()
+		elif ev.keycode == KEY_ESCAPE:
+			quest_open = false
 		elif ev.keycode == KEY_E:
 			use_skill(2, inv_iso(get_global_mouse_position()))
 		elif ev.keycode == KEY_BRACKETRIGHT:
@@ -948,6 +1222,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 			_set_mult(10)
 
 func _left_press(g: Vector2) -> void:
+	if _npc_click(g):
+		return
 	var best := -1
 	var bd := 1e9
 	for i in query(g, 1.2):
@@ -976,7 +1252,7 @@ func _process(dt: float) -> void:
 	_rebuild_grid()
 	_run_script()
 	hover_pos = get_viewport().get_mouse_position()
-	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and leap_t <= 0.0 and not (inv_open and inv_panel().has_point(hover_pos)) and not inv_button().has_point(hover_pos):
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and leap_t <= 0.0 and not (inv_open and inv_panel().has_point(hover_pos)) and not inv_button().has_point(hover_pos) and not (quest_open and quest_panel().has_point(hover_pos)):
 		var g := inv_iso(get_global_mouse_position())
 		if atk_target >= 0 and e_alive[atk_target] == 1:
 			var ep := e_pos[atk_target]
@@ -989,6 +1265,7 @@ func _process(dt: float) -> void:
 		elif atk_target == -1:
 			ptarget = g
 			moving = true
+	_update_portal(dt)
 	_update_events(dt)
 	_touch_update()
 	_update_player(dt)
@@ -1037,12 +1314,13 @@ func _pickup() -> void:
 			if slot >= 0:
 				bag[slot] = ground[i]["item"]
 				ground.remove_at(i)
+				picks += 1
 		i -= 1
 
 # --- 持ち物画面のレイアウト（Hud と入力処理で共通） ---
 func inv_panel() -> Rect2:
 	var vs := get_viewport().get_visible_rect().size
-	return Rect2(vs.x * 0.5 - 390.0, 50.0, 780.0, 500.0)
+	return Rect2(vs.x * 0.5 - 390.0, 92.0, 780.0, 500.0)
 
 func eq_rect(slot: String) -> Rect2:
 	var o := inv_panel().position + Vector2(22.0, 58.0)
@@ -1058,11 +1336,14 @@ func bag_rect(i: int) -> Rect2:
 
 func inv_button() -> Rect2:
 	var vs := get_viewport().get_visible_rect().size
-	return Rect2(14.0, vs.y - 215.0, 96.0, 30.0)
+	return Rect2(14.0, 84.0, 96.0, 30.0)
 
 func equip_from_bag(i: int) -> void:
 	var it = bag[i]
 	if it == null:
+		return
+	if it.get("tp", false):
+		use_portal()
 		return
 	var slot: String = it["slot"]
 	var old = eq.get(slot, null)
@@ -1083,8 +1364,14 @@ func unequip(slot: String) -> void:
 func _inv_mouse(ev: InputEventMouseButton) -> bool:
 	# true を返したらクリックは持ち物画面が処理した
 	var p := ev.position
+	if quest_open:
+		_quest_mouse(p)
+		if ev.button_index == MOUSE_BUTTON_LEFT:
+			return true
 	if inv_button().has_point(p):
 		inv_open = not inv_open
+		if inv_open:
+			quest_open = false
 		return true
 	if not inv_open:
 		return false
@@ -1240,9 +1527,9 @@ func _update_enemies(dt: float) -> void:
 				var l := sqrt(l2)
 				var nx := p.x + d.x / l * sp * sdt
 				var ny := p.y + d.y / l * sp * sdt
-				if walkable(nx, p.y) and Vector2(nx, p.y).distance_squared_to(village_c) > 72.0:
+				if walkable(nx, p.y) and not in_vr(Vector2(nx, p.y)):
 					p.x = nx
-				if walkable(p.x, ny) and Vector2(p.x, ny).distance_squared_to(village_c) > 72.0:
+				if walkable(p.x, ny) and not in_vr(Vector2(p.x, ny)):
 					p.y = ny
 				e_pos[i] = p
 			elif l2 <= 0.6:
@@ -1319,23 +1606,61 @@ func draw_actors(n: Node2D) -> void:
 			n.draw_circle(oc + Vector2(0, -14), 11.0, Color(0.4, 1.0, 0.6, 0.2))
 			n.draw_rect(Rect2(oc + Vector2(-4, -9), Vector2(8, 12)), Color(0.75, 0.78, 0.7))
 	var font := ThemeDB.fallback_font
-	# 村の安全地帯・ワープ台
+	# 村：柵と門、屋台、焚き火、ポータル
 	var vc := iso(village_c)
+	var wood := Color(0.36, 0.23, 0.12)
+	var wood2 := Color(0.52, 0.35, 0.18)
+	for f in fence:
+		var fc: Vector2i = f
+		var pc := iso(Vector2(fc.x + 0.5, fc.y + 0.5))
+		for nb in [Vector2i(1, 0), Vector2i(0, 1)]:
+			if fence_set.has(fc + nb):
+				var pn := iso(Vector2(fc.x + nb.x + 0.5, fc.y + nb.y + 0.5))
+				n.draw_line(pc + Vector2(0, -9), pn + Vector2(0, -9), wood, 3.0)
+				n.draw_line(pc + Vector2(0, -17), pn + Vector2(0, -17), wood2, 3.0)
+		n.draw_line(pc, pc + Vector2(0, -24), wood, 5.0)
+		n.draw_line(pc + Vector2(-1, 0), pc + Vector2(-1, -24), wood2, 1.5)
+	for g in gates:
+		var gc: Vector2i = g
+		var near_fence := false
+		for nb in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			if fence_set.has(gc + nb):
+				near_fence = true
+		if near_fence:
+			var gp := iso(Vector2(gc.x + 0.5, gc.y + 0.5))
+			n.draw_line(gp, gp + Vector2(0, -36), wood, 6.0)
+			n.draw_circle(gp + Vector2(0, -40), 4.5, Color(1.0, 0.7, 0.25, 0.55 + 0.25 * sin(t_total * 6.0 + gp.x)))
+			n.draw_circle(gp + Vector2(0, -40), 2.2, Color(1.0, 0.9, 0.5))
+	for st in stalls:
+		_draw_stall(n, st["p"], st["col"])
+	# 焚き火
 	n.draw_set_transform(vc, 0.0, Vector2(1.0, 0.5))
-	n.draw_arc(Vector2.ZERO, 8.5 * 45.25, 0.0, TAU, 64, Color(0.9, 0.75, 0.4, 0.35), 2.0)
-	n.draw_circle(Vector2.ZERO, 22.0, Color(0.4, 0.7, 1.0, 0.25))
-	n.draw_arc(Vector2.ZERO, 22.0, 0.0, TAU, 24, Color(0.5, 0.8, 1.0, 0.8), 2.0)
+	n.draw_circle(Vector2.ZERO, 20.0, Color(0.1, 0.07, 0.05, 0.7))
+	n.draw_arc(Vector2.ZERO, 20.0, 0.0, TAU, 24, Color(0.45, 0.4, 0.35), 3.0)
+	n.draw_circle(Vector2.ZERO, 70.0, Color(1.0, 0.55, 0.2, 0.07 + 0.03 * sin(t_total * 9.0)))
 	n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var fl := 1.0 + 0.2 * sin(t_total * 11.0)
+	n.draw_colored_polygon(PackedVector2Array([vc + Vector2(-9, -2), vc + Vector2(9, -2), vc + Vector2(0, -26 * fl)]), Color(1.0, 0.45, 0.1, 0.95))
+	n.draw_colored_polygon(PackedVector2Array([vc + Vector2(-5, -2), vc + Vector2(5, -2), vc + Vector2(0, -15 * fl)]), Color(1.0, 0.85, 0.3))
+	# 依頼掲示板（村長のそば）
 	for npc in npcs:
 		var nc := iso(npc["p"])
 		var cc: Color = npc["col"]
 		n.draw_set_transform(nc, 0.0, Vector2(1.0, 0.42))
 		n.draw_circle(Vector2.ZERO, 11.0, Color(0, 0, 0, 0.4))
 		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		n.draw_rect(Rect2(nc + Vector2(-6, -30), Vector2(12, 26)), cc.darkened(0.3))
-		n.draw_circle(nc + Vector2(0, -35), 5.5, Color(0.75, 0.6, 0.5))
+		n.draw_colored_polygon(PackedVector2Array([nc + Vector2(-7, -2), nc + Vector2(7, -2), nc + Vector2(5, -28), nc + Vector2(-5, -28)]), cc.darkened(0.3))
+		n.draw_rect(Rect2(nc + Vector2(-7, -16), Vector2(14, 3)), cc.darkened(0.55))
+		n.draw_circle(nc + Vector2(0, -34), 5.5, Color(0.8, 0.65, 0.52))
+		n.draw_circle(nc + Vector2(0, -36), 5.5, cc.darkened(0.45), false, 1.5)
 		var nw := font.get_string_size(npc["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 		n.draw_string(font, nc + Vector2(-nw * 0.5, -46), npc["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, cc)
+		if npc["kind"] == "elder" and not quest_open:
+			n.draw_string(font, nc + Vector2(-6, -58 - 3.0 * sin(t_total * 4.0)), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(1.0, 0.85, 0.2))
+	# タウンポータル
+	if portal_on:
+		_draw_portal(n, portal_a)
+		_draw_portal(n, portal_b())
 	# 階段（ボス撃破後）
 	if stairs_on:
 		var sc := iso(boss_c)
@@ -1399,6 +1724,42 @@ func draw_actors(n: Node2D) -> void:
 			n.draw_circle(pc2, 10.0, Color(pcol.r, pcol.g, pcol.b, 0.28))
 			n.draw_circle(pc2, 6.0, pcol)
 			n.draw_circle(pc2, 3.0, Color(1, 1, 1, 0.9))
+
+func _draw_portal(n: Node2D, wp: Vector2) -> void:
+	var pc := iso(wp)
+	n.draw_set_transform(pc, 0.0, Vector2(1.0, 0.45))
+	n.draw_circle(Vector2.ZERO, 30.0, Color(0.3, 0.7, 1.0, 0.22))
+	n.draw_set_transform(pc + Vector2(0, -30), 0.0, Vector2(0.55, 1.0))
+	for k in 3:
+		var r := 30.0 - float(k) * 7.0
+		n.draw_arc(Vector2.ZERO, r, t_total * (2.0 + k) + k, t_total * (2.0 + k) + k + 4.8, 28, Color(0.55, 0.85, 1.0, 0.9 - k * 0.2), 3.0)
+	n.draw_circle(Vector2.ZERO, 22.0, Color(0.5, 0.8, 1.0, 0.25 + 0.1 * sin(t_total * 5.0)))
+	n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+func _draw_stall(n: Node2D, wp: Vector2, col: Color) -> void:
+	# 屋台：木の台と縞の日よけ（奥に商人が立つ）
+	var a := iso(wp + Vector2(-1.2, -0.6))
+	var b := iso(wp + Vector2(1.2, -0.6))
+	var c := iso(wp + Vector2(1.2, 0.6))
+	var d := iso(wp + Vector2(-1.2, 0.6))
+	var up := Vector2(0, -15)
+	n.draw_colored_polygon(PackedVector2Array([d, c, c + up, d + up]), Color(0.3, 0.19, 0.1))
+	n.draw_colored_polygon(PackedVector2Array([c, b, b + up, c + up]), Color(0.24, 0.15, 0.08))
+	n.draw_colored_polygon(PackedVector2Array([a + up, b + up, c + up, d + up]), Color(0.5, 0.34, 0.18))
+	var h1 := Vector2(0, -46)
+	var h2 := Vector2(0, -36)
+	n.draw_line(a, a + h1, Color(0.3, 0.2, 0.1), 4.0)
+	n.draw_line(b, b + h1, Color(0.3, 0.2, 0.1), 4.0)
+	for k in 6:
+		var t0 := float(k) / 6.0
+		var t1 := float(k + 1) / 6.0
+		var q0 := a.lerp(b, t0)
+		var q1 := a.lerp(b, t1)
+		var r0 := d.lerp(c, t0)
+		var r1 := d.lerp(c, t1)
+		var cc := col if k % 2 == 0 else Color(0.9, 0.85, 0.7)
+		n.draw_colored_polygon(PackedVector2Array([q0 + h1, q1 + h1, r1 + h2, r0 + h2]), cc)
+	n.draw_line(d + h2, c + h2, col.darkened(0.4), 2.0)
 
 func _draw_boss(n: Node2D, font: Font) -> void:
 	var bc := iso(boss["p"])
@@ -1482,6 +1843,9 @@ class Hud extends Control:
 		else:
 			draw_arc(Vector2(150, 470), 80.0, 0.0, TAU, 40, Color(0.9, 0.8, 0.5, 0.18), 2.0)
 			draw_string(font, Vector2(90, 474), "ドラッグで移動", HORIZONTAL_ALIGNMENT_CENTER, 120, 14, Color(0.9, 0.85, 0.7, 0.4))
+		draw_circle(Vector2(930, 565), 34.0, Color(0.05, 0.1, 0.18, 0.8))
+		draw_arc(Vector2(930, 565), 34.0, 0.0, TAU, 28, Color(0.5, 0.8, 1.0), 3.0)
+		draw_string(font, Vector2(900, 570), "門 (T)", HORIZONTAL_ALIGNMENT_CENTER, 60, 14, Color(0.8, 0.92, 1.0))
 		for s in 3:
 			var c: Vector2 = main.TBTN[s][0]
 			var rr: float = main.TBTN[s][1]
@@ -1528,22 +1892,54 @@ class Hud extends Control:
 		draw_string(font, ib.position + Vector2(8, 20), "持ち物 (I)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.95, 0.88, 0.7))
 		if main.inv_open:
 			_inventory(font)
+		if main.quest_open:
+			_quest(font)
 		var cn: String = Heroes.CLASSES[main.cls]["name"]
 		draw_string(font, Vector2(x0 + 310, y0 + 24), "職業: " + cn + "  (F1〜F7 / Tab)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.9, 0.85, 0.7))
-		draw_string(font, Vector2(14, 26), "FPS %d   敵 %d / %d   倒した数 %d   （1〜0キー: 敵 ×1〜×10）" % [int(main.fps_avg), main._alive(), main.e_count, main.kills], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.9, 0.85, 0.7))
+		draw_string(font, Vector2(14, 26), "FPS %d   敵 %d / %d   倒した数 %d   （1〜0キー: 敵 ×1〜×10）" % [int(main.fps_avg), main._alive(), main.e_count, main.kills], HORIZONTAL_ALIGNMENT_LEFT, vs.x - 280.0, 16, Color(0.9, 0.85, 0.7))
 		if main.flash > 0.0:
 			draw_rect(Rect2(Vector2.ZERO, vs), Color(0.6, 0.0, 0.0, minf(0.5, main.flash * 1.4)))
 		var ar: Array = Areas.area(main.floor_no)
 		draw_string(font, Vector2(14, 70), "ACT%d %s ・ %s ・ 階層 %d/%d  ［ ］キーで階層移動" % [ar[0], ar[1], Areas.DIFF_N[main.diff], main.floor_no, Areas.FLOORS], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.85, 0.75, 0.5))
-		if main.banner_t > 0.0:
+		var panel_up: bool = main.inv_open or main.quest_open
+		if main.banner_t > 0.0 and not panel_up:
 			var al: float = minf(1.0, main.banner_t)
 			var bt := "ACT%d　%s" % [ar[0], ar[1]]
 			draw_string(font, Vector2(vs.x * 0.5 - 200, 150), bt, HORIZONTAL_ALIGNMENT_CENTER, 400, 34, Color(0.95, 0.8, 0.45, al))
 			draw_string(font, Vector2(vs.x * 0.5 - 250, 182), ar[2], HORIZONTAL_ALIGNMENT_CENTER, 500, 16, Color(0.8, 0.75, 0.65, al))
 			draw_string(font, Vector2(vs.x * 0.5 - 250, 206), Areas.VNAME[ar[0]] + "（村）", HORIZONTAL_ALIGNMENT_CENTER, 500, 14, Color(0.6, 0.85, 1.0, al))
 		if main.msg_t > 0.0:
-			draw_string(font, Vector2(vs.x * 0.5 - 300, 250), main.msg_text, HORIZONTAL_ALIGNMENT_CENTER, 600, 20, Color(1.0, 0.9, 0.5, minf(1.0, main.msg_t)))
-		draw_string(font, Vector2(14, 48), "左クリック=移動/攻撃（敵をクリック）  右クリック=スキル1  E=スキル2", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.7, 0.65, 0.55))
+			draw_string(font, Vector2(vs.x * 0.5 - 330, vs.y - 96), main.msg_text, HORIZONTAL_ALIGNMENT_CENTER, 660, 20, Color(1.0, 0.9, 0.5, minf(1.0, main.msg_t)))
+		draw_string(font, Vector2(14, 48), "左クリック=移動/攻撃（敵をクリック）  右クリック=スキル1  E=スキル2  T=ポータル", HORIZONTAL_ALIGNMENT_LEFT, vs.x - 280.0, 14, Color(0.7, 0.65, 0.55))
+	func _quest(font: Font) -> void:
+		var pr: Rect2 = main.quest_panel()
+		draw_rect(pr, Color(0.06, 0.045, 0.04, 0.97))
+		draw_rect(pr, Color(0.5, 0.38, 0.2), false, 3.0)
+		var st: Dictionary = main._qst()
+		draw_string(font, pr.position + Vector2(22, 36), "村長エルダ ― 依頼（階層 %d）" % main.floor_no, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.95, 0.8, 0.5))
+		var sub := "「4つの依頼をまとめて受けられる。達成したら全部まとめて受け取れ」" if not st["acc"] else "「進み具合はここで確認できる」"
+		draw_string(font, pr.position + Vector2(22, 60), sub, HORIZONTAL_ALIGNMENT_LEFT, 560, 13, Color(0.75, 0.7, 0.6))
+		for i in 4:
+			var y := pr.position.y + 84.0 + float(i) * 62.0
+			var need: int = main.quest_need(i)
+			var prog: int = main.quest_prog(i)
+			var done: bool = prog >= need
+			var cl: bool = st["cl"][i]
+			var col := Color(0.6, 0.6, 0.6) if cl else (Color(0.5, 1.0, 0.5) if done else Color(0.95, 0.9, 0.75))
+			draw_rect(Rect2(pr.position.x + 18, y, pr.size.x - 36, 54), Color(0.12, 0.09, 0.07))
+			draw_string(font, Vector2(pr.position.x + 28, y + 22), main.quest_title(i) + "  " + main.quest_text(i), HORIZONTAL_ALIGNMENT_LEFT, 420, 15, col)
+			draw_string(font, Vector2(pr.position.x + 28, y + 43), "報酬: " + main.quest_reward_text(i), HORIZONTAL_ALIGNMENT_LEFT, 300, 12, Color(0.7, 0.75, 1.0))
+			var tx := "受取済" if cl else ("%d/%d  達成！" % [prog, need] if done else ("%d/%d" % [prog, need] if st["acc"] else "未受注"))
+			draw_string(font, Vector2(pr.end.x - 150, y + 32), tx, HORIZONTAL_ALIGNMENT_RIGHT, 120, 15, col)
+		var by: float = pr.position.y + 84.0 + 4.0 * 62.0
+		var bn := "★全部達成ボーナス: ユニーク装備を必ず1つ" + ("（受取済）" if st["bonus"] else "")
+		draw_string(font, Vector2(pr.position.x + 24, by + 14), bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.85, 0.35))
+		var names := ["全部受ける", "全部受け取る", "閉じる"]
+		for k in 3:
+			var br: Rect2 = main.quest_btn(k)
+			draw_rect(br, Color(0.16, 0.11, 0.07))
+			draw_rect(br, Color(0.6, 0.45, 0.22), false, 2.0)
+			draw_string(font, br.position + Vector2(0, 26), names[k], HORIZONTAL_ALIGNMENT_CENTER, br.size.x, 16, Color(0.95, 0.88, 0.7))
 	func _inventory(font: Font) -> void:
 		var pr: Rect2 = main.inv_panel()
 		draw_rect(pr, Color(0.06, 0.045, 0.04, 0.97))

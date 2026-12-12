@@ -8870,7 +8870,7 @@ function drawCompass(){
   if(G.bossDead){tx=G.stairs.x;ty=G.stairs.y;col='#ffe46e';lab=isPortal()?'転移門':'階段';}
   else{tx=bossRoom.cx;ty=bossRoom.cy;col='#ff8a6a';lab='主の領域';}
   const d=Math.hypot(tx-P.x,ty-P.y);if(d<9)return;
-  w2s(P.x,P.y);const ax=SX,ay=SY;w2s(tx,ty);const a=Math.atan2(SY-ay,SX-ax),cx=W/2,cy=40;
+  w2s(P.x,P.y);const ax=SX,ay=SY;w2s(tx,ty);const a=Math.atan2(SY-ay,SX-ax),cx=W/2,cy=MOB.on?86:40;  /* スマホは上のメニュー行と重ならない位置へ */
   ctx.save();ctx.globalAlpha=.8;ctx.translate(cx-46,cy);ctx.rotate(a);ctx.fillStyle=col;ctx.strokeStyle='rgba(0,0,0,.8)';ctx.lineWidth=2;
   ctx.beginPath();ctx.moveTo(12,0);ctx.lineTo(-7,-8);ctx.lineTo(-3,0);ctx.lineTo(-7,8);ctx.closePath();ctx.stroke();ctx.fill();ctx.restore();
   textOut(lab+' '+Math.round(d)+'m',cx+8,cy+4,col,'700 13px '+FONT);
@@ -15001,13 +15001,13 @@ function mobInteract(){
 }
 function mobLayout(){
   const r=cv.getBoundingClientRect(),sw=r.width,sh=r.height,o=hudL();
-  const u=clamp(sh/7.6,40,58),hudTop=o.py*VZ,ay=Math.min(sh-6,hudTop+10);
+  const u=clamp(sh/7.6,40,58),hudTop=o.py*VZ,ay=Math.min(sh-6,(o.gy-o.gr)*VZ-8);  /* 操作ボタンは右の魔力玉より上に置く（重ならない） */
   const put=(id,cx,cy,sz)=>{const e=$(id);e.style.width=e.style.height=sz+'px';e.style.left=(cx-sz/2)+'px';e.style.top=(cy-sz/2)+'px';e.style.fontSize=(sz*.36)+'px';};
   const cax=sw-18-.85*u,cay=ay-.85*u;
   put('tbA',cax,cay,1.7*u);MOB.A={cx:cax,cy:cay,u:u};put('tbS',cax-1.65*u,cay+.15*u,1.2*u);MOB.S={cx:cax-1.65*u,cy:cay+.15*u,u:u*.9};put('tbP',cax-1.2*u,cay-1.6*u,u);
-  put('tbH',cax+.15*u,cay-1.75*u,.84*u);put('tbM',cax+.15*u,cay-2.7*u,.84*u);
+  put('tbH',cax+.15*u,cay-1.75*u,.84*u);put('tbM',cax-2.4*u,cay-1.75*u,.84*u);
   const js=clamp(sh*.34,100,136);MOB.jR=js*.4;
-  const gTop=(o.gy-o.gr)*VZ;MOB.jr={x:22+js*1.25/2+8,y:Math.max(72+js*1.25/2,Math.min(hudTop-js*1.25/2+30,gTop+30-js*1.25/2))};MOB.jc={x:MOB.jr.x,y:MOB.jr.y};
+  const gTop=(o.gy-o.gr)*VZ;MOB.jr={x:22+js*1.25/2+8,y:Math.max(72+js*1.25/2,Math.min(hudTop-js*1.25/2-4,gTop-js*1.25/2-4))};MOB.jc={x:MOB.jr.x,y:MOB.jr.y};
   const kn=$('tjk'),ks=MOB.jR*.9;kn.style.width=kn.style.height=ks+'px';kn.style.left=(MOB.jR*1.25-ks/2)+'px';kn.style.top=(MOB.jR*1.25-ks/2)+'px';
   const tj=$('tj');tj.style.width=tj.style.height=MOB.jR*2.5+'px';MOB.place(MOB.jr.x,MOB.jr.y);
   const tz=$('tz');tz.style.top='72px';tz.style.width=Math.round(sw*.46)+'px';tz.style.height=Math.max(60,sh-72)+'px';

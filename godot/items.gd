@@ -3,7 +3,7 @@ extends RefCounted
 ## レア度: normal=白  magic=青  rare=黄  set=緑  unique=濃い黄土  elite=赤（最強）
 
 const SLOTS := ["helm", "amulet", "weapon", "armor", "offhand", "gloves", "belt", "ring", "boots"]
-const SLOT_NAME := {"weapon": "武器", "offhand": "盾・副武器", "helm": "兜", "armor": "鎧", "gloves": "手袋", "boots": "靴", "belt": "ベルト", "ring": "指輪", "amulet": "首飾り"}
+const SLOT_NAME := {"weapon": "武器", "offhand": "盾・副武器", "helm": "兜", "armor": "鎧", "gloves": "手袋", "boots": "靴", "belt": "ベルト", "ring": "指輪", "amulet": "首飾り", "scroll": "巻物"}
 
 const RAR := {
 	"normal": {"name": "ノーマル", "col": Color(0.92, 0.92, 0.92), "mul": 1.0, "aff": [0, 0], "w": 60.0},
@@ -110,11 +110,16 @@ static func _famous(rng: RandomNumberGenerator, it: Dictionary, slot: String, mu
 		return str(f[0])
 	return fallback
 
+static func make_scroll() -> Dictionary:
+	return {"slot": "scroll", "rar": "magic", "ilvl": 1, "base": "ポータル", "name": "タウン・ポータルの巻物", "dmg": 0, "def": 0, "life": 0, "mp": 0, "dpct": 0, "aff": [], "tp": true}
+
 static func color_of(it: Dictionary) -> Color:
 	return RAR[it["rar"]]["col"]
 
 static func lines(it: Dictionary) -> Array:
 	var out: Array = []
+	if it.get("tp", false):
+		return ["巻物", "使うと光の門が開く", "村と今の場所を往復できる", "クリック または Tキー"]
 	out.append(SLOT_NAME[it["slot"]] + "  Lv" + str(it["ilvl"]))
 	if it["dmg"] > 0:
 		out.append("攻撃力 +" + str(it["dmg"]))
