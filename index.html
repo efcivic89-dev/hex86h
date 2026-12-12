@@ -8805,7 +8805,7 @@ function drawMinimap(){
     for(const m of bs)pt(m.x,m.y,'#ffb04a',3);}
   for(const a of G.ally)pt(a.x,a.y,'#6fffb0',2);
   for(const o of G.objs){if(!expl[Math.floor(o.y)*MW+Math.floor(o.x)])continue;if(o.kind==='wp'){pt(o.x,o.y,'#7fc8ff',3.4);pt(o.x,o.y,'#ffffff',1.4);}else if(o.kind==='shrine'&&!o.used)pt(o.x,o.y,'#ffe46e',2.2);else if(o.kind==='cave')pt(o.x,o.y,'#a070ff',3);else if(o.kind==='npc')pt(o.x,o.y,'#6fe0a0',2.4);}
-  pt(P.x,P.y,'#ffffff',2.6);
+  pt(P.x,P.y,'#ffffff',3.8);pt(P.x,P.y,'#ff2a1a',2.5);  /* 自分＝白縁の赤い点 */
   ctx.restore();
   ctx.fillStyle='#a29780';ctx.font='11px '+FONT;ctx.textAlign='right';ctx.fillText(`${DIFF_N[G.diff]} ACT${AR().act} ${AR().n}`,x0+w,y0+h+18);
 }

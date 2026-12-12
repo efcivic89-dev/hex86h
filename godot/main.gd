@@ -93,6 +93,8 @@ var start_floor := 1
 var testing := false
 var save_t := 0.0
 var touch_mode := false
+var mm_tex: ImageTexture
+var minimap: Control
 var stick_id := -1
 var stick_o := Vector2.ZERO
 var stick_p := Vector2.ZERO
@@ -192,6 +194,17 @@ func _ready() -> void:
 	hud.set_anchors_preset(Control.PRESET_FULL_RECT)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cl.add_child(hud)
+	minimap = Minimap.new()
+	minimap.main = self
+	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	minimap.clip_contents = true
+	minimap.anchor_left = 1.0
+	minimap.anchor_right = 1.0
+	minimap.offset_left = -246.0
+	minimap.offset_right = -14.0
+	minimap.offset_top = 12.0
+	minimap.offset_bottom = 172.0
+	cl.add_child(minimap)
 	bag.resize(BAG_N)
 	set_class(cls)
 	if not sv.is_empty():
@@ -448,7 +461,24 @@ func _make_tileset() -> TileSet:
 	ts.add_source(src, 0)
 	return ts
 
+func _build_minimap_tex() -> void:
+	var img := Image.create(MW, MH, false, Image.FORMAT_RGBA8)
+	for y in MH:
+		for x in MW:
+			if map[y * MW + x] != 1:
+				continue
+			var edge := false
+			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var nx: int = x + d.x
+				var ny: int = y + d.y
+				if nx < 0 or ny < 0 or nx >= MW or ny >= MH or map[ny * MW + nx] != 1:
+					edge = true
+					break
+			img.set_pixel(x, y, Color(0.95, 0.85, 0.6, 0.9) if edge else Color(0.7, 0.6, 0.42, 0.28))
+	mm_tex = ImageTexture.create_from_image(img)
+
 func _build_floor() -> void:
+	_build_minimap_tex()
 	if floor_layer:
 		floor_layer.queue_free()
 	floor_layer = TileMapLayer.new()
@@ -854,6 +884,8 @@ func _process(dt: float) -> void:
 	_update_enemies(dt)
 	cam.position = iso(ppos) + Vector2(0, -16)
 	hud.queue_redraw()
+	if minimap:
+		minimap.queue_redraw()
 	actors.queue_redraw()
 	if shot_path != "" and shot_after >= 0.0 and t_total > shot_after:
 		get_viewport().get_texture().get_image().save_png(shot_path)
@@ -1255,6 +1287,45 @@ class Actors extends Node2D:
 		main.draw_actors(self)
 
 # ---------- HUD（ディアブロ2風：赤い体力玉、青い魔力玉、スキルベルト） ----------
+# 右上の縮小マップ：輪郭・自分(赤い点)・敵(赤い点)・ボス・階段・村
+class Minimap extends Control:
+	var main
+	func _draw() -> void:
+		var sz := size
+		draw_rect(Rect2(Vector2.ZERO, sz), Color(0.03, 0.02, 0.02, 0.7))
+		draw_rect(Rect2(Vector2.ZERO, sz), Color(0.42, 0.32, 0.18), false, 2.0)
+		if main.mm_tex == null:
+			return
+		var k := 2.4
+		var ctr := sz * 0.5
+		var pp: Vector2 = main.ppos
+		var org := ctr - Vector2((pp.x - pp.y) * k, (pp.x + pp.y) * k * 0.5)
+		draw_set_transform_matrix(Transform2D(Vector2(k, k * 0.5), Vector2(-k, k * 0.5), org))
+		draw_texture(main.mm_tex, Vector2.ZERO)
+		draw_set_transform_matrix(Transform2D.IDENTITY)
+		var lim := 38.0
+		for i in main.e_count:
+			if main.e_alive[i] == 0:
+				continue
+			var p: Vector2 = main.e_pos[i]
+			if absf(p.x - pp.x) > lim or absf(p.y - pp.y) > lim:
+				continue
+			var q := org + Vector2((p.x - p.y) * k, (p.x + p.y) * k * 0.5)
+			if q.x < 2.0 or q.y < 2.0 or q.x > sz.x - 2.0 or q.y > sz.y - 2.0:
+				continue
+			draw_rect(Rect2(q - Vector2(1.5, 1.5), Vector2(3, 3)), Color(0.95, 0.15, 0.1))
+		var mk := func(c: Vector2, col: Color, r: float) -> void:
+			var q := org + Vector2((c.x - c.y) * k, (c.x + c.y) * k * 0.5)
+			if q.x > 2.0 and q.y > 2.0 and q.x < sz.x - 2.0 and q.y < sz.y - 2.0:
+				draw_circle(q, r, col)
+		mk.call(main.village_c, Color(0.5, 0.8, 1.0), 4.0)
+		if main.stairs_on:
+			mk.call(main.boss_c, Color(1.0, 0.9, 0.4), 4.5)
+		elif not main.boss.is_empty() and main.boss["alive"]:
+			mk.call(main.boss["p"], Color(1.0, 0.6, 0.2), 4.5)
+		draw_circle(ctr, 4.5, Color(1.0, 0.1, 0.05))
+		draw_arc(ctr, 4.5, 0.0, TAU, 16, Color(1, 1, 1), 1.5)
+
 class Hud extends Control:
 	var main
 	func _draw_touch(vs: Vector2) -> void:
