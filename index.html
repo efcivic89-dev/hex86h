@@ -750,7 +750,21 @@ const UNIQ=[
  {n:'風読みの靴',s:'boots',b:'チェインブーツ',lv:8,mods:{mspd:[25,35],dex:[8,12],def:[8,14]}},
  {n:'アイギスの壁',s:'shield',b:'カイトシールド',lv:12,mods:{block:[10,15],allres:[12,20],defP:[40,70]}},
  {n:'血契の指輪',s:'ring',b:'指輪',lv:10,mods:{ls:[5,8],ms:[3,6],hp:[15,30],str:[5,10]}},
- {n:'星詠みの首飾り',s:'amulet',b:'首飾り',lv:12,mods:{spellP:[20,35],ene:[8,14],fcr:[10,20],mp:[20,40],allSk:[1,1]}}
+ {n:'星詠みの首飾り',s:'amulet',b:'首飾り',lv:12,mods:{spellP:[20,35],ene:[8,14],fcr:[10,20],mp:[20,40],allSk:[1,1]}},
+ /* ---- ディアブロ2の名品を移植（数値はこのゲーム向けに調整） ---- */
+ {n:'バルログスキン',s:'armor',b:'プレートメイル',lv:30,mods:{defP:[120,160],fres:[25,35],cres:[25,35],lres:[25,35],hp:[40,60],dmgRed:[8,12]}},
+ {n:'ハーレクインクレスト',s:'helm',b:'グレートヘルム',lv:35,mods:{allSk:[2,2],defP:[60,90],dmgRed:[10,10],mf:[50,50],hp:[40,60],mp:[40,60]}},
+ {n:'ヴァイパーマギの皮',s:'armor',b:'チェインメイル',lv:28,mods:{allres:[25,35],allSk:[1,1],fcr:[30,30],defP:[70,100],mp:[20,40]}},
+ {n:'ウインドフォース',s:'weapon',b:'エルフの弓',lv:35,mods:{ed:[150,190],bowP:[25,40],crit:[8,12],aspd:[10,20],ar:[60,100]}},
+ {n:'グリーフ',s:'weapon',b:'霊銀の長剣',lv:35,mods:{ed:[160,200],aspd:[25,40],crit:[8,14],addDmg:[30,50],ls:[4,8]}},
+ {n:'デスウェブ',s:'weapon',b:'月光のワンド',lv:36,mods:{allSk:[2,2],spellP:[30,45],mregen:[2,2],mp:[40,70],fcr:[10,20]}},
+ {n:'ストーン・オブ・ジョーダン',s:'ring',b:'指輪',lv:29,mods:{allSk:[1,1],mp:[25,40],spellP:[15,25]}},
+ {n:'マラのカレイドスコープ',s:'amulet',b:'首飾り',lv:30,mods:{allSk:[2,2],allres:[20,30],str:[5,10],dex:[5,10],vit:[5,10]}},
+ {n:'ブルカトスの結婚指輪',s:'ring',b:'指輪',lv:29,mods:{ls:[3,5],vit:[10,15],hp:[40,60],xpP:[10,15]}},
+ {n:'レイヴンフロスト',s:'ring',b:'指輪',lv:25,mods:{dex:[15,20],ar:[150,200],cres:[30,40],mp:[15,25]}},
+ {n:'ウォートラベラー',s:'boots',b:'チェインブーツ',lv:25,mods:{mspd:[30,30],str:[8,12],mf:[40,60],def:[20,30]}},
+ {n:'マジフィスト',s:'gloves',b:'鎖手袋',lv:25,mods:{fcr:[20,20],fireP:[20,30],def:[10,16]}},
+ {n:'ヴェノムグリップ',s:'gloves',b:'鎖手袋',lv:28,mods:{lres:[10,20],cres:[10,20],ls:[2,5],aspd:[10,20],def:[10,16]}}
 ];
 (function(){
   const used={};for(const u of UNIQ)used[u.n]=1;
@@ -7225,7 +7239,36 @@ function m3dSheet(k){
 function m3dDir(face){const n=16;return ((Math.round(face/(6.2832/n))%n)+n)%n;}
 
 /* 装備の見た目（3Dスプライトの上に武器・盾・矢筒・宝珠を重ねる）layer 0=奥側 1=手前側 */
-function m3dEquip(x,y,layer){
+/* 3Dスプライトの右手の位置を画像から割り出す（向き16×コマ8）。武器をその手に合わせて重ねるため */
+const M3H={};
+function m3dHand(k,e,d,f){
+  let T=M3H[k];
+  if(T===undefined){
+    T=null;
+    try{
+      const m=e.m,cv=document.createElement('canvas');cv.width=e.img.width;cv.height=e.img.height;
+      const c=cv.getContext('2d',{willReadFrequently:true});c.drawImage(e.img,0,0);
+      const dat=c.getImageData(0,0,cv.width,cv.height).data,Wd=cv.width;
+      T=[];
+      for(let dd=0;dd<m.nd;dd++){
+        const fd=fdir(dd*6.2832/m.nd),pxs=-fd[1];T[dd]=[];
+        for(let ff=0;ff<m.nf;ff++){
+          const ox=ff*m.w,oy=dd*m.h,y0=Math.round(m.h*.38),y1=Math.round(m.h*.62);
+          let mnx=1e9,mxx=-1e9,sx=0,n=0;
+          for(let yy=y0;yy<y1;yy++)for(let xx=0;xx<m.w;xx++){if(dat[((oy+yy)*Wd+ox+xx)*4+3]>70){if(xx<mnx)mnx=xx;if(xx>mxx)mxx=xx;sx+=xx;n++;}}
+          if(!n){T[dd][ff]=null;continue;}
+          const cx=sx/n,cy=m.h*.5,ex=pxs>=0?mxx:mnx;let hx=0,hy=0,hn=0;
+          for(let yy=y0;yy<y1;yy++)for(let xx=0;xx<m.w;xx++){if(Math.abs(xx-ex)<=7&&dat[((oy+yy)*Wd+ox+xx)*4+3]>70){hx+=xx;hy+=yy;hn++;}}
+          const ax=hn?hx/hn:cx,ay=hn?hy/hn:cy,w=Math.min(1,Math.abs(pxs)/.55);
+          T[dd][ff]=[cx+(ax-cx)*w,cy+(ay-cy)*w];
+        }
+      }
+    }catch(er){T=null;}
+    M3H[k]=T;
+  }
+  return T&&T[d]?T[d][f]:null;
+}
+function m3dEquip(x,y,layer,E){
   const [fx,fy]=fdir(P.face),px=-fy,py=fx,eq=P.eq,back=fy<-.3;
   const hw=2.7+2.6*Math.abs(fy),cx=x+fx*1.2,sy=y-27.5;
   const wFront=py>=0;
@@ -7249,7 +7292,8 @@ function m3dEquip(x,y,layer){
   const dur=P.swD||.28,prog=P.swing>0?clamp(1-P.swing/dur,0,1):0,sk=P.swing>0?P.swk:null;
   const wb_=eq.weapon?BASEMAP[eq.weapon.base]:null,wvk=wb_&&wb_.vk?wb_.vk:'sw',wInfo=eq.weapon?[VKLEN[wvk]||17,wvk]:[13,'dag'];
   const wl=wInfo[0],wrar=eq.weapon?eq.weapon.rar:'normal',tint=WTINT[wrar]||WTINT.normal,wrg=wrar==='normal'?null:rgbOf(RC[wrar]);
-  const hx0=cx+px*(hw+.6)+fx*4,hy0=sy+9+py*1.6+fy*1.5;
+  let hx0=cx+px*(hw+.6)+fx*4,hy0=sy+9+py*1.6+fy*1.5;
+  if(E){const H=m3dHand(P.cls,E.e,E.d,E.f);if(H){const ss=38/(0.82*E.e.m.h);hx0=x-E.e.m.ax*ss+H[0]*ss;hy0=y-E.e.m.ay*ss+H[1]*ss;}}  /* スプライトの実際の手に合わせる */
   let hx=hx0,hy=hy0,bxv=fx*.45+px*.22,byv=-.9+fy*.15;{const bl=Math.hypot(bxv,byv);bxv/=bl;byv/=bl;}
   let tx=hx+bxv*wl,ty=hy+byv*wl;
   const ang0=Math.atan2(fy,fx);
@@ -7288,10 +7332,10 @@ function m3dPlayer(x,y){
   const s=38/(0.82*ch);const dw=cw*s,dh=ch*s;
   ctx.save();
   if(sw){const [fx,fy]=fdir(P.face);const k=Math.min(1,P.swing/(P.swD||.28));ctx.translate(fx*3*(1-k),fy*1.5*(1-k));ctx.translate(x,y);ctx.scale(1+.06*(1-k),1-.04*(1-k));ctx.translate(-x,-y);}
-  m3dEquip(x,y,0);
+  const E={e,d,f};m3dEquip(x,y,0,E);
   ctx.drawImage(e.img,f*cw,d*ch,cw,ch,x-m.ax*s,y-m.ay*s,dw,dh);
   if(P.flash>0){const ga=ctx.globalAlpha;ctx.globalCompositeOperation='lighter';ctx.globalAlpha=.6;ctx.drawImage(e.img,f*cw,d*ch,cw,ch,x-m.ax*s,y-m.ay*s,dw,dh);ctx.globalCompositeOperation='source-over';ctx.globalAlpha=ga;}
-  m3dEquip(x,y,1);
+  m3dEquip(x,y,1,E);
   ctx.restore();return true;
 }
 /* ボス（drawMonLive内。ctxはCSスケール済み） */
