@@ -68,6 +68,7 @@ var mm: MultiMesh
 var mmi: MultiMeshInstance2D
 var buf := PackedFloat32Array()
 var floor_layer: TileMapLayer
+var wall_layer: TileMapLayer
 var cam: Camera2D
 var hud: Control
 var actors: Node2D
@@ -985,10 +986,107 @@ func _build_minimap_tex() -> void:
 			img.set_pixel(x, y, Color(0.95, 0.85, 0.6, 0.9) if edge else Color(0.7, 0.6, 0.42, 0.28))
 	mm_tex = ImageTexture.create_from_image(img)
 
+const OUT_FLOORS := [1, 2, 4, 7, 8, 10, 11, 13, 16]
+
+## ブラウザ版の地形タイル（床13種＋壁6種 or 木8種）をそのまま焼き出したアトラス
+func _tile_atlas() -> Texture2D:
+	var path := "res://assets/tiles/f%d.png" % floor_no
+	var t: Texture2D = null
+	if ResourceLoader.exists(path):
+		t = load(path)
+	if t == null:
+		var im := Image.load_from_file(path)
+		if im != null:
+			t = ImageTexture.create_from_image(im)
+	return t
+
 func _build_floor() -> void:
 	_build_minimap_tex()
 	if floor_layer:
 		floor_layer.queue_free()
+	if wall_layer:
+		wall_layer.queue_free()
+		wall_layer = null
+	var atlas := _tile_atlas()
+	if atlas == null:
+		_build_floor_plain()
+		return
+	var out: bool = OUT_FLOORS.has(floor_no)
+	var ts := TileSet.new()
+	ts.tile_shape = TileSet.TILE_SHAPE_ISOMETRIC
+	ts.tile_layout = TileSet.TILE_LAYOUT_DIAMOND_DOWN
+	ts.tile_size = Vector2i(64, 32)
+	var fsrc := TileSetAtlasSource.new()
+	fsrc.texture = atlas
+	fsrc.texture_region_size = Vector2i(66, 34)
+	for i in 13:
+		fsrc.create_tile(Vector2i(i, 0))
+	ts.add_source(fsrc, 0)
+	var nw := 8 if out else 6
+	var wsrc := TileSetAtlasSource.new()
+	wsrc.texture = atlas
+	wsrc.margins = Vector2i(0, 34)
+	wsrc.texture_region_size = Vector2i(96, 136) if out else Vector2i(66, 82)
+	for i in nw:
+		wsrc.create_tile(Vector2i(i, 0))
+		wsrc.get_tile_data(Vector2i(i, 0), 0).texture_origin = Vector2i(0, 56) if out else Vector2i(0, 22)
+	ts.add_source(wsrc, 1)
+	floor_layer = TileMapLayer.new()
+	floor_layer.tile_set = ts
+	floor_layer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	add_child(floor_layer)
+	wall_layer = TileMapLayer.new()
+	wall_layer.tile_set = ts
+	wall_layer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	add_child(wall_layer)
+	# 歩ける場所からの距離（外の地形で木の密度を決める）
+	var dist := PackedByteArray()
+	dist.resize(MW * MH)
+	for i in MW * MH:
+		dist[i] = 0 if map[i] == 1 else 99
+	for pass_ in 4:
+		var nd := dist.duplicate()
+		for y in range(1, MH - 1):
+			for x in range(1, MW - 1):
+				var i := y * MW + x
+				if dist[i] != 99:
+					continue
+				for dy in [-1, 0, 1]:
+					for dx in [-1, 0, 1]:
+						if dist[i + dy * MW + dx] == pass_:
+							nd[i] = pass_ + 1
+		dist = nd
+	var tr := RandomNumberGenerator.new()
+	tr.seed = 777 + floor_no * 31 + (5 if mode != "" else 0)
+	for y in MH:
+		for x in MW:
+			var tn := tr.randf()
+			var dq := tr.randf()
+			var d := dist[y * MW + x]
+			if d == 0:
+				var v := int(tn * 8.0)
+				if dq < 0.08:
+					v = 8 + int(tn * 37.0) % 2
+				elif dq < 0.15:
+					v = 10 + int(tn * 37.0) % 2
+				elif tn > 0.965:
+					v = 12
+				floor_layer.set_cell(Vector2i(x, y), 0, Vector2i(v, 0))
+			elif out:
+				if d <= 4:
+					floor_layer.set_cell(Vector2i(x, y), 0, Vector2i(int(tn * 8.0), 0))
+					if d <= 2 or dq < 0.8:
+						wall_layer.set_cell(Vector2i(x, y), 1, Vector2i(posmod(x * 7 + y * 13 + int(tn * 997.0), 8), 0))
+			elif d == 1:
+				var kind := int(tn * 997.0) % 7
+				var wv := posmod(x * 7 + y * 13, 4)
+				if kind == 0:
+					wv = 4
+				elif kind == 1:
+					wv = 5
+				wall_layer.set_cell(Vector2i(x, y), 1, Vector2i(wv, 0))
+
+func _build_floor_plain() -> void:
 	floor_layer = TileMapLayer.new()
 	floor_layer.tile_set = _make_tileset()
 	floor_layer.scale = Vector2(0.25, 0.25)
