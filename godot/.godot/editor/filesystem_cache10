@@ -1,5 +1,7 @@
 ea4bc82a6ad023ab7ee23ee620429895
-::res://::1797104601
-icon.svg::CompressedTexture2D::412618696099345154::1797104555::1797104607::1::::<><><>0<>0<>c101a9d33cc3ac96f3547887433545c6<>res://.godot/imported/icon.svg-218a8f2b3041327d8a5756f3a245f83b.ctex::
-main.gd::GDScript::3536786101008836962::1797104597::0::1::::<>Node2D<><>0<>0<><>::
-main.tscn::PackedScene::-1::1797104555::0::1::::<><><>0<>0<><>::res://main.gd
+::res://::1797104649
+export_presets.cfg::TextFile::-1::1797104649::0::1::::<><><>0<>0<><>::
+icon.svg::CompressedTexture2D/CompressedTexture2D::412618696099345154::1797104555::1797104607::1::::<><><>0<>0<>c101a9d33cc3ac96f3547887433545c6<>res://.godot/imported/icon.svg-218a8f2b3041327d8a5756f3a245f83b.ctex::
+main.gd::GDScript::3536786101008836962::1797104624::0::1::::<>Node2D<><>0<>0<><>::
+main.tscn::PackedScene/PackedScene::-1::1797104555::0::1::::<><><>0<>0<><>::res://main.gd
+README.md::TextFile::-1::1797104649::0::1::::<><><>0<>0<><>::
