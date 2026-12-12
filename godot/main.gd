@@ -8,6 +8,7 @@ extends Node2D
 const Heroes = preload("res://heroes.gd")
 const Items = preload("res://items.gd")
 const Areas = preload("res://areas.gd")
+const Cloud = preload("res://cloud.gd")
 const TW := 64.0
 const TH := 32.0
 const MW := 120
@@ -109,6 +110,7 @@ var mm_tex: ImageTexture
 var specials: Array = []
 var test_ev := ""
 var test_ui := ""
+var cloud: Node = null
 var ev_t := 22.0
 var flash := 0.0
 var shake := 0.0
@@ -229,6 +231,10 @@ func _ready() -> void:
 	minimap.offset_bottom = 172.0
 	cl.add_child(minimap)
 	bag.resize(BAG_N)
+	if not testing or test_ui == "cloud":
+		cloud = Cloud.new()
+		cloud.main = self
+		add_child(cloud)
 	set_class(cls)
 	if not sv.is_empty():
 		eq = sv.get("eq", {})
@@ -244,6 +250,10 @@ func _ready() -> void:
 	if sv.is_empty():
 		bag[0] = Items.make_scroll()
 		bag[1] = Items.make_scroll()
+	if cloud != null and not testing:
+		cloud.auto_login()
+	if test_ui == "cloud":
+		cloud.toggle()
 	_test_setup()
 	if test_ui == "quest":
 		quest_open = true
@@ -500,12 +510,41 @@ func _test_setup() -> void:
 			bag[k] = Items.make(rng, area_lvl, Items.pick_rarity(rng, 6.0))
 
 # ---------- セーブ（端末内: user://save.dat）----------
-func save_game() -> void:
+func save_game(force_cloud: bool = false) -> void:
 	if testing:
 		return
+	var t := int(Time.get_unix_time_from_system())
+	var txt := var_to_str({"floor": floor_no, "diff": diff, "cls": cls, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills, "t": t})
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
-		f.store_string(var_to_str({"floor": floor_no, "diff": diff, "cls": cls, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills}))
+		f.store_string(txt)
+	if cloud != null:
+		cloud.queue(txt, t)
+		if force_cloud and cloud.logged_in():
+			cloud.push_now()
+
+func local_save_time() -> int:
+	return int(_read_save().get("t", 0))
+
+## クラウドから読み込んだセーブを今のゲームに反映する
+func apply_save(sv: Dictionary) -> void:
+	diff = int(sv.get("diff", 0))
+	cls = String(sv.get("cls", cls))
+	eq = sv.get("eq", {})
+	var nb: Array = sv.get("bag", [])
+	bag = nb
+	bag.resize(BAG_N)
+	qs = sv.get("qs", {})
+	picks = int(sv.get("picks", 0))
+	sp_kills = int(sv.get("spk", 0))
+	kills = int(sv.get("kills", 0))
+	set_class(cls)
+	recalc()
+	php = pmaxhp
+	pmp = pmaxmp
+	enter_floor(int(sv.get("floor", 1)))
+	msg_text = "クラウドのセーブを読み込みました"
+	msg_t = 3.0
 
 func _read_save() -> Dictionary:
 	if not FileAccess.file_exists(SAVE_PATH):
@@ -1168,6 +1207,14 @@ func _touch_input(ev: InputEvent) -> void:
 	if ev is InputEventScreenTouch:
 		touch_mode = true
 		var p: Vector2 = ev.position
+		if cloud != null and cloud.is_open():
+			var mm_ := InputEventMouseButton.new()
+			mm_.position = p
+			mm_.global_position = p
+			mm_.button_index = MOUSE_BUTTON_LEFT
+			mm_.pressed = ev.pressed
+			get_viewport().push_input(mm_)
+			return
 		if ev.pressed:
 			for s in 3:
 				if p.distance_to(TBTN[s][0]) <= TBTN[s][1] + 14.0:
@@ -1377,6 +1424,9 @@ func bag_rect(i: int) -> Rect2:
 	var o := inv_panel().position + Vector2(396.0, 58.0)
 	return Rect2(o + Vector2(float(i % BAG_COLS) * 46.0, float(i / BAG_COLS) * 46.0), Vector2(42.0, 42.0))
 
+func cloud_button() -> Rect2:
+	return Rect2(14.0, 118.0, 96.0, 30.0)
+
 func inv_button() -> Rect2:
 	var vs := get_viewport().get_visible_rect().size
 	return Rect2(14.0, 84.0, 96.0, 30.0)
@@ -1407,6 +1457,11 @@ func unequip(slot: String) -> void:
 func _inv_mouse(ev: InputEventMouseButton) -> bool:
 	# true を返したらクリックは持ち物画面が処理した
 	var p := ev.position
+	if cloud != null and cloud.is_open():
+		return false
+	if cloud != null and cloud_button().has_point(p):
+		cloud.toggle()
+		return true
 	if quest_open:
 		_quest_mouse(p)
 		if ev.button_index == MOUSE_BUTTON_LEFT:
@@ -1929,6 +1984,11 @@ class Hud extends Control:
 			if cdv > 0.0:
 				var k: float = clampf(cdv / sk["cd"], 0.0, 1.0)
 				draw_rect(Rect2(sx, y0 + 8.0 + 42.0 * (1.0 - k), 88, 42.0 * k), Color(0, 0, 0, 0.55))
+		var cb: Rect2 = main.cloud_button()
+		var on: bool = main.cloud != null and main.cloud.logged_in()
+		draw_rect(cb, Color(0.12, 0.09, 0.07, 0.95))
+		draw_rect(cb, Color(0.3, 0.55, 0.8) if on else Color(0.42, 0.32, 0.18), false, 2.0)
+		draw_string(font, cb.position + Vector2(8, 20), "クラウド", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.8, 0.9, 1.0) if on else Color(0.95, 0.88, 0.7))
 		var ib: Rect2 = main.inv_button()
 		draw_rect(ib, Color(0.12, 0.09, 0.07, 0.95))
 		draw_rect(ib, Color(0.42, 0.32, 0.18), false, 2.0)
