@@ -2347,12 +2347,21 @@ function drawBlade(hx,hy,tx,ty,kind,tint,rg,swing){
   const bx=gx+ux*.8,by=gy+uy*.8,bend=kind==='cut'?2.2:0;
   const mx=(bx+tx)/2+nx*bend,my=(by+ty)/2+ny*bend;
   const g=ctx.createLinearGradient(bx+nx*bw,by+ny*bw,bx-nx*bw,by-ny*bw);
-  g.addColorStop(0,'#f6f9ff');g.addColorStop(.45,tint);g.addColorStop(1,'#667184');
-  ctx.fillStyle=g;ctx.strokeStyle='rgba(0,0,0,.75)';ctx.lineWidth=1.1;ctx.lineJoin='round';
+  /* 鋼の質感：地金は鋼色で、レア度の色はうっすら乗せるだけ（全体が単色に染まらない） */
+  const st=hdMix('#b4bdcb',tint,.2),stD=hdMix(st,'#000000',.45),stL=hdMix(st,'#ffffff',.55);
+  g.addColorStop(0,'#f4f7fc');g.addColorStop(.22,stL);g.addColorStop(.46,st);g.addColorStop(.5,stD);g.addColorStop(.58,st);g.addColorStop(.82,hdMix(st,'#000000',.25));g.addColorStop(1,'#4c5566');
+  ctx.fillStyle=g;ctx.strokeStyle='rgba(10,12,18,.8)';ctx.lineWidth=.8;ctx.lineJoin='round';
   ctx.beginPath();ctx.moveTo(bx+nx*bw,by+ny*bw);ctx.quadraticCurveTo(mx+nx*bw,my+ny*bw,tx-ux*2.6+nx*bw*.7,ty-uy*2.6+ny*bw*.7);ctx.lineTo(tx,ty);
   ctx.lineTo(tx-ux*2.6-nx*bw*.7,ty-uy*2.6-ny*bw*.7);ctx.quadraticCurveTo(mx-nx*bw,my-ny*bw,bx-nx*bw,by-ny*bw);ctx.closePath();ctx.fill();ctx.stroke();
-  limb(bx+nx*bw*.3,by+ny*bw*.3,tx-ux*3+nx*.2,ty-uy*3+ny*.2,.8,'rgba(255,255,255,.8)');
-  ball(hx-ux*3,hy-uy*3,1.7,'#d4ac55');
+  limb(bx+ux*1.5,by+uy*1.5,tx-ux*6,ty-uy*6,.7,'rgba(20,26,40,.55)');                       /* 樋（ひ） */
+  limb(bx+nx*bw*.78,by+ny*bw*.78,tx-ux*3+nx*bw*.2,ty-uy*3+ny*bw*.2,.45,'rgba(255,255,255,.75)'); /* 刃の縁の光 */
+  limb(bx-nx*bw*.8,by-ny*bw*.8,tx-ux*4-nx*bw*.2,ty-uy*4-ny*bw*.2,.35,'rgba(150,165,190,.55)');
+  /* 柄：革巻き＋柄頭 */
+  for(let q=0;q<4;q++){const t=q/3;limb(hx-ux*2.4+ux*t*5.2-nx*1.2,hy-uy*2.4+uy*t*5.2-ny*1.2,hx-ux*2.4+ux*t*5.2+nx*1.2,hy-uy*2.4+uy*t*5.2+ny*1.2,.7,'rgba(20,12,6,.7)');}
+  ball(hx-ux*3.2,hy-uy*3.2,1.7,'#d4ac55');
+  /* 手：革手袋の指が柄を握りこむ（武器が手から浮かない） */
+  ball(hx+ux*.4,hy+uy*.4,2.5,'#4d3b2c');ball(hx+ux*1.6,hy+uy*1.6,2.1,'#5c4733');
+  limb(hx+ux*.3+nx*1.5,hy+uy*.3+ny*1.5,hx+ux*.3-nx*1.5,hy+uy*.3-ny*1.5,.5,'rgba(0,0,0,.5)');
   ADD();
   if(rg)glow((bx+tx)/2,(by+ty)/2,L*.62,rg,swing?.55:.32);
   const gl=(Math.sin(G.t*3.1)*.5+.5);if(gl>.8){const q=(gl-.8)*5;glow(bx+(tx-bx)*.7,by+(ty-by)*.7,5,'255,255,255',q*.9);}
