@@ -806,28 +806,43 @@ func in_vr(p: Vector2) -> bool:
 	return Rect2(vrect).grow(0.4).has_point(p)
 
 func _make_tileset() -> TileSet:
-	var img := Image.create(128, 32, false, Image.FORMAT_RGBA8)
+	# 高解像度（256x128）で描いてから 1/4 に縮小表示する：ブロック状のギザギザが出ない
+	var TWp := 256
+	var THp := 128
+	var img := Image.create(TWp * 2, THp, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
+	var nz := FastNoiseLite.new()
+	nz.seed = 7
+	nz.frequency = 0.05
+	nz.fractal_octaves = 3
 	for t in 2:
 		var base: Color = pal["fl"] if t == 0 else pal["wl"]
-		for y in 32:
-			for x in 64:
-				var dx: float = abs(x - 31.5) / 32.0
-				var dy: float = abs(y - 15.5) / 16.0
-				if dx + dy <= 1.0:
-					var n := float((x * 73 + y * 151 + t * 31) % 17) / 17.0 * 0.07
-					var edge := 0.0
-					if dx + dy > 0.9:
-						edge = -0.09
-					img.set_pixel(t * 64 + x, y, Color(base.r + n + edge, base.g + n + edge, base.b + n + edge, 1))
+		for y in THp:
+			for x in TWp:
+				var dx: float = absf(float(x) + 0.5 - 128.0) / 128.0
+				var dy: float = absf(float(y) + 0.5 - 64.0) / 64.0
+				var d: float = dx + dy
+				if d > 1.04:
+					continue
+				var n: float = nz.get_noise_2d(float(x + t * 300), float(y)) * 0.09
+				var fine: float = float((x * 73 + y * 151) % 11) / 11.0 * 0.02
+				var c := Color(base.r + n + fine, base.g + n + fine, base.b + n + fine, 1.0)
+				var ed: float = (1.0 - d) * 64.0
+				if ed < 5.0:
+					c = c.darkened(clampf((5.0 - ed) / 5.0, 0.0, 1.0) * 0.28)
+				elif ed < 9.0 and (float(x) < 128.0):
+					c = c.lightened(0.05)
+				c.a = clampf((1.04 - d) * 40.0, 0.0, 1.0)
+				img.set_pixel(t * TWp + x, y, c)
+	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
 	var ts := TileSet.new()
 	ts.tile_shape = TileSet.TILE_SHAPE_ISOMETRIC
 	ts.tile_layout = TileSet.TILE_LAYOUT_DIAMOND_DOWN
-	ts.tile_size = Vector2i(64, 32)
+	ts.tile_size = Vector2i(TWp, THp)
 	var src := TileSetAtlasSource.new()
 	src.texture = tex
-	src.texture_region_size = Vector2i(64, 32)
+	src.texture_region_size = Vector2i(TWp, THp)
 	src.create_tile(Vector2i(0, 0))
 	src.create_tile(Vector2i(1, 0))
 	ts.add_source(src, 0)
@@ -855,6 +870,8 @@ func _build_floor() -> void:
 		floor_layer.queue_free()
 	floor_layer = TileMapLayer.new()
 	floor_layer.tile_set = _make_tileset()
+	floor_layer.scale = Vector2(0.25, 0.25)
+	floor_layer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	add_child(floor_layer)
 	for y in MH:
 		for x in MW:
@@ -873,24 +890,49 @@ func _build_floor() -> void:
 
 # ---------- 敵 ----------
 func _enemy_texture() -> Texture2D:
-	var img := Image.create(24, 36, false, Image.FORMAT_RGBA8)
+	# 24x36 の見た目を 4 倍の解像度で、輪郭をなめらかに描く（縮小時もシャープ）
+	var K := 4
+	var img := Image.create(24 * K, 36 * K, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
-	var body := Color(0.55, 0.16, 0.12)
-	var dark := Color(0.2, 0.05, 0.04)
-	for y in 36:
-		for x in 24:
-			var cx := x - 11.5
-			var inb := false
-			if y >= 6 and y < 28 and abs(cx) < 7.0 - float(y - 6) * 0.08:
-				inb = true
-			if y < 11 and cx * cx + (y - 6.0) * (y - 6.0) < 26.0:
-				inb = true
-			if y >= 28 and abs(abs(cx) - 3.5) < 2.2:
-				inb = true
-			if inb:
-				img.set_pixel(x, y, body.lerp(dark, float(x) / 40.0 + float(y) / 90.0))
-	img.set_pixel(9, 7, Color(1, 0.8, 0.3))
-	img.set_pixel(14, 7, Color(1, 0.8, 0.3))
+	var body := Color(0.58, 0.17, 0.13)
+	var dark := Color(0.16, 0.04, 0.04)
+	for py in 36 * K:
+		for px in 24 * K:
+			var x: float = (float(px) + 0.5) / float(K)
+			var y: float = (float(py) + 0.5) / float(K)
+			var sdf := 99.0
+			# 胴（楕円）
+			var ex: float = (x - 12.0) / 6.8
+			var ey: float = (y - 17.0) / 11.0
+			sdf = minf(sdf, (sqrt(ex * ex + ey * ey) - 1.0) * 6.8)
+			# 頭
+			sdf = minf(sdf, Vector2(x, y).distance_to(Vector2(12.0, 7.0)) - 5.2)
+			# 脚
+			for lx in [8.6, 15.4]:
+				var q: float = clampf((y - 26.0) / 9.0, 0.0, 1.0)
+				sdf = minf(sdf, Vector2(x, y).distance_to(Vector2(lx, 26.0 + q * 9.0)) - 2.1)
+			if sdf > 0.35:
+				continue
+			var a: float = clampf(0.5 - sdf * float(K) * 0.5, 0.0, 1.0)
+			var sh: float = clampf(x / 40.0 + y / 90.0 + (x - 12.0) * 0.012, 0.0, 1.0)
+			var c: Color = body.lerp(dark, sh)
+			if sdf > -1.2:
+				c = c.lightened(clampf((sdf + 1.2) / 1.2, 0.0, 1.0) * 0.18 * (1.0 if x < 12.0 else 0.4))
+			c.a = a
+			img.set_pixel(px, py, c)
+	for ex2 in [9.7, 14.3]:
+		for py in range(int(5.0 * K), int(9.0 * K)):
+			for px in range(int((ex2 - 2.0) * K), int((ex2 + 2.0) * K)):
+				var d: float = Vector2((float(px) + 0.5) / float(K), (float(py) + 0.5) / float(K)).distance_to(Vector2(ex2, 6.7))
+				if d < 1.9:
+					var old := img.get_pixel(px, py)
+					var g: float = clampf(1.0 - d / 1.9, 0.0, 1.0)
+					var glow := Color(1.0, 0.78, 0.25)
+					var core: float = 1.0 if d < 0.8 else g * 0.5
+					var nc := old.lerp(glow, core)
+					nc.a = maxf(old.a, 0.0)
+					img.set_pixel(px, py, nc)
+	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
 
 func _build_enemies() -> void:
@@ -932,7 +974,7 @@ func _build_enemies() -> void:
 	for i in e_count:
 		var v := rng.randf_range(0.75, 1.1)
 		buf[i * 12 + 0] = 1.0
-		buf[i * 12 + 5] = 1.0
+		buf[i * 12 + 5] = -1.0  # QuadMeshは上下逆に出るので反転
 		buf[i * 12 + 8] = minf(1.0, ec.r * v)
 		buf[i * 12 + 9] = minf(1.0, ec.g * v)
 		buf[i * 12 + 10] = minf(1.0, ec.b * v)
@@ -940,6 +982,7 @@ func _build_enemies() -> void:
 	mmi = MultiMeshInstance2D.new()
 	mmi.multimesh = mm
 	mmi.texture = _enemy_texture()
+	mmi.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	mmi.z_index = 1
 	add_child(mmi)
 
@@ -1202,7 +1245,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 			inv_open = not inv_open
 			if inv_open:
 				quest_open = false
-		elif ev.keycode == KEY_T:
+		elif ev.keycode == KEY_T or ev.keycode == KEY_P:
 			use_portal()
 		elif ev.keycode == KEY_ESCAPE:
 			quest_open = false
