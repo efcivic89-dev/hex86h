@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#050303">
 <link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
-<title>墜ちた聖域 — ACT1〜5 ARPG</title>
+<title>墜ちた聖域 — ACT1〜6 ARPG</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@500;700;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
@@ -579,7 +579,7 @@ function musHold(name,sec){MUS.holdM=name;MUS.holdT=performance.now()+sec*1000;}
 /* ---------- ゲームデータ ---------- */
 const DIFF_N=['ノーマル','ナイトメア','ヘル'];
 const DHP=[1,1.9,3.2], DDMG=[1,1.5,2.1], DRESP=[0,-40,-100], DMRES=[0,15,30], DXP=[1,1.2,1.4], XPM=1.6;
-const FLOORS=15;
+const FLOORS=18;
 
 const SK={
  attack:{n:'通常攻撃',ic:'🗡',kind:'melee',cast:.62,mana:()=>0,d:()=>'武器ダメージ 100%'},
@@ -2182,8 +2182,8 @@ function enterFloor(f,opts){
 }
 function showVictory(){
   const last=G.diff>=2;
-  showOverlay(`<div class="card"><h2 style="color:var(--gold)">${last?'堕天の魔王は滅びた':'魔王ベリアルを討ち取った'}</h2>
-  <p>${last?'地獄の底で最後の炎が消えた。聖域に静寂が戻る。<br>だが、さらに強い装備を求めて再び潜ることもできる。':`${DIFF_N[G.diff]}を制覇した。<br>だが、闇はまだ終わっていない。魔物たちは一段と強くなって蘇る。`}</p>
+  showOverlay(`<div class="card"><h2 style="color:var(--gold)">${last?'終焉の皇帝は滅びた':'終焉の皇帝ネクロスを討ち取った'}</h2>
+  <p>${last?'星の墜ちる空に、最後の闇が消えた。聖域に静寂が戻る。<br>だが、さらに強い装備を求めて再び潜ることもできる。':`${DIFF_N[G.diff]}を制覇した。<br>だが、闇はまだ終わっていない。魔物たちは一段と強くなって蘇る。`}</p>
   <div class="btns"><button class="btn" data-act="nextdiff">${last?'ヘルをもう一周する':DIFF_N[G.diff+1]+'へ進む'}</button></div>
   <p style="font-size:12px">${last?'':'装備・レベル・スキルはそのまま引き継ぎます'}</p></div>`);
 }
@@ -5086,15 +5086,15 @@ function useShrine(o){
 }
 function showWaypoints(){
   G.paused=true;
-  if(!document.getElementById('wpcss')){const st=document.createElement('style');st.id='wpcss';st.textContent=`.wpgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:10px 0}.wpcol{display:flex;flex-direction:column;gap:6px}
+  if(!document.getElementById('wpcss')){const st=document.createElement('style');st.id='wpcss';st.textContent=`.wpgrid{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin:10px 0}.wpcol{display:flex;flex-direction:column;gap:6px}
 .wph{font-size:12px;color:var(--gold);border-bottom:1px solid #4a3a22;padding-bottom:3px;text-align:center}
 .wpc{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 4px;border-radius:8px;border:1px solid #3a3022;background:rgba(0,0,0,.35);color:#6a6458;font-family:inherit;cursor:default}
 .wpc b{font-size:12.5px}.wpc span{font-size:11px}
 .wpc.on{border-color:#5a8ab8;color:#cfe6ff;background:linear-gradient(#16263a,#0c1520);cursor:pointer;box-shadow:0 0 10px rgba(110,180,255,.25)}
 .wpc.on:hover{border-color:#9fd0ff;box-shadow:0 0 14px rgba(130,200,255,.5)}
 .wpc.cur{border-color:#e2b65f;color:#ffe9b0;background:linear-gradient(#3a2a10,#1a1208);box-shadow:0 0 12px rgba(226,182,95,.4)}
-@media (max-width:700px),(max-height:520px){.wpgrid{grid-template-columns:repeat(5,1fr);gap:4px}.wpc{padding:5px 2px}.wpc b{font-size:10.5px}.wpc span{font-size:9.5px}}`;document.head.appendChild(st);}
-  const cols=[1,2,3,4,5].map(act=>{
+@media (max-width:700px),(max-height:520px){.wpgrid{grid-template-columns:repeat(6,1fr);gap:3px}.wpc{padding:5px 2px}.wpc b{font-size:10.5px}.wpc span{font-size:9.5px}}`;document.head.appendChild(st);}
+  const cols=[1,2,3,4,5,6].map(act=>{
     const L=AREAS.map((a,i)=>({a,f:i+1})).filter(x=>x.a.act===act);
     return `<div class="wpcol"><div class="wph">ACT${act}<br>${ACTN[act]}</div>`+L.map(x=>{const ok=G.wp.has(x.f)||G.maxMode,cur=x.f===G.floor;
       return `<button class="wpc ${ok?'on':''} ${cur?'cur':''}" ${ok&&!cur?'':'disabled'} data-act="wp" data-f="${x.f}"><b>${x.a.n}</b><span>${cur?'◆ 現在地':ok?'◇ ワープ可':'？ 未登録'}</span></button>`;}).join('')+`</div>`;}).join('');
@@ -5177,8 +5177,8 @@ const OBJ2={
  }
 };
 /* ===== 村・クエスト・洞窟 ===== */
-const VNAME=['','ブライアの村','砂塵の宿場','翠緑の集落','白銀の村','灰燼の砦'];
-const HIDN=['','洞窟の主 ガルム','洞窟の主 カーヌ','毒牙の洞主 ヴェノ','氷牙の洞主 ユキヒメ','業炎の洞主 イグニス'];
+const VNAME=['','ブライアの村','砂塵の宿場','翠緑の集落','白銀の村','灰燼の砦','星見の野営地'];
+const HIDN=['','洞窟の主 ガルム','洞窟の主 カーヌ','毒牙の洞主 ヴェノ','氷牙の洞主 ユキヒメ','業炎の洞主 イグニス','星喰いの洞主 ステラ'];
 let SNAP=null;
 function resetTransient(){
   for(const a of G.ally){a.scout=false;a.away=false;a.hold=false;a.dest=null;a.fld=null;}
@@ -7974,7 +7974,7 @@ function mkWall(th,seed,kind){
   g.strokeStyle='rgba(0,0,0,.65)';g.lineWidth=1;g.beginPath();g.moveTo(33.5,33);g.lineTo(33.5,79);g.moveTo(1,17);g.lineTo(1,63);g.moveTo(65,17);g.lineTo(65,63);g.stroke();
   return [c,dimOf(c)];
 }
-/* ============ ACT1〜5 エリア定義 ============ */
+/* ============ ACT1〜6 エリア定義 ============ */
 const AREAS=[
  {act:1,n:'暗き森',s:'ざわめく木々の奥で、何かが見ている',k:'out',th:7,fam:['fallen','wolf','bat','zombie','plant','fallen'],
   boss:{n:'古樹の番人ウルド',type:'brute',hpM:4,dmgM:1.4,sc:1.7,sp:['summon','quake']}},
@@ -8005,9 +8005,16 @@ const AREAS=[
  {act:5,n:'崩れ落ちた大聖堂',s:'神なき祭壇に、闇が座す',k:'dun',th:3,fam:['skeleton','mage','necro','blinker','brute','bomber','hexer'],
   boss:{n:'堕ちた聖騎士セラフ',type:'skeleton',hpM:6,dmgM:1.9,sc:2,sp:['both','charge','curse']}},
  {act:5,n:'業火の玉座',s:'聖域の底 ・ 堕天の魔王の寝所',k:'dun',th:4,fam:['brute','mage','bomber','hooker','hexer','blinker','fallen'],
-  boss:{n:'堕天の魔王ベリアル',type:'brute',hpM:6.5,dmgM:2,sc:2.2,sp:['both','summon','pull','curse','quake']}}
+  boss:{n:'堕天の魔王ベリアル',type:'brute',hpM:6.5,dmgM:2,sc:2.2,sp:['both','summon','pull','curse','quake']}},
+ /* ---- ACT6：星墜ちの章（ディアブロ2の続編として追加） ---- */
+ {act:6,n:'星屑の断崖',s:'砕けた星が、空から降り続けている',k:'out',th:15,fam:['wolf','hexer','blinker','bat','bomber','hooker'],
+  boss:{n:'流星の巨獣ガラクス',type:'wolf',hpM:6.5,dmgM:1.8,sc:2.3,sp:['charge','nova','meteor']}},
+ {act:6,n:'歪みの大回廊',s:'歩くたびに、道が形を変える',k:'dun',th:16,fam:['skeleton','mage','necro','blinker','hexer','spider'],
+  boss:{n:'回廊の守護者ミラージュ',type:'necro',hpM:6.5,dmgM:1.8,sc:1.9,sp:['summon','curse','nova']}},
+ {act:6,n:'終焉の玉座',s:'世界の最後の夜に、王が座す',k:'dun',th:16,fam:['brute','mage','bomber','hooker','hexer','blinker','fallen'],
+  boss:{n:'終焉の皇帝ネクロス',type:'brute',hpM:7.5,dmgM:2.2,sc:2.4,sp:['both','summon','pull','curse','quake','meteor']}}
 ];
-const ACTN=['','荒野の章','砂塵の章','密林の章','氷原の章','業火の章'];
+const ACTN=['','荒野の章','砂塵の章','密林の章','氷原の章','業火の章','星墜ちの章'];
 const AR=()=>AREAS[clamp(G.floor,1,AREAS.length)-1];
 const THM=()=>G.cave?THEMES[2]:THEMES[AR().th];
 const areaLv=f=>Math.round(1+(f-1)*1.1);
@@ -8022,7 +8029,10 @@ THEMES.push(
  {out:1,g:'grass',fl:[40,90,40],wl:[28,70,32],amb:'2,12,6',tc:'180,255,140',da:.54,tr:['jungle','jungle','palm','jungle','oak','jungle','palm','rock'],wx:'fly',pl:'255,246,170',pr:['fern','fern','bush','mush','flower','stump','rock','camp','flower'],mm:'#3f8a45',haze:'80,165,95',fxc:'rgba(60,140,70,.16)'},
  {out:1,g:'snow',fl:[218,230,242],wl:[170,190,210],amb:'8,16,34',tc:'200,230,255',da:.32,tr:['rock','snowpine','rock','snowpine','snowpine','rock','crystal','snowdead'],wx:'snow',pl:'255,246,230',pr:['rock','crystalS','bones','stump','camp','rock'],mm:'#c4d4e4',haze:'205,228,255',fxc:'rgba(110,150,210,.2)'},
  {out:1,g:'snow',fl:[206,220,236],wl:[150,172,194],amb:'8,14,30',tc:'200,230,255',da:.42,tr:['snowpine','snowpine','snowpine','snowdead','snowpine','rock','snowpine','snowpine'],wx:'snow',pl:'255,240,220',pr:['rock','stump','crystalS','bones','camp'],mm:'#b4c8dc',haze:'190,218,248',fxc:'rgba(100,140,200,.2)'},
- {out:1,g:'ash',fl:[76,64,60],wl:[52,42,40],amb:'24,6,2',tc:'255,110,50',da:.56,tr:['spike','charred','spike','rock','charred','spike','spike','charred'],wx:'ash',pl:'255,170,110',pr:['rock','bones','brazier','lava','bones','brazier','crystalS','lava'],mm:'#8a5a48',haze:'165,70,40',fxc:'rgba(190,70,30,.22)'}
+ {out:1,g:'ash',fl:[76,64,60],wl:[52,42,40],amb:'24,6,2',tc:'255,110,50',da:.56,tr:['spike','charred','spike','rock','charred','spike','spike','charred'],wx:'ash',pl:'255,170,110',pr:['rock','bones','brazier','lava','bones','brazier','crystalS','lava'],mm:'#8a5a48',haze:'165,70,40',fxc:'rgba(190,70,30,.22)'},
+ /* 15: ACT6 屋外（星屑の断崖） 16: ACT6 ダンジョン（歪みの回廊・終焉の玉座） */
+ {out:1,g:'ash',fl:[62,50,88],wl:[40,32,66],amb:'12,4,24',tc:'190,140,255',da:.6,tr:['crystal','spike','rock','spike','charred','crystal','spike','rock'],wx:'spore',spc:'190,150,255',pl:'225,195,255',pr:['rock','crystalS','bones','brazier','crystalS','lava'],mm:'#8a6ab8',haze:'120,70,170',fxc:'rgba(140,70,210,.2)'},
+ {fl:[70,60,98],wl:[98,84,136],amb:'10,4,22',tc:'200,150,255',moss:0,mm:'#8a6ab8'}
 );
 THEMES[4].da=.66;
 /* ---------- 地面タイル（屋外） ---------- */
@@ -11668,7 +11678,7 @@ function showHelp(){
   <b>Tab ／ M</b><span>ミニマップ（小→大→非表示） ／ 音のオン・オフ</span>
   <b>Esc</b><span>パネルを閉じる ／ 一時停止</span>
   <b>スマホ</b><span>左下の仮想スティックで移動、右下の「攻撃」「技」ボタン（長押しで連続）、「拾う」で最寄りの物を拾う・使う。🧪=生命ポーション 💧=マナポーション。下の絵文字列でスキル切替、上のボタンで持ち物・能力・スキル・マップ・一時停止。タイトル／一時停止の「スマホ操作」で切替</span></div>
-  <p>敵を倒すとアイテムが落ちます。白＝通常、青＝魔法、黄＝レア、緑＝セット（格下）、茶＝ユニーク、赤く輝く＝エリート（最強）。<br>ACT1〜5・全15エリア。森・墓地・砂漠・湿地・密林・雪原・灰の荒野など屋外マップもあります。各エリアの奥にボス。ACT最後のボスを倒すとポータルが開き、最終ボスを倒すと次の難易度へ進めます。</p>
+  <p>敵を倒すとアイテムが落ちます。白＝通常、青＝魔法、黄＝レア、緑＝セット（格下）、茶＝ユニーク、赤く輝く＝エリート（最強）。<br>ACT1〜6・全18エリア。森・墓地・砂漠・湿地・密林・雪原・灰の荒野など屋外マップもあります。各エリアの奥にボス。ACT最後のボスを倒すとポータルが開き、最終ボスを倒すと次の難易度へ進めます。</p>
   <div class="btns">${G.state==='play'?'<button class="btn" data-act="resume">ゲームに戻る</button>':'<button class="btn" data-act="back">戻る</button>'}</div></div>`);
 }
 
@@ -12039,7 +12049,7 @@ const RSH_TY=[
  {n:'ボウガン',d:2.6,r:2.4,pc:3,sp:.03,rg:68,k:'bullet',c:'#d8c090',t:'貫通する大矢'}];
 const RSH_PF=[{n:'錆びた',m:.85,w:3},{n:'標準',m:1,w:5},{n:'改良型',m:1.15,w:3},{n:'精鋭の',m:1.3,w:2},{n:'伝説の',m:1.5,w:1}];
 const RSH_AF=[{n:'会心',cr:.25,t:'会心25%'},{n:'貫通',pc:1,t:'貫通+1'},{n:'連射',rm:1.25,t:'連射+25%'},{n:'爆裂',sp2:1,t:'爆発'},{n:'強化',dm:1.3,t:'威力+30%'}];
-const RSH_PAL={1:{sk:['#4a6a8a','#c8b890'],gr:['#6d8a54','#3f5a2e'],mt:'#4d6048',fg:'rgba(200,214,180,'},2:{sk:['#5f9de0','#f6d9a8'],gr:['#d9b27a','#a97a46'],mt:'#b88a62',fg:'rgba(248,226,184,'},3:{sk:['#3c7a6a','#bfe0b0'],gr:['#5c9a58','#2f6a3a'],mt:'#3f6a4a',fg:'rgba(190,230,180,'},4:{sk:['#8aa0c8','#e8d8f0'],gr:['#c8d4e4','#8896b0'],mt:'#7a86a8',fg:'rgba(225,215,240,'},5:{sk:['#5a2a2a','#e8905a'],gr:['#6a3a30','#341a18'],mt:'#4a2222',fg:'rgba(230,140,100,'}};
+const RSH_PAL={1:{sk:['#4a6a8a','#c8b890'],gr:['#6d8a54','#3f5a2e'],mt:'#4d6048',fg:'rgba(200,214,180,'},2:{sk:['#5f9de0','#f6d9a8'],gr:['#d9b27a','#a97a46'],mt:'#b88a62',fg:'rgba(248,226,184,'},3:{sk:['#3c7a6a','#bfe0b0'],gr:['#5c9a58','#2f6a3a'],mt:'#3f6a4a',fg:'rgba(190,230,180,'},4:{sk:['#8aa0c8','#e8d8f0'],gr:['#c8d4e4','#8896b0'],mt:'#7a86a8',fg:'rgba(225,215,240,'},5:{sk:['#5a2a2a','#e8905a'],gr:['#6a3a30','#341a18'],mt:'#4a2222',fg:'rgba(230,140,100,'},6:{sk:['#2a1a4a','#c89aff'],gr:['#4a3a6a','#241a3a'],mt:'#3a2a5a',fg:'rgba(200,170,255,'}};
 function rshEndBest(){try{return +(localStorage.getItem('fs-rush-end')||0);}catch(e){return 0;}}
 function rshBest(){try{return +(localStorage.getItem('fs-rush-best')||0);}catch(e){return 0;}}
 function rshSetBest(v){try{localStorage.setItem('fs-rush-best',String(v));}catch(e){}}
