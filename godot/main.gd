@@ -111,6 +111,56 @@ var e_mv := PackedByteArray()
 var e_spd := PackedFloat32Array()
 var e_ph := PackedFloat32Array()
 var mon_types: Array = []
+var torches: Array = []
+var dark_rect: ColorRect
+var dark_mat: ShaderMaterial
+var dark_k := 1.0
+# ブラウザ版の各階層の環境光（色, 屋外の暗さ da, 屋外か, 松明の色）
+const AMB := [
+	[3, 9, 5, 0.5, true, 255, 200, 120], [5, 8, 16, 0.66, true, 170, 200, 255], [14, 7, 4, 0.0, false, 255, 165, 70],
+	[44, 26, 6, 0.2, true, 255, 210, 130], [18, 10, 4, 0.0, false, 255, 190, 90], [18, 10, 4, 0.0, false, 255, 190, 90],
+	[3, 12, 8, 0.62, true, 180, 255, 160], [2, 12, 6, 0.54, true, 180, 255, 140], [3, 12, 6, 0.0, false, 160, 255, 170],
+	[8, 16, 34, 0.32, true, 200, 230, 255], [8, 14, 30, 0.42, true, 200, 230, 255], [4, 6, 18, 0.0, false, 140, 172, 255],
+	[24, 6, 2, 0.56, true, 255, 110, 50], [12, 10, 9, 0.0, false, 255, 200, 130], [22, 3, 2, 0.66, false, 255, 85, 38],
+	[12, 4, 24, 0.6, true, 190, 140, 255], [10, 4, 22, 0.0, false, 200, 150, 255], [10, 4, 22, 0.0, false, 200, 150, 255]
+]
+const DARK_SHADER := """
+shader_type canvas_item;
+uniform vec3 amb = vec3(0.05);
+uniform float a = 0.79;
+uniform int n = 0;
+uniform vec3 lp[40];
+uniform vec4 lc[40];
+uniform vec2 vsz = vec2(1280.0, 720.0);
+float cut(float d) {
+	if (d < 0.22) return mix(1.0, 0.92, d / 0.22);
+	if (d < 0.45) return mix(0.92, 0.62, (d - 0.22) / 0.23);
+	if (d < 0.72) return mix(0.62, 0.22, (d - 0.45) / 0.27);
+	return mix(0.22, 0.0, clamp((d - 0.72) / 0.28, 0.0, 1.0));
+}
+void fragment() {
+	vec2 p = UV * vsz;
+	float k = 1.0;
+	vec3 add = vec3(0.0);
+	for (int i = 0; i < n; i++) {
+		float d = distance(p, lp[i].xy) / lp[i].z;
+		if (d < 1.0) {
+			k *= 1.0 - clamp(lc[i].a, 0.0, 1.0) * cut(d);
+			add += lc[i].rgb * (1.0 - smoothstep(0.0, 0.62, d)) * lc[i].a * 0.16;
+		}
+	}
+	float dk = a * k;
+	// 画面の縁を暗くする（ブラウザ版の drawFog と同じ形）
+	float vd = distance(p, vec2(vsz.x * 0.5, vsz.y * 0.5 - 30.0));
+	float v0 = vsz.y * 0.28;
+	float v1 = max(vsz.x, vsz.y) * 0.62;
+	float vt = clamp((vd - v0) / (v1 - v0), 0.0, 1.0);
+	float v = vt < 0.6 ? mix(0.0, 0.1, vt / 0.6) : mix(0.1, 0.72, (vt - 0.6) / 0.4);
+	float al = 1.0 - (1.0 - dk) * (1.0 - v);
+	vec3 col = amb * dk * (1.0 - v) / max(al, 0.001) + add;
+	COLOR = vec4(col, al);
+}
+"""
 var mon_tex := {}
 const MonData = preload("res://mondata.gd")
 const TRL := 26.0
@@ -234,7 +284,20 @@ func _ready() -> void:
 	cam.zoom = Vector2(1.3, 1.3)
 	add_child(cam)
 	cam.make_current()
+	var dl := CanvasLayer.new()
+	dl.layer = 1
+	add_child(dl)
+	dark_rect = ColorRect.new()
+	dark_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dark_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var dsh := Shader.new()
+	dsh.code = DARK_SHADER
+	dark_mat = ShaderMaterial.new()
+	dark_mat.shader = dsh
+	dark_rect.material = dark_mat
+	dl.add_child(dark_rect)
 	var cl := CanvasLayer.new()
+	cl.layer = 2
 	add_child(cl)
 	hud = Hud.new()
 	hud.main = self
@@ -1064,6 +1127,7 @@ func _build_floor() -> void:
 						if dist[i + dy * MW + dx] == pass_:
 							nd[i] = pass_ + 1
 		dist = nd
+	torches.clear()
 	var tr := RandomNumberGenerator.new()
 	tr.seed = 777 + floor_no * 31 + (5 if mode != "" else 0)
 	for y in MH:
@@ -1093,6 +1157,8 @@ func _build_floor() -> void:
 				elif kind == 1:
 					wv = 5
 				wall_layer.set_cell(Vector2i(x, y), 1, Vector2i(wv, 0))
+				if dq > 0.92 and ((x + 1 < MW and map[y * MW + x + 1] == 1) or (y + 1 < MH and map[(y + 1) * MW + x] == 1)):
+					torches.append(Vector2(x + 0.5, y + 0.5))
 
 func _build_floor_plain() -> void:
 	floor_layer = TileMapLayer.new()
@@ -1593,6 +1659,7 @@ func _process(dt: float) -> void:
 		elif atk_target == -1:
 			ptarget = g
 			moving = true
+	_update_dark(dt)
 	_update_portal(dt)
 	_update_gate(dt)
 	_update_train(dt)
@@ -2002,6 +2069,18 @@ func draw_actors(n: Node2D) -> void:
 		n.draw_string(font, nc + Vector2(-nw * 0.5, -46), npc["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, cc)
 		if npc["kind"] == "elder" and not quest_open:
 			n.draw_string(font, nc + Vector2(-6, -58 - 3.0 * sin(t_total * 4.0)), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(1.0, 0.85, 0.2))
+	# 壁の松明（ブラウザ版と同じく、壁の一部に灯る）
+	var tcl := Color(AMB[floor_no - 1][5] / 255.0, AMB[floor_no - 1][6] / 255.0, AMB[floor_no - 1][7] / 255.0)
+	for tp in torches:
+		if absf(tp.x - ppos.x) + absf(tp.y - ppos.y) > 34.0:
+			continue
+		var ts := iso(tp) + Vector2(0, -30)
+		var tfl := 0.8 + 0.2 * sin(t_total * 9.0 + tp.x * 3.0 + tp.y)
+		n.draw_line(ts + Vector2(0, 10), ts + Vector2(0, 2), Color(0.12, 0.09, 0.07), 3.0)
+		n.draw_circle(ts, 16.0 * tfl, Color(tcl.r, tcl.g, tcl.b, 0.16))
+		n.draw_circle(ts, 8.0 * tfl, Color(tcl.r, tcl.g, tcl.b, 0.35))
+		n.draw_colored_polygon(PackedVector2Array([ts + Vector2(-3.5, 2), ts + Vector2(0, -9.0 * tfl), ts + Vector2(3.5, 2)]), Color(1.0, 0.75, 0.3))
+		n.draw_circle(ts + Vector2(0, 0.5), 2.2, Color(1.0, 0.95, 0.7))
 	if not train.is_empty():
 		_draw_train(n)
 	if gate_on:
@@ -2353,6 +2432,67 @@ func _cow_texture() -> Texture2D:
 				img.set_pixel(px_, py, Color(1.0, 0.2, 0.15, 1.0))
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
+
+## 明暗：ブラウザ版と同じ「環境色で覆って、光源の所だけくり抜く」方式
+func _update_dark(dt: float) -> void:
+	if dark_mat == null:
+		return
+	var am: Array = AMB[floor_no - 1]
+	var a: float = minf(0.84, float(am[3]) + 0.2) if am[4] else (0.74 if floor_no == Areas.FLOORS else 0.79)
+	if mode == "ghost":
+		a = 0.82
+	var tgt := 0.35 if _in_village() else 1.0
+	dark_k += (tgt - dark_k) * minf(1.0, dt * 3.0)
+	var vs := get_viewport().get_visible_rect().size
+	var xf := get_viewport().get_canvas_transform()
+	var z := cam.zoom.x
+	var lp: Array = []
+	var lc: Array = []
+	var tcl := Color(float(am[5]) / 255.0, float(am[6]) / 255.0, float(am[7]) / 255.0)
+	var pp: Vector2 = xf * (iso(ppos) + Vector2(0, -20))
+	lp.append(Vector3(pp.x, pp.y, 330.0 * z))
+	lc.append(Color(1.0, 0.9, 0.75, 1.0))
+	for tp in torches:
+		if lp.size() >= 36:
+			break
+		if absf(tp.x - ppos.x) + absf(tp.y - ppos.y) > 30.0:
+			continue
+		var s: Vector2 = xf * (iso(tp) + Vector2(0, -30))
+		if s.x < -260.0 or s.y < -260.0 or s.x > vs.x + 260.0 or s.y > vs.y + 260.0:
+			continue
+		var fl := 0.8 + 0.2 * sin(t_total * 9.0 + tp.x * 3.0 + tp.y)
+		lp.append(Vector3(s.x, s.y, 190.0 * z))
+		lc.append(Color(tcl.r, tcl.g, tcl.b, 0.85 * fl))
+	if mode == "":
+		var bf: Vector2 = xf * (iso(village_c) + Vector2(0, -20))
+		lp.append(Vector3(bf.x, bf.y, 260.0 * z))
+		lc.append(Color(1.0, 0.65, 0.3, 0.9))
+	if portal_on:
+		var q: Vector2 = xf * (iso(portal_a) + Vector2(0, -24))
+		lp.append(Vector3(q.x, q.y, 190.0 * z))
+		lc.append(Color(0.43, 0.7, 1.0, 0.8))
+	if gate_on:
+		var q2: Vector2 = xf * (iso(gate_p) + Vector2(0, -24))
+		lp.append(Vector3(q2.x, q2.y, 190.0 * z))
+		lc.append(Color(0.45, 1.0, 0.6, 0.8))
+	if not train.is_empty():
+		var q3: Vector2 = xf * (iso(train["st"]) + Vector2(0, -30))
+		lp.append(Vector3(q3.x, q3.y, 240.0 * z))
+		lc.append(Color(0.6, 1.0, 0.82, 0.85))
+	if stairs_on:
+		var q4: Vector2 = xf * iso(boss_c)
+		lp.append(Vector3(q4.x, q4.y, 170.0 * z))
+		lc.append(Color(1.0, 0.9, 0.5, 0.8))
+	var n := lp.size()
+	while lp.size() < 40:
+		lp.append(Vector3(0, 0, 1))
+		lc.append(Color(0, 0, 0, 0))
+	dark_mat.set_shader_parameter("amb", Vector3(float(am[0]) / 255.0, float(am[1]) / 255.0, float(am[2]) / 255.0))
+	dark_mat.set_shader_parameter("a", a * dark_k)
+	dark_mat.set_shader_parameter("n", n)
+	dark_mat.set_shader_parameter("lp", lp)
+	dark_mat.set_shader_parameter("lc", lc)
+	dark_mat.set_shader_parameter("vsz", vs)
 
 func _mon_tex(t: String) -> Texture2D:
 	if mon_tex.has(t):
