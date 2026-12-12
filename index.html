@@ -7587,8 +7587,9 @@ function drawMon(m){
 }
 let NOBAR=false;
 function monBarDraw(m,x,y,sc,T){
-  if(m.hp<m.maxhp||G.hm===m||(m.aggro&&!m.ally&&dst(P.x,P.y,m.x,m.y)<12)){
-    const tall=(T.shape==='brute'?60:T.shape==='mage'?50:46)*sc,bw=36*Math.max(1,sc*.9),by=y-tall-4;
+  /* 群れの上にHPゲージが山積みにならないよう、傷ついた敵・狙っている敵・ボス/精鋭だけに表示する */
+  if(m.hp<m.maxhp||G.hm===m||((m.boss||m.champ)&&m.aggro&&!m.ally&&dst(P.x,P.y,m.x,m.y)<12)){
+    const tall=(T.shape==='brute'?60:T.shape==='mage'?50:46)*sc,bw=(m.boss||m.champ?36:30)*Math.max(1,sc*.9),by=y-tall-4;
     if(G.hm===m||(P.target&&P.target.m===m))drawTraitRow(m,x,by-14);
     ctx.fillStyle='rgba(0,0,0,.82)';ctx.fillRect(x-bw/2-1.5,by-1.5,bw+3,7);
     const hg=ctx.createLinearGradient(0,by,0,by+4);const c1=m.boss?'#ff8a4a':m.champ?'#97a3ff':'#e24a38',c2=m.boss?'#8a2410':m.champ?'#2f3aa8':'#6e1410';hg.addColorStop(0,c1);hg.addColorStop(1,c2);
@@ -14483,7 +14484,7 @@ function frame(ts){
      /* 段階的に軽くする：①重い後処理を切る → ②解像度を0.7まで順に下げる（以前は下限0.9で止まり、後処理オフに到達できなかった） */
      if(A.e>.038&&A.n>150){
        if(!window.__LOWFX){window.__LOWFX=1;A.n=0;}
-       else if(QS>.7&&A.cd<=0){QS=Math.max(.7,+(QS-.1).toFixed(2));A.cd=6;A.n=0;resize();}}}}
+       else if(QS>.85&&A.cd<=0){QS=Math.max(.85,+(QS-.05).toFixed(2));A.cd=6;A.n=0;resize();}}}}
   if(G.loading){ldStep();if(G.loading){glpHide(true);ldDraw();if(G.prepOv){G.prepOv=false;hideOverlay();}return;}}
   glpHide(false);
   if(G.prepOv&&G.state==='play'){G.prepOv=false;hideOverlay();}
