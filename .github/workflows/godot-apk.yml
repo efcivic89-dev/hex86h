@@ -17,9 +17,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
-      - uses: android-actions/setup-android@v3
+      # GitHubのubuntu-latestには Android SDK が入済み（ANDROID_HOME）。追加の準備は不要
       - name: Install Android build tools
-        run: sdkmanager "platform-tools" "build-tools;34.0.0" "platforms;android-34" "cmake;3.10.2.4988332" "ndk;28.1.13356709"
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null; "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "build-tools;34.0.0" "platforms;android-34" "cmake;3.10.2.4988332" "ndk;28.1.13356709"
       - name: Install Godot and export templates
         run: |
           B=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable

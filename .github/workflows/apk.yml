@@ -17,7 +17,7 @@ jobs:
         with: { node-version: 20 }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
-      - uses: android-actions/setup-android@v3
+      # GitHubのubuntu-latestには Android SDK が入済み（ANDROID_HOME）。追加の準備は不要
       - name: Web assets
         run: |
           mkdir -p apk/www
