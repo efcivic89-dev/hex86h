@@ -6,12 +6,12 @@ export_presets.cfg::TextFile/TextFile::-1::1797117519::0::1::::<><><>0<>0<><>::
 heroes.gd::GDScript/GDScript::1724063142781649634::1797116846::0::1::::<>RefCounted<><>0<>0<><>::
 icon.svg::CompressedTexture2D/CompressedTexture2D::412618696099345154::1797116846::1797116846::1::::<><><>0<>0<>c101a9d33cc3ac96f3547887433545c6<>res://.godot/imported/icon.svg-218a8f2b3041327d8a5756f3a245f83b.ctex::
 items.gd::GDScript/GDScript::8924123807420201209::1797116846::0::1::::<>RefCounted<><>0<>0<><>::
-main.gd::GDScript::3536786101008836962::1797119501::0::1::::<>Node2D<><>0<>0<><>::
+main.gd::GDScript::3536786101008836962::1797119685::0::1::::<>Node2D<><>0<>0<><>::
 main.tscn::PackedScene/PackedScene::-1::1797116846::0::1::::<><><>0<>0<><>::res://main.gd
 mondata.gd::GDScript/GDScript::4300953320537362991::1797118062::0::1::::<>RefCounted<><>0<>0<><>::
 PORT_PLAN.md::TextFile/TextFile::-1::1797117660::0::1::::<><><>0<>0<><>::
 README.md::TextFile/TextFile::-1::1797116846::0::1::::<><><>0<>0<><>::
-::res://assets/::1797117969
+::res://assets/::1797119602
 hero_archer.webp::CompressedTexture2D/CompressedTexture2D::1417112180624592538::1797116846::1797116846::1::::<><><>0<>0<>f9d32496491b03dd42d5a43f900f6e31<>res://.godot/imported/hero_archer.webp-0c7a2300030d0a566b7d3b29598392a6.ctex::
 hero_assassin.webp::CompressedTexture2D/CompressedTexture2D::2868744351802587847::1797116846::1797116846::1::::<><><>0<>0<>14ac97b597097fd092b63a2e92132a35<>res://.godot/imported/hero_assassin.webp-671d88c8025d396f7e134fded09d0214.ctex::
 hero_healer.webp::CompressedTexture2D/CompressedTexture2D::5839790237477782430::1797116846::1797116846::1::::<><><>0<>0<>534346656c38ddef221e955d8495efa8<>res://.godot/imported/hero_healer.webp-565aad0d57eb1b9e8072ee676e0a3449.ctex::
@@ -19,6 +19,12 @@ hero_mage.webp::CompressedTexture2D/CompressedTexture2D::7263511806374962435::17
 hero_necromancer.webp::CompressedTexture2D/CompressedTexture2D::2750701744094458486::1797116846::1797116846::1::::<><><>0<>0<>54f27e424aa587aca00e5435585f25cd<>res://.godot/imported/hero_necromancer.webp-32f3ca5cde9fab405c65731523d88de5.ctex::
 hero_warlock.webp::CompressedTexture2D/CompressedTexture2D::8801426162671833000::1797116846::1797116846::1::::<><><>0<>0<>eaa9f6a734641be8f0bc1e8a7bb92a15<>res://.godot/imported/hero_warlock.webp-cd83f8c9f426a396283debd2f9f1af28.ctex::
 hero_warrior.webp::CompressedTexture2D/CompressedTexture2D::1517436877384526958::1797116846::1797116846::1::::<><><>0<>0<>a014e3b293658957a065c4477ed977e0<>res://.godot/imported/hero_warrior.webp-91b057aefa08297c6bdd8e59a767d6a6.ctex::
+::res://assets/hud/::1797119602
+hp0.png::CompressedTexture2D::2790359599759529030::1797119636::1797119688::1::::<><><>0<>0<>60eb22c78705cc97706a34be5ace0d93<>res://.godot/imported/hp0.png-92d46c3f07ac0fec4fdfd416e9223aa6.ctex::
+hp1.png::CompressedTexture2D::4838605634965558533::1797119636::1797119688::1::::<><><>0<>0<>7944405c2258a7396c7fb57562696acf<>res://.godot/imported/hp1.png-b64b0249afc1e57d4c5e8ff6e51798fa.ctex::
+mp0.png::CompressedTexture2D::8734312338934507399::1797119636::1797119688::1::::<><><>0<>0<>d27859987a95610204b3d3624ce1f896<>res://.godot/imported/mp0.png-081922d6aac50492fa662f959daeda57.ctex::
+mp1.png::CompressedTexture2D::7582579709394238588::1797119636::1797119688::1::::<><><>0<>0<>86184e6295621da93ae1bc3ca5bb3208<>res://.godot/imported/mp1.png-e548f44bca0af5b6eb66645285353f61.ctex::
+panel.png::CompressedTexture2D::4270580972847812014::1797119636::1797119689::1::::<><><>0<>0<>e628d20eae4428e6ad0657c0ce359420<>res://.godot/imported/panel.png-5d5294f6c5e1dce2f8288a0fdb21c695.ctex::
 ::res://assets/mon/::1797118091
 archer.webp::CompressedTexture2D/CompressedTexture2D::6217214139547924472::1797117971::1797118078::1::::<><><>0<>0<>5bcce061ec638a4102e4c20b58e39ba4<>res://.godot/imported/archer.webp-9ff57d0429b8078b68478096239fc677.ctex::
 banshee.webp::CompressedTexture2D/CompressedTexture2D::8576744980728566748::1797117982::1797118079::1::::<><><>0<>0<>ad4373c43a8d92cc91559169ae7570b7<>res://.godot/imported/banshee.webp-806ddb6b6ecb6927392d7f1208714954.ctex::

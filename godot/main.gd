@@ -2494,6 +2494,21 @@ func _update_dark(dt: float) -> void:
 	dark_mat.set_shader_parameter("lc", lc)
 	dark_mat.set_shader_parameter("vsz", vs)
 
+var hud_cache := {}
+func hud_tex(k: String) -> Texture2D:
+	if hud_cache.has(k):
+		return hud_cache[k]
+	var path := "res://assets/hud/%s.png" % k
+	var tx: Texture2D = null
+	if ResourceLoader.exists(path):
+		tx = load(path)
+	if tx == null:
+		var im := Image.load_from_file(path)
+		if im != null:
+			tx = ImageTexture.create_from_image(im)
+	hud_cache[k] = tx
+	return tx
+
 func _mon_tex(t: String) -> Texture2D:
 	if mon_tex.has(t):
 		return mon_tex[t]
@@ -2644,6 +2659,19 @@ class Minimap extends Control:
 
 class Hud extends Control:
 	var main
+	func _orb_tex(kind: String, pos: Vector2, frac: float, txt: String, font: Font) -> void:
+		var e: Texture2D = main.hud_tex(kind + "0")
+		var f: Texture2D = main.hud_tex(kind + "1")
+		if e == null or f == null:
+			return
+		var sz := Vector2(190.5, 193.0)
+		draw_texture_rect(e, Rect2(pos, sz), false)
+		frac = clampf(frac, 0.0, 1.0)
+		var top := 0.08 + (1.0 - frac) * 0.84
+		if frac > 0.0:
+			draw_texture_rect_region(f, Rect2(pos + Vector2(0, sz.y * top), Vector2(sz.x, sz.y * (1.0 - top))), Rect2(0, 386.0 * top, 381, 386.0 * (1.0 - top)))
+		draw_string_outline(font, pos + Vector2(0, sz.y * 0.80), txt, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 14, 4, Color(0, 0, 0, 0.85))
+		draw_string(font, pos + Vector2(0, sz.y * 0.80), txt, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 14, Color(0.95, 0.9, 0.8))
 	func _draw_touch(vs: Vector2) -> void:
 		var font := ThemeDB.fallback_font
 		if main.stick_id != -1:
@@ -2675,30 +2703,37 @@ class Hud extends Control:
 		var vs := get_viewport_rect().size
 		if main.touch_mode or OS.has_feature("mobile"):
 			_draw_touch(vs)
-		var r := 62.0
-		_orb(Vector2(r + 14, vs.y - r - 8), r, main.php / main.pmaxhp, Color(0.75, 0.07, 0.07))
-		_orb(Vector2(vs.x - r - 14, vs.y - r - 8), r, main.pmp / main.pmaxmp, Color(0.1, 0.25, 0.8))
-		var w := 560.0
-		var h := 58.0
-		var x0 := vs.x * 0.5 - w * 0.5
-		var y0 := vs.y - h - 6.0
 		var font := ThemeDB.fallback_font
-		draw_rect(Rect2(x0, y0, w, h), Color(0.08, 0.06, 0.05, 0.95))
-		draw_rect(Rect2(x0, y0, w, h), Color(0.42, 0.32, 0.18), false, 2.0)
+		# ブラウザ版のHUD（石のパネル・体力玉・魔力玉）をそのまま使う
+		var ox := (vs.x - 1280.0) * 0.5
+		var oy := vs.y - 720.0
+		var tp: Texture2D = main.hud_tex("panel")
+		if tp != null:
+			if ox > 0.5:
+				draw_texture_rect_region(tp, Rect2(0, oy + 600.0, ox + 2.0, 120.0), Rect2(0, 0, 60, 240))
+				draw_texture_rect_region(tp, Rect2(vs.x - ox - 2.0, oy + 600.0, ox + 2.0, 120.0), Rect2(2500, 0, 60, 240))
+			draw_texture_rect(tp, Rect2(ox, oy + 600.0, 1280.0, 120.0), false)
+		_orb_tex("hp", Vector2(16.5, oy + 527.0), main.php / main.pmaxhp, "%d / %d" % [int(ceil(main.php)), int(main.pmaxhp)], font)
+		_orb_tex("mp", Vector2(vs.x - 207.0, oy + 527.0), main.pmp / main.pmaxmp, "%d / %d" % [int(ceil(main.pmp)), int(main.pmaxmp)], font)
+		var slots := [Rect2(ox + 245.7, oy + 620.1, 69.8, 69.8), Rect2(ox + 965.0, oy + 620.1, 69.8, 69.8), Rect2(ox + 327.2, oy + 627.1, 46.6, 46.6)]
 		var labels := ["左クリック", "右クリック", "E"]
+		var lcol := [Color(0.62, 0.77, 0.91), Color(0.9, 0.5, 0.35), Color(0.85, 0.8, 0.6)]
 		for i in 3:
-			var sx := x0 + 10.0 + float(i) * 96.0
+			var sr: Rect2 = slots[i]
 			var sk: Dictionary = main.skills[i]
-			draw_rect(Rect2(sx, y0 + 8.0, 88, 42), Color(0.14, 0.11, 0.09))
 			var col: Color = sk["col"]
-			draw_rect(Rect2(sx + 2, y0 + 10.0, 84, 38), Color(col.r * 0.35, col.g * 0.35, col.b * 0.35, 0.9))
-			draw_rect(Rect2(sx, y0 + 8.0, 88, 42), Color(0.35, 0.28, 0.16), false, 1.5)
-			draw_string(font, Vector2(sx + 6, y0 + 26), sk["n"], HORIZONTAL_ALIGNMENT_LEFT, 82, 12, Color(0.95, 0.9, 0.75))
-			draw_string(font, Vector2(sx + 6, y0 + 43), labels[i] + ("  MP%d" % int(sk["mp"]) if sk["mp"] > 0 else ""), HORIZONTAL_ALIGNMENT_LEFT, 80, 11, Color(0.7, 0.65, 0.55))
+			draw_rect(sr.grow(-2.0), Color(col.r * 0.4, col.g * 0.4, col.b * 0.4, 0.95))
+			draw_circle(sr.get_center(), sr.size.x * 0.3, Color(col.r, col.g, col.b, 0.55))
+			draw_rect(sr, lcol[i], false, 2.0)
+			var nm: String = sk["n"]
+			draw_string(font, Vector2(sr.position.x - 20.0, sr.position.y - 5.0), labels[i], HORIZONTAL_ALIGNMENT_CENTER, sr.size.x + 40.0, 11, lcol[i])
+			draw_string(font, Vector2(sr.position.x - 14.0, sr.end.y - 5.0), nm, HORIZONTAL_ALIGNMENT_CENTER, sr.size.x + 28.0, 11, Color(1.0, 0.95, 0.82))
 			var cdv: float = main.cds[i]
 			if cdv > 0.0:
 				var k: float = clampf(cdv / sk["cd"], 0.0, 1.0)
-				draw_rect(Rect2(sx, y0 + 8.0 + 42.0 * (1.0 - k), 88, 42.0 * k), Color(0, 0, 0, 0.55))
+				draw_rect(Rect2(sr.position.x, sr.position.y + sr.size.y * (1.0 - k), sr.size.x, sr.size.y * k), Color(0, 0, 0, 0.6))
+		var x0 := ox + 660.0
+		var y0 := oy + 572.0
 		var cb: Rect2 = main.cloud_button()
 		var on: bool = main.cloud != null and main.cloud.logged_in()
 		draw_rect(cb, Color(0.12, 0.09, 0.07, 0.95))
