@@ -5256,9 +5256,18 @@ function vqGet(){
 }
 const VQN={kill:['魔物退治','この辺りに湧く魔物を {n} 体倒してほしい。'],chest:['宝探し','荒れ地に打ち捨てられた宝箱を {n} 個開けてきてくれ。'],hid:['洞窟の主','近くの洞窟に恐ろしい主が棲みついた。討ち取ってくれ。洞窟の場所は旅の商人トーマが知っている。'],boss:['この地の脅威','この地の奥に潜む主を倒してくれ。道が開けるはずだ。']};
 function vqReward(q){
-  const f=G.floor,d=G.diff,m={kill:1,chest:1.2,hid:3,boss:2.5}[q.id];
-  return {gold:Math.round((60+f*45)*m*(1+d*.8)),xp:Math.round(xpNeed(P.lvl)*({kill:.08,chest:.1,hid:.25,boss:.2}[q.id])),item:q.id==='hid'||q.id==='boss'};
+  const f=G.floor,d=G.diff,m={kill:1.3,chest:1.5,hid:3.5,boss:3}[q.id];
+  const ir={kill:{t:'魔法以上の装備',minRar:'magic',mf:40,u:0},chest:{t:'魔法以上の装備（レアが出やすい）',minRar:'magic',mf:120,u:0},
+    hid:{t:'レア以上の装備（30%でユニーク）',minRar:'rare',mf:100,u:.3},boss:{t:'レア以上の装備（40%でユニーク）',minRar:'rare',mf:150,u:.4}}[q.id];
+  return {gold:Math.round((90+f*60)*m*(1+d*.8)),xp:Math.round(xpNeed(P.lvl)*({kill:.1,chest:.12,hid:.3,boss:.25}[q.id])),ir};
 }
+function vqItemFor(rw){
+  const o={mf:P.st.mf+rw.ir.mf,minRar:rw.ir.minRar};if(rw.ir.u&&Math.random()<rw.ir.u)o.rar='unique';
+  return genItem(G.alvl+2,o);
+}
+function vqGive(it){const bi=P.bag.indexOf(null);if(bi>=0){P.bag[bi]=it;UI.dirty=true;}else dropAt(P.x,P.y,{kind:'item',item:it});}
+function vqBDone(){if(!P.vq)P.vq={};return !!P.vq['b'+G.diff+'_'+G.floor];}
+function vqBonus(L){return {gold:Math.round((400+G.floor*150)*(1+G.diff*.8)),xp:Math.round(xpNeed(P.lvl)*.5)};}
 function vqBump(id,n){
   if(!P||!P.vq)return;const L=P.vq[G.diff+'_'+G.floor];if(!L)return;
   for(const q of L)if(q.id===id&&q.st===1){q.have=Math.min(q.need,q.have+(n||1));
@@ -5275,7 +5284,7 @@ function dirText(dx,dy){
   return ['右','右下','下','左下','左','左上','上','右上'][Math.floor(a/45)]+'方向';
 }
 function villageExpand(){
-  const r=startRoom,nw=Math.max(r.w,38),nh=Math.max(r.h,34);
+  const r=startRoom,nw=Math.max(r.w,52),nh=Math.max(r.h,44);
   const x0=clamp(r.x-Math.floor((nw-r.w)/2),3,MW-nw-4),y0=clamp(r.y-Math.floor((nh-r.h)/2),3,MH-nh-4);
   for(let j=y0;j<y0+nh;j++)for(let i=x0;i<x0+nw;i++){const idx=j*MW+i;map[idx]=1;deco[idx]=0;wedge[idx]=0;}
   const rad=G.out?2:1;
@@ -5296,6 +5305,8 @@ function villageSetup(){
   put(-6.6,-3.6,{id:'trader',name:'取引職人 ガルド',sk:4});
   {const m=nearestFloor(cx-1.4,cy-5.8);if(m&&G.merchant){G.merchant.x=m[0];G.merchant.y=m[1];}const w=G.objs.find(q=>q.kind==='wp');if(w){const p2=nearestFloor(cx+1.6,cy+5.8);if(p2){w.x=p2[0];w.y=p2[1];}}}
   villageLayout(r,cx,cy);
+  {const st=G.vdeco.filter(q=>q.kind==='stall'),npcs=[G.objs.find(q=>q.id==='villager'),G.objs.find(q=>q.id==='trader'),G.merchant];
+    st.forEach((q,i)=>{const n=npcs[i];if(!n)return;const p=nearestFloor(q.x-.2,q.y-1.5);if(p){n.x=p[0];n.y=p[1];}});}  /* 商人は屋台の奥に立つ */
   villageFence(r);
   [[-7,0],[7.2,0],[-3,-6],[3,-6],[-3,6],[3,6]].forEach(q=>{const x=cx+q[0],y=cy+q[1];if(x>r.x+1&&x<r.x+r.w-1&&y>r.y+1&&y<r.y+r.h-1&&!isWall(Math.floor(x),Math.floor(y)))G.vdeco.push({kind:'lamp',x:x,y:y});});
   for(let k=0;k<6;k++){const x=r.x+1.5+Math.random()*(r.w-3),y=r.y+1.5+Math.random()*(r.h-3);if(dst(x,y,cx,cy)<5||isWall(Math.floor(x),Math.floor(y))||G.vdeco.some(q=>q.kind==='house'&&dst(q.x,q.y,x,y)<4))continue;G.vdeco.push({kind:k%2?'tomb':'dead',x:x,y:y,v:k});}
@@ -5350,24 +5361,33 @@ function npcTalk(o){
 }
 function elderTalk(){
   const L=vqGet();
+  const HINT={kill:'どこでも：敵を倒すと自動で数えます',chest:'フィールドの宝箱を開ける',hid:'旅の商人に聞くと洞窟の場所が地図に載ります',boss:'奥のボス部屋へ。倒すと階段が現れます'};
   const rows=L.map((q,i)=>{const n=VQN[q.id],rw=vqReward(q);
     const desc=n[1].replace('{n}',q.need);
-    const rwt=`報酬: ${rw.gold}G ・ 経験値 ${rw.xp}${rw.item?' ・ レア装備':''}`;
-    let st=q.st===0?`<button class="btn" data-act="v_acc" data-i="${i}">依頼を受ける</button>`:q.st===1?`<span style="color:#cdbf9f">進行中 ${q.have}/${q.need}</span>`:q.st===2?`<button class="btn pri" data-act="v_done" data-i="${i}">報告する</button>`:`<span style="color:#7fc88a">✔ 達成済み</span>`;
-    return `<div style="border:1px solid #4a3a22;border-radius:8px;padding:8px 10px;margin:6px 0;background:rgba(0,0,0,.25)"><b style="color:var(--gold)">${n[0]}</b><div style="font-size:12.5px;margin:3px 0">${desc}</div><div style="font-size:12px;color:#8a8070">${rwt}</div><div style="margin-top:6px">${st}</div></div>`;}).join('');
-  vOverlay(`<h2>村長 エルダ</h2><p style="font-size:13px">「${VNAME[AR().act]||'この村'}へようこそ、旅人よ。力を貸してくれるなら礼はする。仲間と一緒でも構わんぞ。」</p>${rows}<div class="btns"><button class="btn ghost" data-act="v_close">閉じる</button></div>`);
+    const rwt=`🎁 ${rw.gold}ゴールド ・ 経験値 ${rw.xp} ・ <b style="color:#ffd070">${rw.ir.t}</b>`;
+    let st=q.st===0?`<button class="btn" data-act="v_acc" data-i="${i}">依頼を受ける</button>`:q.st===1?`<span style="color:#cdbf9f">進行中 ${q.have}/${q.need}</span>`:q.st===2?`<button class="btn pri" data-act="v_done" data-i="${i}">報酬を受け取る</button>`:`<span style="color:#7fc88a">✔ 達成済み</span>`;
+    return `<div style="border:1px solid #4a3a22;border-radius:8px;padding:8px 10px;margin:6px 0;background:rgba(0,0,0,.25)"><b style="color:var(--gold)">${'①②③④'[i]} ${n[0]}</b><div style="font-size:12.5px;margin:3px 0">${desc}</div><div style="font-size:11.5px;color:#9a9078">▶ ${HINT[q.id]}</div><div style="font-size:12px;color:#c8b890;margin-top:3px">${rwt}</div><div style="margin-top:6px">${st}</div></div>`;}).join('');
+  const bn=vqBonus(L),allDone=L.every(q=>q.st===3);
+  const bonus=`<div style="border:1px solid #d8b46f;border-radius:8px;padding:8px 10px;margin:8px 0;background:rgba(80,50,10,.35)"><b style="color:#ffd070">★ 全部達成ボーナス</b><div style="font-size:12px;margin:3px 0;color:#e8dcc0">4つすべて達成すると、<b>ユニーク装備を1つ確定</b>で ＋ ${bn.gold}ゴールド ・ 経験値 ${bn.xp}</div>${vqBDone()?'<span style="color:#7fc88a">✔ 受け取り済み</span>':allDone?'<button class="btn pri" data-act="v_bonus">ボーナスを受け取る</button>':'<span style="color:#8a8070;font-size:12px">あと '+L.filter(q=>q.st!==3).length+' 個</span>'}</div>`;
+  const canAcc=L.some(q=>q.st===0),canDone=L.some(q=>q.st===2);
+  const bulk=(canAcc||canDone)?`<div class="btns" style="flex-direction:row;gap:8px;margin:4px 0">${canAcc?'<button class="btn" data-act="v_accall" style="flex:1">依頼をすべて受ける</button>':''}${canDone?'<button class="btn pri" data-act="v_doneall" style="flex:1">報酬をまとめて受け取る</button>':''}</div>`:'';
+  vOverlay(`<h2>村長 エルダ</h2><p style="font-size:13px">「${VNAME[AR().act]||'この村'}へようこそ、旅人よ。力を貸してくれるなら礼はする。仲間と一緒でも構わんぞ。」</p>${bulk}${rows}${bonus}<div class="btns"><button class="btn ghost" data-act="v_close">閉じる</button></div>`);
 }
 function vAct(a,el){
   if(a.indexOf('v_st')===0&&stashAct(a,el))return;
   if(a==='v_close'){vClose();return;}
   if(a==='v_market'){hideOverlay();G.paused=false;mkOpen('game');return;}
   if(a==='v_heal'){P.hp=P.st.maxhp;P.mp=P.st.maxmp;P.pois=null;P.slow=0;sfx('pot');G.rings.push({x:P.x,y:P.y,r:0,max:1.2,col:'#7aff9a',t:0});pulse(P.x,P.y,'120,255,160',230,.5,.9);msg('傷が癒えた','#7aff9a');vClose();return;}
+  if(a==='v_accall'){const L=vqGet();let n=0;for(const q of L)if(q.st===0){q.st=1;q.have=0;n++;if(q.id==='hid'){revealCave();}}if(n){sfx('equip');msg(`依頼を${n}件受けた（洞窟の場所も地図に記された）`,'#ffd070');saveGame();}elderTalk();return;}
+  if(a==='v_doneall'){const L=vqGet();let g=0,x=0,c=0;for(const q of L)if(q.st===2){const rw=vqReward(q);q.st=3;P.gold+=rw.gold;gainXp(rw.xp);g+=rw.gold;x+=rw.xp;vqGive(vqItemFor(rw));c++;}if(c){sfx('gold');msg(`報酬を${c}件受け取った: ${g}G ・ 装備${c}個`,'#ffe46e');jingle();saveGame();}elderTalk();return;}
+  if(a==='v_bonus'){const L=vqGet();if(vqBDone()||!L.every(q=>q.st===3)){elderTalk();return;}P.vq['b'+G.diff+'_'+G.floor]=1;const bn=vqBonus(L);P.gold+=bn.gold;gainXp(bn.xp);
+    vqGive(genItem(G.alvl+4,{rar:'unique',mf:P.st.mf+200}));sfx('gold');msg(`★全部達成！ ユニーク装備 ＋ ${bn.gold}G を受け取った`,'#ffd070');jingle();saveGame();elderTalk();return;}
   const L=vqGet(),q=L[+el.dataset.i];if(!q)return;
   if(a==='v_acc'&&q.st===0){q.st=1;q.have=0;sfx('equip');msg('依頼を受けた: '+VQN[q.id][0],'#ffd070');if(q.id==='hid'){revealCave();msg('洞窟の場所が地図に記された','#9fb0ff');}saveGame();elderTalk();}
   else if(a==='v_done'&&q.st===2){
     const rw=vqReward(q);q.st=3;P.gold+=rw.gold;gainXp(rw.xp);
-    if(rw.item){const it=genItem(G.alvl+2,{mf:P.st.mf+60,minRar:'rare'});const bi=P.bag.indexOf(null);if(bi>=0){P.bag[bi]=it;UI.dirty=true;}else dropAt(P.x,P.y,{kind:'item',item:it});}
-    sfx('gold');msg(`報酬を受け取った: ${rw.gold}G`+(rw.item?' ＋ レア装備':''),'#ffe46e');jingle();saveGame();elderTalk();}
+    const it=vqItemFor(rw);vqGive(it);
+    sfx('gold');msg(`報酬を受け取った: ${rw.gold}G ＋ ${it.name||'装備'}`,'#ffe46e');jingle();saveGame();elderTalk();}
 }
 /* --- NPC・洞窟・家の描画 --- */
 const NPCC=[['#6a4a8a','#d8b890','#e8e0d0'],['#e8e8f0','#f0cfae','#ffd070'],['#8a6a3a','#d8a878','#4a3a22'],['#5a6a7a','#d0a888','#9aa8b8'],['#2a5a4a','#d8b890','#ffd070']];
@@ -14292,8 +14312,7 @@ function auElder(){
   const L=vqGet();let did=false;
   for(let i=0;i<L.length;i++){const q=L[i];
     if(q.st===2){const rw=vqReward(q);q.st=3;P.gold+=rw.gold;gainXp(rw.xp);
-      if(rw.item){const it=genItem(G.alvl+2,{mf:P.st.mf+60,minRar:'rare'});const bi=P.bag.indexOf(null);if(bi>=0){P.bag[bi]=it;UI.dirty=true;}else dropAt(P.x,P.y,{kind:'item',item:it});}
-      sfx('gold');msg(`報酬を受け取った: ${rw.gold}G`+(rw.item?' ＋ レア装備':''),'#ffe46e');did=true;}
+      {const it=vqItemFor(rw);vqGive(it);sfx('gold');msg(`報酬を受け取った: ${rw.gold}G ＋ ${it.name||'装備'}`,'#ffe46e');did=true;}}
     else if(q.st===0){q.st=1;q.have=0;msg('依頼を受けた: '+VQN[q.id][0],'#ffd070');if(q.id==='hid')revealCave();did=true;}
   }
   if(did){jingle();saveGame();}
