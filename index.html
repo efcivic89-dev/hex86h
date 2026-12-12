@@ -13562,22 +13562,59 @@ OBJ2.statue=(o,x,y)=>{
   ADD();glow(x+26,y-175,16,'200,220,255',.3+.1*Math.sin(G.t*2));NRM();
 };
 OBJ2.stall=(o,x,y)=>{
-  const c=['#7a2a2a','#2a5a7a','#6a4a1a','#3a6a3a'][(o.v|0)%4];
-  const sp=vSprite('stall'+((o.v|0)%4),170,160,g=>{g.save();g.translate(85,130);g.lineJoin='round';
-    g.fillStyle='rgba(0,0,0,.35)';g.beginPath();g.ellipse(4,8,56,18,0,0,6.2832);g.fill();
-    g.fillStyle='#3a2616';g.strokeStyle='rgba(0,0,0,.9)';g.lineWidth=1.3;for(const px of [-44,44]){g.fillRect(px-3,-78,6,80);g.strokeRect(px-3,-78,6,80);}
-    // 台
-    g.fillStyle='#4a3220';g.beginPath();g.moveTo(-50,-18);g.lineTo(0,-2);g.lineTo(50,-18);g.lineTo(50,-8);g.lineTo(0,8);g.lineTo(-50,-8);g.closePath();g.fill();g.stroke();
-    // 商品：果物・壺・布
-    for(let i=0;i<9;i++){const px=-34+i*8.5,py=-12+(i%2)*2-Math.abs(i-4)*1.3;g.fillStyle=['#c04030','#d8a030','#6a9a3a','#8a40a0'][i%4];g.beginPath();g.arc(px,py,3.6,0,6.2832);g.fill();g.stroke();}
-    g.fillStyle='#6a5a40';g.beginPath();g.ellipse(32,-18,6,8,0,0,6.2832);g.fill();g.stroke();
-    // 縞の天幕
-    for(let i=0;i<7;i++){const x0=-52+i*15,w=15;g.fillStyle=i%2?c:'#d8d0c0';g.beginPath();g.moveTo(x0,-78+Math.abs(x0)*.0);g.lineTo(x0+w,-78);g.lineTo(x0+w+(x0+w>0?2:-2),-60);g.quadraticCurveTo(x0+w*.5,-54,x0+(x0>0?2:-2),-60);g.closePath();g.fill();g.strokeStyle='rgba(0,0,0,.6)';g.lineWidth=.8;g.stroke();}
-    g.strokeStyle='rgba(0,0,0,.9)';g.lineWidth=1.4;g.beginPath();g.moveTo(-54,-78);g.lineTo(0,-96);g.lineTo(54,-78);g.stroke();
-    g.fillStyle=c;g.beginPath();g.moveTo(-54,-78);g.lineTo(0,-96);g.lineTo(54,-78);g.lineTo(0,-66);g.closePath();g.fill();g.stroke();
+  /* 市場の屋台：木の台・柱・縞の天幕（ふち飾り付き）・商品・樽と木箱・ランタン。アイソメ座標で描く */
+  const vi=(o.v|0)%4,cc=['#8a2e26','#2c5f86','#8a6420','#3f7a44'][vi],cl='#e6dcc4';
+  const sp=vSprite('stall2_'+vi,190,180,g=>{g.save();g.translate(95,150);g.lineJoin='round';g.lineCap='round';
+    const Q=(u,v,h)=>[(u-v)*30,(u+v)*15-h];
+    const poly=(pts,fill,stroke)=>{g.beginPath();pts.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.closePath();if(fill){g.fillStyle=fill;g.fill();}if(stroke!==false){g.strokeStyle=stroke||'rgba(0,0,0,.85)';g.lineWidth=1.1;g.stroke();}};
+    const lg=(x0,y0,x1,y1,c0,c1)=>{const q=g.createLinearGradient(x0,y0,x1,y1);q.addColorStop(0,c0);q.addColorStop(1,c1);return q;};
+    // 影
+    g.fillStyle='rgba(0,0,0,.38)';g.beginPath();g.ellipse(2,8,70,24,0,0,6.2832);g.fill();
+    const U=1.5,V=.75,CH=16;
+    const a=Q(-U,-V,0),b=Q(U,-V,0),c=Q(U,V,0),d=Q(-U,V,0);
+    const aT=Q(-U,-V,CH),bT=Q(U,-V,CH),cT=Q(U,V,CH),dT=Q(-U,V,CH);
+    // 奥の棚（背面）
+    const PH=66,PF=50;
+    // 後ろの柱
+    g.strokeStyle='#2a1a0e';g.lineWidth=5;g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(a[0],a[1]-PH);g.moveTo(b[0],b[1]);g.lineTo(b[0],b[1]-PH);g.stroke();
+    // 台の側面（左前・右前）：板張り
+    poly([d,c,cT,dT],lg(0,d[1],0,dT[1],'#5a3c22','#7a5530'));
+    poly([c,b,bT,cT],lg(0,c[1],0,cT[1],'#3e2a18','#5a3c22'));
+    g.strokeStyle='rgba(0,0,0,.4)';g.lineWidth=.8;for(let k=1;k<3;k++){const h=k*CH/3;let p1=Q(-U,V,h),p2=Q(U,V,h),p3=Q(U,-V,h);g.beginPath();g.moveTo(p1[0],p1[1]);g.lineTo(p2[0],p2[1]);g.lineTo(p3[0],p3[1]);g.stroke();}
+    // 台の天板
+    poly([aT,bT,cT,dT],lg(aT[0],aT[1],cT[0],cT[1],'#9a7446','#7a5a34'));
+    g.strokeStyle='rgba(255,230,180,.25)';g.lineWidth=.8;for(let k=1;k<4;k++){const u=-U+k*U*.5,p1=Q(u,-V,CH),p2=Q(u,V,CH);g.beginPath();g.moveTo(p1[0],p1[1]);g.lineTo(p2[0],p2[1]);g.stroke();}
+    // 商品（種類ごと）
+    const ball=(x0,y0,r,col)=>{const q=g.createRadialGradient(x0-r*.3,y0-r*.35,r*.1,x0,y0,r);q.addColorStop(0,'#fff8');q.addColorStop(.25,col);q.addColorStop(1,'#000a');g.fillStyle=q;g.beginPath();g.arc(x0,y0,r,0,6.2832);g.fill();g.strokeStyle='rgba(0,0,0,.6)';g.lineWidth=.7;g.stroke();};
+    if(vi===0){/* 武器屋：剣・斧・盾 */
+      for(let k=0;k<5;k++){const p=Q(-1.1+k*.5,-.2,CH);g.strokeStyle='#d6dae0';g.lineWidth=2.2;g.beginPath();g.moveTo(p[0],p[1]);g.lineTo(p[0]+(k-2)*3,p[1]-26);g.stroke();g.strokeStyle='#6a4a2a';g.lineWidth=3;g.beginPath();g.moveTo(p[0]-3,p[1]-6);g.lineTo(p[0]+3,p[1]-6);g.stroke();}
+      const sh=Q(1.0,.35,CH);g.fillStyle='#7a2a22';g.strokeStyle='#c8a050';g.lineWidth=1.6;g.beginPath();g.moveTo(sh[0]-8,sh[1]-14);g.lineTo(sh[0]+8,sh[1]-14);g.lineTo(sh[0]+8,sh[1]-4);g.lineTo(sh[0],sh[1]+1);g.lineTo(sh[0]-8,sh[1]-4);g.closePath();g.fill();g.stroke();
+    }else if(vi===1){/* 薬屋：色つきの瓶 */
+      const cols=['#d83a3a','#3a6ad8','#7a3ad8','#3ad88a','#d8a83a'];for(let k=0;k<8;k++){const p=Q(-1.2+k*.34,.1+(k%2)*.22,CH),col=cols[k%5];g.fillStyle='rgba(255,255,255,.35)';g.fillRect(p[0]-1.4,p[1]-17,2.8,5);ball(p[0],p[1]-6,5.2,col);g.fillStyle='#caa070';g.fillRect(p[0]-1.6,p[1]-13,3.2,3);}
+    }else if(vi===2){/* 布屋：巻いた布 */
+      const cols=['#a83a6a','#3a6aa8','#c8a43a','#4a9a5a','#8a4ad0'];for(let k=0;k<6;k++){const p=Q(-1.1+k*.42,.05+(k%2)*.18,CH),col=cols[k%5];g.fillStyle=col;g.strokeStyle='rgba(0,0,0,.7)';g.lineWidth=.9;g.beginPath();g.rect(p[0]-5,p[1]-15,10,15);g.fill();g.stroke();g.fillStyle='rgba(255,255,255,.28)';g.beginPath();g.ellipse(p[0],p[1]-15,5,2.2,0,0,6.2832);g.fill();g.stroke();}
+    }else{/* 青果屋：かごと果物 */
+      for(let k=0;k<3;k++){const p=Q(-.9+k*.9,.2,CH);g.fillStyle='#8a6a3a';g.strokeStyle='#000b';g.lineWidth=.9;g.beginPath();g.moveTo(p[0]-11,p[1]-8);g.lineTo(p[0]+11,p[1]-8);g.lineTo(p[0]+8,p[1]);g.lineTo(p[0]-8,p[1]);g.closePath();g.fill();g.stroke();for(let j=0;j<5;j++)ball(p[0]-8+j*4,p[1]-9-(j%2)*2,3.4,['#d83a2a','#e0a028','#78b030','#9a3ac0','#e07a28'][(j+k)%5]);}
+    }
+    // 前の柱
+    g.strokeStyle='#2a1a0e';g.lineWidth=5.5;g.beginPath();g.moveTo(d[0],d[1]);g.lineTo(d[0],d[1]-PF);g.moveTo(c[0],c[1]);g.lineTo(c[0],c[1]-PF);g.stroke();
+    g.strokeStyle='rgba(255,220,160,.25)';g.lineWidth=1.2;g.beginPath();g.moveTo(d[0]-1.4,d[1]);g.lineTo(d[0]-1.4,d[1]-PF);g.moveTo(c[0]-1.4,c[1]);g.lineTo(c[0]-1.4,c[1]-PF);g.stroke();
+    // 天幕：奥が高く手前が低い、縞。手前のふちに波形の飾り
+    const N=8,ov=.35;
+    for(let k=0;k<N;k++){const u0=-U-.15+(k/N)*(2*U+.3),u1=-U-.15+((k+1)/N)*(2*U+.3);
+      const p0=Q(u0,-V-.1,PH),p1=Q(u1,-V-.1,PH),p2=Q(u1,V+ov,PF-3),p3=Q(u0,V+ov,PF-3);
+      const col=k%2?cl:cc;poly([p0,p1,p2,p3],lg(0,p0[1],0,p3[1],k%2?'#f4ecd6':cc,k%2?'#cfc4a8':'#000'),'rgba(0,0,0,.55)');
+      g.fillStyle=k%2?'#cfc4a8':cc;g.strokeStyle='rgba(0,0,0,.6)';g.lineWidth=.9;g.beginPath();g.moveTo(p3[0],p3[1]);g.lineTo(p2[0],p2[1]);const mx=(p2[0]+p3[0])/2,my=(p2[1]+p3[1])/2;g.quadraticCurveTo(mx,my+9,p3[0],p3[1]);g.fill();g.stroke();}
+    // 天幕の上辺ハイライト
+    const t0=Q(-U-.15,-V-.1,PH),t1=Q(U+.15,-V-.1,PH);g.strokeStyle='rgba(255,255,255,.35)';g.lineWidth=1.2;g.beginPath();g.moveTo(t0[0],t0[1]);g.lineTo(t1[0],t1[1]);g.stroke();
+    // ランタン（手前の柱）
+    const lp=Q(U,V,PF-10);g.strokeStyle='#1a1008';g.lineWidth=1.2;g.beginPath();g.moveTo(lp[0]+7,lp[1]-6);g.lineTo(lp[0]+7,lp[1]);g.stroke();g.fillStyle='#ffc060';g.strokeStyle='#000b';g.fillRect(lp[0]+4.5,lp[1],5,7);g.strokeRect(lp[0]+4.5,lp[1],5,7);
+    // 樽と木箱
+    const br=Q(U+.55,.55,0);g.fillStyle=lg(br[0]-9,0,br[0]+9,0,'#4a3018','#7a5430');g.strokeStyle='#000b';g.lineWidth=1;g.beginPath();g.moveTo(br[0]-9,br[1]-18);g.quadraticCurveTo(br[0]-12,br[1]-8,br[0]-9,br[1]);g.lineTo(br[0]+9,br[1]);g.quadraticCurveTo(br[0]+12,br[1]-8,br[0]+9,br[1]-18);g.closePath();g.fill();g.stroke();g.fillStyle='#8a6a40';g.beginPath();g.ellipse(br[0],br[1]-18,9,3.6,0,0,6.2832);g.fill();g.stroke();g.strokeStyle='#2a2a30';g.lineWidth=1.3;for(const hy of [-12,-5]){g.beginPath();g.moveTo(br[0]-10.5,br[1]+hy);g.lineTo(br[0]+10.5,br[1]+hy);g.stroke();}
+    const bx=Q(-U-.5,.8,0);poly([[bx[0]-10,bx[1]-2],[bx[0],bx[1]+3],[bx[0],bx[1]-13],[bx[0]-10,bx[1]-18]],'#6a4a28');poly([[bx[0],bx[1]+3],[bx[0]+10,bx[1]-2],[bx[0]+10,bx[1]-18],[bx[0],bx[1]-13]],'#4a331c');poly([[bx[0]-10,bx[1]-18],[bx[0],bx[1]-13],[bx[0]+10,bx[1]-18],[bx[0],bx[1]-23]],'#8a6a40');
     g.restore();});
-  ctx.drawImage(sp.c,0,0,sp.c.width,sp.c.height,x-85,y-130,sp.w,sp.h);
-  ADD();glow(x,y-30,40,'255,190,100',.14);NRM();addLight(x,y-34,150,'255,190,100',.5);
+  ctx.drawImage(sp.c,0,0,sp.c.width,sp.c.height,x-95,y-150,sp.w,sp.h);
+  ADD();glow(x+30,y-48,30,'255,190,100',.18);NRM();addLight(x,y-40,170,'255,190,100',.5);
 };
 OBJ2.bonfire=(o,x,y)=>{
   const t=G.t;shadow(x,y,22);
