@@ -111,6 +111,7 @@ var specials: Array = []
 var test_ev := ""
 var test_ui := ""
 var cloud: Node = null
+var max_mode := false
 var ev_t := 22.0
 var flash := 0.0
 var shake := 0.0
@@ -511,7 +512,7 @@ func _test_setup() -> void:
 
 # ---------- セーブ（端末内: user://save.dat）----------
 func save_game(force_cloud: bool = false) -> void:
-	if testing:
+	if testing or max_mode:
 		return
 	var t := int(Time.get_unix_time_from_system())
 	var txt := var_to_str({"floor": floor_no, "diff": diff, "cls": cls, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills, "t": t})
@@ -522,6 +523,17 @@ func save_game(force_cloud: bool = false) -> void:
 		cloud.queue(txt, t)
 		if force_cloud and cloud.logged_in():
 			cloud.push_now()
+
+## 装備最強モード（ブラウザ版と同じ隠しコード「最強」）：全スロットが最強エリート装備。セーブはされない
+func start_max_mode() -> void:
+	max_mode = true
+	for sl in Items.SLOTS:
+		eq[sl] = Items.make(rng, 60, "elite", sl)
+	recalc()
+	php = pmaxhp
+	pmp = pmaxmp
+	msg_text = "装備最強モード（セーブなし）"
+	msg_t = 4.0
 
 func local_save_time() -> int:
 	return int(_read_save().get("t", 0))

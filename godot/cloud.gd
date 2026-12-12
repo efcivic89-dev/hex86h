@@ -22,6 +22,7 @@ var layer: CanvasLayer
 var panel: PanelContainer
 var le_mail: LineEdit
 var le_pw: LineEdit
+var le_code: LineEdit
 var lb_status: Label
 var lb_user: Label
 
@@ -238,6 +239,13 @@ func build_ui() -> void:
 	le_pw.add_theme_font_size_override("font_size", 18)
 	le_pw.custom_minimum_size = Vector2(0, 44)
 	vb.add_child(le_pw)
+	le_code = LineEdit.new()
+	le_code.placeholder_text = "紹介コード（任意。ブラウザ版と同じ）"
+	le_code.add_theme_font_size_override("font_size", 16)
+	le_code.custom_minimum_size = Vector2(0, 40)
+	le_code.text_submitted.connect(func(t: String): _code(t))
+	vb.add_child(le_code)
+	_btn_single(vb, "コードを使う", func(): _code(le_code.text))
 	var row1 := HBoxContainer.new()
 	row1.add_theme_constant_override("separation", 8)
 	vb.add_child(row1)
@@ -296,3 +304,19 @@ func toggle() -> void:
 	if panel.visible:
 		le_mail.text = email
 		_set_status(status)
+
+func _btn_single(vb: VBoxContainer, txt: String, fn: Callable) -> void:
+	var b := Button.new()
+	b.text = txt
+	b.add_theme_font_size_override("font_size", 15)
+	b.custom_minimum_size = Vector2(0, 38)
+	b.pressed.connect(fn)
+	vb.add_child(b)
+
+func _code(t: String) -> void:
+	var c := t.strip_edges()
+	if c == "最強" or c == "最強モード":
+		panel.visible = false
+		main.start_max_mode()
+	elif c != "":
+		_set_status("このコードは使えません")
