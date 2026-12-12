@@ -8734,7 +8734,14 @@ function drawMinimap(){
   const pt=(x,y,c,r)=>{const px=x0+(x-y)*2+MW*2-sx,py=y0+(x+y)-sy;if(px<x0-4||px>x0+w+4||py<y0-4||py>y0+h+4)return;circ(px,py,r,c);};
   const s=G.stairs;if(expl[Math.floor(s.y)*MW+Math.floor(s.x)])pt(s.x,s.y,s.portal?'#c08aff':'#ffe46e',3);
   if(expl[Math.floor(G.merchant.y)*MW+Math.floor(G.merchant.x)])pt(G.merchant.x,G.merchant.y,'#6fa8d8',2.5);
-  for(const m of G.mon)if(!m.dead&&Math.abs(m.x-P.x)<40&&Math.abs(m.y-P.y)<40&&vis[Math.floor(m.y)*MW+Math.floor(m.x)])pt(m.x,m.y,m.boss?'#ffb04a':'#e0402a',m.boss?3:1.8);
+  /* 軽量化：通常の敵の点は1回のパスにまとめて1回だけ塗る（敵が数千体でも1回のfill）。ボスだけ個別に大きく描く */
+  {const bs=[];let n=0;ctx.beginPath();
+    for(const m of G.mon){if(m.dead||Math.abs(m.x-P.x)>=40||Math.abs(m.y-P.y)>=40||!vis[Math.floor(m.y)*MW+Math.floor(m.x)])continue;
+      if(m.boss){bs.push(m);continue;}
+      const px=x0+(m.x-m.y)*2+MW*2-sx,py=y0+(m.x+m.y)-sy;if(px<x0-4||px>x0+w+4||py<y0-4||py>y0+h+4)continue;
+      ctx.moveTo(px+1.8,py);ctx.arc(px,py,1.8,0,6.2832);n++;}
+    if(n){ctx.fillStyle='#e0402a';ctx.fill();}
+    for(const m of bs)pt(m.x,m.y,'#ffb04a',3);}
   for(const a of G.ally)pt(a.x,a.y,'#6fffb0',2);
   for(const o of G.objs){if(!expl[Math.floor(o.y)*MW+Math.floor(o.x)])continue;if(o.kind==='wp'){pt(o.x,o.y,'#7fc8ff',3.4);pt(o.x,o.y,'#ffffff',1.4);}else if(o.kind==='shrine'&&!o.used)pt(o.x,o.y,'#ffe46e',2.2);else if(o.kind==='cave')pt(o.x,o.y,'#a070ff',3);else if(o.kind==='npc')pt(o.x,o.y,'#6fe0a0',2.4);}
   pt(P.x,P.y,'#ffffff',2.6);
@@ -14308,8 +14315,10 @@ function frame(ts){
   /* 自動画質調整：重ければ解像度(QS)を下げ、余裕があれば戻す */
   {const A=window.__AQ||(window.__AQ={e:.0167,t:0,cd:3,n:0});A.e+=(Math.min(.1,dt)-A.e)*.06;A.t+=dt;A.n++;
    if(G.state==='play'&&A.t>1.2&&A.n>40&&!QLOCK){A.t=0;A.cd-=1.2;
-     if(A.e>.045&&QS>.9&&A.cd<=0&&A.n>420){QS=Math.max(.9,+(QS-.1).toFixed(2));A.cd=12;A.n=0;resize();}
-     else if(A.e>.04&&QS<=.8&&!window.__LOWFX&&A.n>420){window.__LOWFX=1;A.n=0;}}}
+     /* 段階的に軽くする：①重い後処理を切る → ②解像度を0.7まで順に下げる（以前は下限0.9で止まり、後処理オフに到達できなかった） */
+     if(A.e>.038&&A.n>150){
+       if(!window.__LOWFX){window.__LOWFX=1;A.n=0;}
+       else if(QS>.7&&A.cd<=0){QS=Math.max(.7,+(QS-.1).toFixed(2));A.cd=6;A.n=0;resize();}}}}
   if(G.loading){ldStep();if(G.loading){glpHide(true);ldDraw();if(G.prepOv){G.prepOv=false;hideOverlay();}return;}}
   glpHide(false);
   if(G.prepOv&&G.state==='play'){G.prepOv=false;hideOverlay();}
