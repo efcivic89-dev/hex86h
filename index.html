@@ -12084,6 +12084,16 @@ function evFire(kind){
     const fam=evFamily();for(let i=0;i<3;i++)evSpawn(fam[(i+1)%fam.length],rnd(4.5,7),Math.random()*6.283,{spdM:1.2});}
   else if(kind==='hunter'&&!HEV.hunter){msg('遠くで、鎖を引きずる音がする…','#c06a4a');tone('sine',55,35,1.2,.12);
     setTimeout(()=>{if(G.state!=='play'||P.dead)return;const m=evSpawn(MT.reaper2?'reaper2':'wraith',15,Math.random()*6.283,{champ:true,spdM:1.25,hpM:2.2,dmgM:1.3,sc:1.15});if(m){m.name='追跡者';HEV.hunter=m;msg('追跡者が、あなたを見つけた','#ff5a4a');shriek(m);}},4000);}
+  else if(kind==='dash'){
+    /* 疾走する影：遠くに立ち尽くして凝視 → 心音が速まり → 突然あり得ない速さで突っ込んでくる */
+    const m=evSpawn(MT.crawler?'crawler':evFamily()[0],12.5,Math.random()*6.283,{hpM:.6,dmgM:1.15});if(!m)return false;
+    m.aggro=false;const sp0=m.spd;m.spd=0;m.name='凝視する影';G.fl=.14;tone('sine',46,38,2.2,.1);
+    let n=0;const beat=()=>{if(m.dead||G.state!=='play'||P.dead||m.spd>0)return;tone('sine',64,40,.15,.14+n*.02);setTimeout(()=>tone('sine',58,38,.13,.1+n*.02),130);n++;setTimeout(beat,Math.max(260,820-n*90));};beat();
+    setTimeout(()=>{if(m.dead||G.state!=='play'||P.dead)return;m.aggro=true;m.spd=sp0*4.4;m.name='疾走する影';shriek(m);dreadSting();G.shake=Math.max(G.shake,.35);G.fl=.3;},3000+Math.random()*1500);}
+  else if(kind==='behind'){
+    /* 背後の気配：何も言わず、すぐ後ろに現れる */
+    whisper();tone('sine',52,36,1.4,.12);
+    setTimeout(()=>{if(G.state!=='play'||P.dead)return;const m=evSpawn(MT.wraith?'wraith':evFamily()[0],3.0,P.face+Math.PI,{spdM:1.7});if(!m)return;dreadSting();G.shake=Math.max(G.shake,.3);G.fl=.22;msg('……すぐ後ろに','#b04a4a');},1600);}
   else if(kind==='risen'){let n=0;for(const c of G.mon){if(!c.dead||c.raised||c.boss||dst(c.x,c.y,P.x,P.y)>13)continue;raiseHostile(c,{pack:0,lvl:c.lvl});if(++n>=6)break;}
     if(n){msg('倒れた者たちが、起き上がる…','#9a7ac8');G.shake=Math.max(G.shake,.25);tone('sine',70,40,.9,.1);}else return false;}
   else if(kind==='shriek'){const a=Math.random()*6.283;const x=P.x+Math.cos(a)*6,y=P.y+Math.sin(a)*6;G.rings.push({x,y,r:0,max:5,col:'#c8a0ff',t:0,q:.5,st:'shock'});pulse(x,y,'200,160,255',320,.5,1);tone('sawtooth',1500,300,.7,.06);msg('どこかで悲鳴が響いた','#c8a0ff');G.fl=.18;
@@ -12800,7 +12810,7 @@ function evTick(dt){
   if(P.vil||(G.bossM&&G.bossM.aggro&&!G.bossM.dead))return;
   let calm=true;for(const m of G.mon){if(!m.dead&&m.aggro&&dst(m.x,m.y,P.x,P.y)<9){calm=false;break;}}
   HEV.t-=dt*(calm?1:.75);if(HEV.t>0)return;
-  const pool=['ambush','ambush','blackout','hunter','risen','shriek','bloodmoon','doll','mirror','parade','eye','crows','horseman','sl','sl','sl','curse','curse','curse','bell','hands','shadowwall','whisper','coffin','clock','girl','goblin','goblin','bounty','spring','spring','meteor','goldrain','goldrain','blessing','stampede','lostgift','lostgift','wanderer','wanderer'];let ok=false;
+  const pool=['ambush','ambush','dash','dash','behind','behind','blackout','hunter','risen','shriek','bloodmoon','doll','mirror','parade','eye','crows','horseman','sl','sl','sl','curse','curse','curse','bell','hands','shadowwall','whisper','coffin','clock','girl','goblin','goblin','bounty','spring','spring','meteor','goldrain','goldrain','blessing','stampede','lostgift','lostgift','wanderer','wanderer'];let ok=false;
   for(let k=0;k<8&&!ok;k++)ok=evFire(pool[(Math.random()*pool.length)|0])!==false;
   HEV.t=rnd(18,42);
 }
