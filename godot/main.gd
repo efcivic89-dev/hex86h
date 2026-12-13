@@ -125,6 +125,14 @@ const DMRES := [0.0, 15.0, 30.0]     # 難易度ごとの敵の耐性の上が�
 var e_vi := PackedByteArray()  # 装備ちがい（0〜9。強いほど体力・攻撃が高い）
 var e_tr: Array = []           # 特性（無効・反射・棘・回避・障壁・治癒など）。無ければ null
 var e_odd := PackedByteArray() # 1=「特異な」敵
+var e_aik := PackedByteArray() # 動き方 1=突進 2=飛び回る 3=瞬間移動 4=自爆
+var e_st := {}                 # 動き方の途中経過（敵番号 -> 状態）
+var curses: Array = []         # 呪術師の呪い（1秒後に発動）
+var p_freeze := 0.0            # 呪縛の残り秒（動けない）
+var p_amp := 0.0               # 弱体の呪い（被ダメージ1.35倍）
+var p_cimm := 0.0              # 呪縛が解けた直後の抵抗時間
+var p_pull := {}               # 鎖で引き寄せられている {i, t}
+const AIK := {"charge": 1, "flit": 2, "blink": 3, "bomb": 4}
 var p_slow := 0.0              # 鈍足の残り秒
 var p_pois_t := 0.0            # 毒の残り秒
 var p_pois_dps := 0.0
@@ -2006,6 +2014,13 @@ func _build_enemies() -> void:
 	e_odd.fill(0)
 	e_tr.resize(e_count + 64)
 	e_tr.fill(null)
+	e_aik.resize(e_count + 64)
+	e_aik.fill(0)
+	e_st.clear()
+	curses.clear()
+	p_freeze = 0.0
+	p_amp = 0.0
+	p_pull = {}
 	p_slow = 0.0
 	e_name.clear()
 	ev_queue.clear()
@@ -2088,6 +2103,7 @@ func _build_enemies() -> void:
 			if tr != null and tr.has("barrier"):
 				tr["_bar"] = e_hp[placed] * float(tr["barrier"])
 			e_tr[placed] = tr
+			e_aik[placed] = int(AIK.get(String(tx.get("ai", "")), 0))
 			e_max[placed] = e_hp[placed]
 			e_alive[placed] = 1
 			placed += 1
@@ -2173,6 +2189,8 @@ func spawn_enemy(tname: String, at: Vector2, hp_m: float, tr = null, src: int = 
 	e_vi[idx] = 0
 	e_odd[idx] = 0
 	e_tr[idx] = tr
+	e_aik[idx] = int(AIK.get(String(MonTr.X.get(tname, {}).get("ai", "")), 0))
+	e_st.erase(idx)
 	e_stun[idx] = 0.3
 	e_slow[idx] = 0.0
 	e_curse[idx] = 0.0
@@ -2181,6 +2199,216 @@ func spawn_enemy(tname: String, at: Vector2, hp_m: float, tr = null, src: int = 
 	e_name.erase(idx)
 	sparks(at, Color(0.75, 0.47, 1.0), 10, 4.0)
 	return idx
+
+## 呪い（呪術師）：足元に印が出て、約1秒後にその場にいると掛かる
+func spawn_curse(at: Vector2, kind: String) -> void:
+	curses.append({"p": at, "kind": kind, "t": 1.05})
+	add_ring(at, 1.55, 1.05, Color(0.75, 0.35, 1.0) if kind == "bind" else (Color(0.56, 0.84, 1.0) if kind == "slow" else Color(1.0, 0.48, 0.54)))
+	sfx("cast")
+
+func _update_curses(dt: float) -> void:
+	var ci := curses.size() - 1
+	while ci >= 0:
+		var c: Dictionary = curses[ci]
+		c["t"] = float(c["t"]) - dt
+		if float(c["t"]) <= 0.0:
+			curses.remove_at(ci)
+			sparks(c["p"], Color(0.75, 0.35, 1.0), 14, 4.5)
+			if not _in_village() and ppos.distance_to(c["p"]) <= 1.55:
+				var kind: String = c["kind"]
+				if kind == "bind":
+					if p_cimm > 0.0 or p_freeze > 0.0:
+						ftext(ppos, "抵抗", Color(0.79, 0.66, 1.0), 13)
+					else:
+						var res := (eff_res("fire") + eff_res("cold") + eff_res("light")) / 3.0
+						p_freeze = maxf(0.8, 2.1 * (1.0 - clampf(res, 0.0, 60.0) / 100.0))
+						moving = false
+						msg_text = "呪縛！ 身体が動かない"
+						msg_t = 2.5
+				elif kind == "slow":
+					p_slow = maxf(p_slow, 4.5)
+					msg_text = "鈍足の呪い"
+					msg_t = 2.5
+				else:
+					p_amp = maxf(p_amp, 6.0)
+					msg_text = "弱体の呪い — 被ダメージ増加"
+					msg_t = 2.5
+		ci -= 1
+
+func _e_walk(i: int, to: Vector2, sp: float, sdt: float) -> bool:
+	var p := e_pos[i]
+	var d := to - p
+	var l := d.length()
+	if l < 0.05:
+		return false
+	var st := minf(l, sp * sdt)
+	var nx := p.x + d.x / l * st
+	var ny := p.y + d.y / l * st
+	var moved := false
+	if walkable(nx, p.y) and not in_vr(Vector2(nx, p.y)):
+		p.x = nx
+		moved = true
+	if walkable(p.x, ny) and not in_vr(Vector2(p.x, ny)):
+		p.y = ny
+		moved = true
+	e_pos[i] = p
+	e_mv[i] = 1
+	return moved
+
+## 敵の特別な動き（ブラウザ版 AI）：自爆・突進・飛び回る・瞬間移動。true なら通常の行動をしない
+func _enemy_ai(i: int, kind: int, sdt: float, d: float) -> bool:
+	if not e_st.has(i):
+		e_st[i] = {}
+	var st: Dictionary = e_st[i]
+	var p := e_pos[i]
+	if kind == 4:
+		if float(st.get("fuse", 0.0)) > 0.0:
+			st["fuse"] = float(st["fuse"]) - sdt
+			e_face[i] = (ppos - p).angle()
+			_e_walk(i, ppos, e_spd[i] * 1.45, sdt)
+			if float(st["fuse"]) <= 0.0 or d < 0.8:
+				st["fuse"] = 0.0
+				hurt(i, e_hp[i] / maxf(dmg_mult, 0.01) + 1.0)
+			return true
+		if d < 2.9:
+			st["fuse"] = 0.8
+			sfx("miss")
+			add_ring(p, 1.2, 0.3, Color(1.0, 0.78, 0.24))
+			return true
+		return false
+	if kind == 1:
+		var cs: String = st.get("cs", "")
+		if cs == "w":
+			st["cw"] = float(st["cw"]) - sdt
+			e_face[i] = Vector2(st["dir"]).angle()
+			e_mv[i] = 0
+			if float(st["cw"]) <= 0.0:
+				st["cs"] = "d"
+				st["ct"] = 0.52
+			return true
+		if cs == "d":
+			st["ct"] = float(st["ct"]) - sdt
+			var dir: Vector2 = st["dir"]
+			var moved := _e_walk(i, p + dir * 3.0, 11.5, sdt)
+			if not st.get("hit", false) and e_pos[i].distance_to(ppos) < 1.0 and not _in_village():
+				st["hit"] = true
+				var ex: Array = MonData.EXT.get(mon_types[e_type[i]], [10.0, 30.0, 1.0])
+				var r := mon_roll(float(ex[1]) * (1.0 + float(area_lvl) * 0.06) * 1.3, area_lvl)
+				if r == "hit":
+					hurt_player(e_dmg[i] * rng.randf_range(0.7, 1.3) * 1.5, "phys")
+				else:
+					ftext(ppos, "ブロック" if r == "block" else "回避", Color(0.67, 0.67, 0.67), 12)
+			if float(st["ct"]) <= 0.0 or not moved:
+				st["cs"] = "r"
+				st["cr"] = 0.7
+			return true
+		if cs == "r":
+			st["cr"] = float(st["cr"]) - sdt
+			e_mv[i] = 0
+			if float(st["cr"]) <= 0.0:
+				st["cs"] = ""
+			return true
+		st["cd"] = float(st.get("cd", rng.randf_range(0.1, 1.0))) - sdt
+		if float(st["cd"]) <= 0.0 and d > 2.1 and d < 9.0:
+			st["cs"] = "w"
+			st["cw"] = 0.55
+			st["hit"] = false
+			st["dir"] = (ppos - p).normalized()
+			st["cd"] = rng.randf_range(3.2, 5.2)
+			e_face[i] = (ppos - p).angle()
+			sfx("swing")
+			return true
+		return false
+	if kind == 2:
+		if not st.has("ph"):
+			st["ph"] = rng.randf() * TAU
+		e_face[i] = (ppos - p).angle()
+		if d < 1.35 and e_cd[i] <= 0.0:
+			e_cd[i] = e_acd[i] * rng.randf_range(0.9, 1.2)
+			e_mv[i] = 2
+			_enemy_hit(e_type[i], e_dmg[i])
+			return true
+		var a := t_total * 2.7 + float(st["ph"])
+		var rr := 0.0 if d > 5.0 else 2.2
+		_e_walk(i, ppos + Vector2.from_angle(a) * rr, e_spd[i] * (0.5 if e_slow[i] > 0.0 else 1.0), sdt)
+		return true
+	if kind == 3:
+		st["bk"] = float(st.get("bk", rng.randf_range(2.0, 4.0))) - sdt
+		if float(st["bk"]) <= 0.0 and d > 4.0 and d < 12.0 and not _in_village():
+			st["bk"] = rng.randf_range(5.0, 7.5)
+			var q := ppos + Vector2.from_angle(last_dir.angle() + PI + rng.randf_range(-0.5, 0.5)) * 1.5
+			if walkable(q.x, q.y) and not in_vr(q):
+				sparks(p, Color(0.78, 0.39, 1.0), 10, 4.0)
+				e_pos[i] = q
+				sparks(q, Color(1.0, 0.35, 0.63), 10, 4.0)
+				add_ring(q, 1.2, 0.35, Color(0.78, 0.31, 1.0))
+				e_cd[i] = 0.1
+				sfx("cast")
+	return false
+
+## 遠距離の敵の攻撃（ブラウザ版 ACT / finishAttack）：種類ごとに違う
+func _enemy_shoot(i: int, d: Vector2, l0: float) -> void:
+	var tn: String = mon_types[e_type[i]]
+	var p := e_pos[i]
+	var u := d / maxf(l0, 0.01)
+	var dm := e_dmg[i] * rng.randf_range(0.7, 1.3)
+	if tn == "spider":
+		eprojs.append({"p": p, "v": u * 8.0, "life": 2.4, "dmg": dm * 0.7, "t": e_type[i], "el": "phys", "fx": "web"})
+	elif tn == "plant":
+		for o in [-0.24, 0.0, 0.24]:
+			eprojs.append({"p": p, "v": u.rotated(o) * 10.0, "life": 2.4, "dmg": dm * 0.8, "t": e_type[i], "el": "phys", "fx": "arrow"})
+	elif tn == "hexer":
+		spawn_curse(ppos, ["bind", "bind", "bind", "slow", "amp"][rng.randi() % 5])
+	elif tn == "necro":
+		# 近くの死体を甦らせる → 無ければ骸骨を呼ぶ → 4体いれば冷気の弾
+		var best := -1
+		var bd := 9.0
+		for ci in corpses.size():
+			var c: Dictionary = corpses[ci]
+			if c.get("raised", false) or float(c["t"]) > 19.2:
+				continue
+			var q: float = p.distance_to(c["p"])
+			if q < bd:
+				bd = q
+				best = ci
+		var own: Array = e_st.get(i, {}).get("own", [])
+		var live: Array = []
+		for k in own:
+			if e_alive[k] == 1:
+				live.append(k)
+		if best >= 0:
+			var cp: Dictionary = corpses[best]
+			var ct: String = mon_types[int(cp["type"])]
+			var ni := spawn_enemy(ct, cp["p"], 0.6, null, i)
+			if ni >= 0:
+				e_name[ni] = "甦りし" + String(MonData.MT[ct]["n"])
+				live.append(ni)
+				corpses.remove_at(best)
+				add_ring(e_pos[ni], 1.5, 0.6, Color(0.67, 0.35, 1.0))
+				sfx("cast")
+		elif live.size() < 4:
+			for k in 2:
+				var ni2 := spawn_enemy("skeleton", p + Vector2.from_angle(rng.randf() * TAU) * 1.4, 1.0, null, i)
+				if ni2 >= 0:
+					e_name[ni2] = "骸骨の従者"
+					live.append(ni2)
+			add_ring(p, 1.2, 0.6, Color(0.47, 1.0, 0.63))
+		else:
+			eprojs.append({"p": p, "v": u * 7.0, "life": 2.4, "dmg": dm, "t": e_type[i], "el": "cold"})
+		if not e_st.has(i):
+			e_st[i] = {}
+		e_st[i]["own"] = live
+	elif tn == "hooker":
+		if l0 < 2.1:
+			_enemy_hit(e_type[i], e_dmg[i])
+		elif p_pull.is_empty():
+			eprojs.append({"p": p, "v": u * 15.0, "life": 1.1, "dmg": dm * 0.5, "t": e_type[i], "el": "phys", "fx": "hook", "own": i})
+			sfx("swing")
+	elif tn == "mage":
+		eprojs.append({"p": p, "v": u * 7.0, "life": 2.4, "dmg": dm, "t": e_type[i], "el": "fire"})
+	else:
+		eprojs.append({"p": p, "v": u * 10.0, "life": 2.4, "dmg": dm, "t": e_type[i], "el": "phys", "fx": "arrow"})
+	sfx("cast")
 
 ## 自分の属性耐性（難易度で下がる。上限75）
 func eff_res(el: String) -> float:
@@ -2204,7 +2432,7 @@ func hurt_player(a: float, el: String = "phys") -> void:
 		d *= 1.0 - eff_res(el) / 100.0
 	elif float(pst.get("dmgRed", 0.0)) > 0.0:
 		d *= 1.0 - minf(60.0, float(pst["dmgRed"])) / 100.0
-	d = maxf(1.0, round(d))
+	d = maxf(1.0, round(d * (1.35 if p_amp > 0.0 else 1.0)))
 	if float(bufs.get("manashield", 0.0)) > 0.0 and pmp > 0.0:
 		var ab := minf(d * 0.7, pmp * 2.0)
 		pmp -= ab / 2.0
@@ -2481,6 +2709,8 @@ func clamp_target(from: Vector2, to: Vector2, rng_max: float) -> Vector2:
 	return best
 
 func use_skill(slot: int, target: Vector2) -> void:
+	if p_freeze > 0.0 or not p_pull.is_empty():
+		return
 	var sk: Dictionary = skills[slot]
 	var is_w: bool = sk.get("kind", "") == "w"
 	if cds[slot] > 0.0 or pmp < float(sk["mp"]) * (1.0 if is_w else 0.2):
@@ -2761,6 +2991,16 @@ func _process(dt: float) -> void:
 	if float(pst.get("regen", 0.0)) > 0.0:
 		php = minf(pmaxhp, php + float(pst["regen"]) * dt)
 	p_slow = maxf(0.0, p_slow - dt)
+	p_amp = maxf(0.0, p_amp - dt)
+	p_cimm = maxf(0.0, p_cimm - dt)
+	if p_freeze > 0.0:
+		p_freeze -= dt
+		moving = false
+		if p_freeze <= 0.0:
+			p_cimm = 2.5
+			msg_text = "呪縛が解けた"
+			msg_t = 2.0
+	_update_curses(dt)
 	if p_pois_t > 0.0:
 		p_pois_t -= dt
 		if not _in_village():
@@ -2979,6 +3219,22 @@ func _alive() -> int:
 	return n
 
 func _update_player(dt: float) -> void:
+	if not p_pull.is_empty():
+		# 鎖で敵の手前まで引きずられる
+		var pi2: int = p_pull["i"]
+		p_pull["t"] = float(p_pull["t"]) - dt
+		if e_alive[pi2] == 0 or float(p_pull["t"]) <= 0.0 or e_pos[pi2].distance_to(ppos) < 1.3:
+			p_pull = {}
+		else:
+			var pd := (e_pos[pi2] - ppos).normalized() * 9.0 * dt
+			if walkable(ppos.x + pd.x, ppos.y):
+				ppos.x += pd.x
+			if walkable(ppos.x, ppos.y + pd.y):
+				ppos.y += pd.y
+			moving = false
+			return
+	if p_freeze > 0.0:
+		return
 	if leap_t > 0.0:
 		leap_t -= dt
 		var u := 1.0 - maxf(leap_t, 0.0) / 0.28
@@ -3132,6 +3388,15 @@ func _update_enemies(dt: float) -> void:
 				continue
 			if e_tr[i] != null and l2 < a2:
 				_trait_tick(i, e_tr[i], sdt, sqrt(l2))
+			if e_aik[i] != 0 and l2 < a2 and e_alive[i] == 1 and _enemy_ai(i, e_aik[i], sdt, sqrt(l2)):
+				i += ENEMY_SLICES
+				continue
+			if e_alive[i] == 0:
+				i += ENEMY_SLICES
+				continue
+			p = e_pos[i]
+			d = ppos - p
+			l2 = d.length_squared()
 			var er: float = e_rng[i]
 			if er > 0.0 and l2 < er * er * 0.72 and l2 < a2:
 				# 遠距離の敵：間合いで止まって弾を撃つ（ブラウザ版の射手・呪術師など）
@@ -3139,8 +3404,7 @@ func _update_enemies(dt: float) -> void:
 				e_mv[i] = 2 if e_cd[i] > e_acd[i] - 0.3 else 0
 				if e_cd[i] <= 0.0 and not _in_village():
 					e_cd[i] = e_acd[i]
-					var l0 := sqrt(l2)
-					eprojs.append({"p": p, "v": d / maxf(l0, 0.01) * 9.0, "life": er / 9.0 + 0.6, "dmg": e_dmg[i] * 1.2, "t": e_type[i], "el": "fire" if mon_types[e_type[i]] == "mage" else "phys"})
+					_enemy_shoot(i, d, sqrt(l2))
 			elif l2 < a2 and l2 > 0.6:
 				var l := sqrt(l2)
 				var nx := p.x + d.x / l * sp * sdt
@@ -3172,10 +3436,24 @@ func _update_enemies(dt: float) -> void:
 		pr["life"] -= dt
 		var gone: bool = pr["life"] <= 0.0 or not walkable(pr["p"].x, pr["p"].y)
 		if not gone and pr["p"].distance_to(ppos) < 0.55:
-			if String(pr.get("el", "phys")) != "phys":
-				hurt_player(float(pr["dmg"]), String(pr["el"]))
-			else:
+			var pfx := String(pr.get("fx", ""))
+			if pfx == "web":
+				hurt_player(float(pr["dmg"]), "phys")
+				p_slow = maxf(p_slow, 2.8)
+				ftext(ppos + Vector2(0, -0.3), "鈍足", Color(0.81, 0.91, 0.82), 12)
+			elif pfx == "hook":
+				var ho: int = pr["own"]
+				if e_alive[ho] == 1 and not _in_village():
+					hurt_player(float(pr["dmg"]), "phys")
+					if p_freeze <= 0.0:
+						p_pull = {"i": ho, "t": 1.25}
+						moving = false
+						msg_text = "鎖に引き寄せられる！"
+						msg_t = 2.0
+			elif pfx == "arrow":
 				_enemy_hit(int(pr["t"]), float(pr["dmg"]))
+			else:
+				hurt_player(float(pr["dmg"]), String(pr.get("el", "fire")))
 			gone = true
 		if gone:
 			eprojs.remove_at(pi)
@@ -3410,12 +3688,15 @@ func draw_actors(n: Node2D) -> void:
 	for pr in eprojs:
 		var pp: Vector2 = iso(pr["p"]) + Vector2(0, -22)
 		var tn: String = mon_types[pr["t"]]
-		if tn == "archer":
+		if String(pr.get("fx", "")) == "arrow":
 			var dv: Vector2 = (iso(pr["p"] + pr["v"] * 0.05) - iso(pr["p"])).normalized()
 			n.draw_line(pp - dv * 12.0, pp + dv * 6.0, Color(0.75, 0.62, 0.4), 2.0)
 			n.draw_line(pp + dv * 3.0, pp + dv * 7.0, Color(0.85, 0.85, 0.9), 3.0)
 		else:
-			var pc := Color(0.7, 0.4, 1.0) if (tn == "mage" or tn == "hexer" or tn == "necro" or tn == "necrolord") else (Color(0.5, 0.8, 1.0) if tn.begins_with("frost") else Color(1.0, 0.5, 0.2))
+			var pfx2 := String(pr.get("fx", ""))
+			var pc := Color(0.9, 0.95, 0.9) if pfx2 == "web" else (Color(0.82, 0.82, 0.88) if pfx2 == "hook" else (Color(0.4, 0.9, 0.75) if String(pr.get("el", "")) == "cold" else (Color(0.7, 0.4, 1.0) if tn == "hexer" else Color(1.0, 0.5, 0.2))))
+			if pfx2 == "hook" and e_alive[int(pr["own"])] == 1:
+				n.draw_line(iso(e_pos[int(pr["own"])]) + Vector2(0, -22), pp, Color(0.7, 0.7, 0.76, 0.8), 1.5)
 			n.draw_circle(pp, 13.0, Color(pc.r, pc.g, pc.b, 0.22))
 			n.draw_circle(pp, 6.5, Color(pc.r, pc.g, pc.b, 0.75))
 			n.draw_circle(pp, 3.0, Color(1, 1, 1, 0.95))
