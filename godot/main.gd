@@ -1147,6 +1147,37 @@ func _spawn_npcs() -> void:
 						blk[by * MW + bx] = true
 	vil_objs.sort_custom(func(a, b): return a["k"] < b["k"])
 
+## 最高画質用：Blenderで描き込んだ村の部品（assets/hq/）。画像名と、足元の位置・大きさ（等倍ピクセル）
+var hq_meta := {}
+const HQ_VIL := {0: "house0", 1: "house1", 2: "house2", 3: "house3", 5: "house0", 6: "house1", 7: "house2", 8: "house3", 9: "house0", 10: "house1", 12: "house2", 13: "house3",
+	210: "tomb", 212: "tomb", 224: "tree0", 225: "tree1", 226: "tree2", 227: "grave0", 228: "grave1", 229: "grave2", 20: "lamp", 18: "cart"}
+
+func _hq_tex(i: int) -> Texture2D:
+	if not HQ_VIL.has(i):
+		return null
+	var key := 10000 + i
+	if vil_tex.has(key):
+		return vil_tex[key]
+	var nm: String = HQ_VIL[i]
+	var path := "res://assets/hq/%s.png" % nm
+	var tx: Texture2D = null
+	if ResourceLoader.exists(path):
+		tx = load(path)
+	if tx == null:
+		var im := Image.load_from_file(path)
+		if im != null:
+			tx = ImageTexture.create_from_image(im)
+	if tx != null and hq_meta.is_empty():
+		var f := FileAccess.open("res://assets/hq/hq.json", FileAccess.READ)
+		if f != null:
+			var d = JSON.parse_string(f.get_as_text())
+			if d is Dictionary:
+				hq_meta = d
+	if tx != null and not hq_meta.has(nm):
+		tx = null
+	vil_tex[key] = tx
+	return tx
+
 func _vil_tex(i: int) -> Texture2D:
 	if vil_tex.has(i):
 		return vil_tex[i]
@@ -1285,7 +1316,11 @@ func _draw_village(n: Node2D, behind: bool) -> void:
 				n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 				continue
 			n.draw_set_transform(base, rot, scl)
-			if VilData.HI.has(o["i"]):
+			var htx: Texture2D = _hq_tex(int(o["i"])) if hq_on else null
+			if htx != null:
+				var hm: Array = hq_meta[HQ_VIL[int(o["i"])]]
+				n.draw_texture_rect(htx, Rect2(-Vector2(float(hm[0]), float(hm[1])), Vector2(float(hm[2]), float(hm[3]))), false)
+			elif VilData.HI.has(o["i"]):
 				var sz: Vector2 = Vector2(VilData.META[o["i"]][2], VilData.META[o["i"]][3])
 				n.draw_texture_rect(tx, Rect2(-Vector2(o["ax"], o["ay"]), sz), false)
 			else:
