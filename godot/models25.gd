@@ -306,6 +306,9 @@ static func spider(p: Dictionary) -> Dictionary:
 	return {"root": root, "r": R}
 
 static func scorpion(p: Dictionary) -> Dictionary:
+	var _g := Chars3.gen("scorpion", {"col": p.get("col", Color(0.5, 0.35, 0.15)), "acc": Color(0.6, 0.9, 0.2), "eye": Color(1, 0.2, 0.1), "scale": float(p.get("scale", 1.0)) * 1.1})
+	if not _g.is_empty():
+		return _g
 	var root := Node3D.new()
 	var body := pivot(root, Vector3.ZERO)
 	var col: Color = p.get("col", Color(0.55, 0.4, 0.18))
@@ -377,6 +380,9 @@ static func ghost(p: Dictionary) -> Dictionary:
 	return {"root": root, "r": R}
 
 static func plant(p: Dictionary) -> Dictionary:
+	var _g := Chars3.gen("plant", {"col": p.get("col", Color(0.18, 0.42, 0.14)), "acc": p.get("acc", Color(0.65, 0.12, 0.3)), "eye": Color(1, 0.9, 0.2), "scale": float(p.get("scale", 1.0)) * 1.2})
+	if not _g.is_empty():
+		return _g
 	var root := Node3D.new()
 	var body := pivot(root, Vector3.ZERO)
 	var col: Color = p.get("col", Color(0.2, 0.45, 0.15))
@@ -396,6 +402,9 @@ static func plant(p: Dictionary) -> Dictionary:
 	return {"root": root, "r": R}
 
 static func blob(p: Dictionary) -> Dictionary:
+	var _g := Chars3.gen("blob", {"col": p.get("col", Color(0.55, 0.62, 0.2)), "alpha": 0.8, "acc": Color(0.9, 0.9, 0.4), "eye": Color(1, 1, 0.8), "scale": float(p.get("scale", 1.0)) * 1.2})
+	if not _g.is_empty():
+		return _g
 	var root := Node3D.new()
 	var body := pivot(root, Vector3.ZERO)
 	var col: Color = p.get("col", Color(0.5, 0.6, 0.2))

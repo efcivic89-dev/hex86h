@@ -224,7 +224,7 @@ static func gen(nm: String, q: Dictionary) -> Dictionary:
 	var acc: Color = q.get("acc", Color(0.82, 0.8, 0.72))
 	var eye: Color = q.get("eye", Color(1.0, 0.3, 0.15))
 	var al: float = float(q.get("alpha", 0.55))
-	var cc := {"skin": col, "hair": col.darkened(0.35), "bone": acc, "leather": col.darkened(0.55), "eyeg": eye, "orbg": acc}
+	var cc := {"skin": col, "hair": col.darkened(0.35), "bone": acc, "leather": col.darkened(0.55), "eyeg": eye, "orbg": acc, "cloak": acc}
 	var show: Array = []
 	if bool(q.get("horns", false)):
 		show.append_array(["horns_L", "horns_R"])

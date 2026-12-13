@@ -507,10 +507,21 @@ func sync_entities(dt: float) -> void:
 			bt = "cow"
 		elif main.mode == "ghost":
 			bt = "wraith"
-		var be := _rig("b", "b:" + bt, func(): return Models.monster(bt))
+		var be := _rig("b", "b:" + bt, func():
+			var br: Dictionary = Models.monster(bt)
+			var bl := OmniLight3D.new()
+			bl.light_color = Color(1.0, 0.2, 0.1)
+			bl.light_energy = 1.6
+			bl.omni_range = 5.0
+			bl.position = Vector3(0, 1.2, 0)
+			br["root"].add_child(bl)
+			return br)
 		var bp: Vector2 = main.boss["p"]
 		var dd: Vector2 = main.ppos - bp
-		_put(be, bp, atan2(dd.x, dd.y), 0.0, dd.length() > 1.8 and dd.length() < 16.0, 0.0, dt, 2.2)
+		var bsw := 0.0
+		if dd.length() < 2.8:
+			bsw = clampf(1.0 - fposmod(main.t_total, 1.5) / 0.3, 0.0, 1.0)
+		_put(be, bp, atan2(dd.x, dd.y), 0.0, dd.length() > 1.8 and dd.length() < 16.0, bsw, dt, 2.2)
 	if main.mode == "":
 		for o in main.vil_objs:
 			if String(o["kind"]) != "npc":
