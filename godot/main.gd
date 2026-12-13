@@ -268,6 +268,8 @@ var sk_lv := {}  # 技のレベル（手動で振る）
 var bufs := {}  # 発動中の強化技 id -> 残り秒
 var aura := ""
 var char_open := false
+var snd: Node = null
+const Snd = preload("res://audio.gd")
 var shop_open := false
 var shop_stock: Array = []
 var wobjs: Array = []  # 宝箱・祠
@@ -364,6 +366,8 @@ func _ready() -> void:
 	cam.zoom = Vector2(1.3, 1.3)
 	add_child(cam)
 	cam.make_current()
+	snd = Snd.new()
+	add_child(snd)
 	var dl := CanvasLayer.new()
 	dl.layer = 1
 	add_child(dl)
@@ -1171,12 +1175,14 @@ func _update_wobjs() -> void:
 			continue
 		if o["kind"] == "chest" and not o["open"]:
 			o["open"] = true
+			sfx("pick")
 			for k in rng.randi_range(1, 3):
 				ground.append({"p": o["p"] + Vector2(rng.randf_range(-0.8, 0.8), rng.randf_range(-0.8, 0.8)), "item": Items.gen(rng, area_lvl + 1, {"mf": float(pst.get("mf", 0.0)) + 40.0, "minRar": "magic" if k == 0 else ""})})
 			loot.append({"p": o["p"] + Vector2(0.4, 0.5), "kind": "gold", "amt": int(round(rng.randf_range(10.0, 30.0) * (1.0 + float(area_lvl) * 0.5)))})
 			add_ring(o["p"], 1.2, 0.4, Color(1.0, 0.89, 0.43))
 		elif o["kind"] == "shrine" and not o["used"]:
 			o["used"] = true
+			sfx("equip")
 			var ty: String = o["type"]
 			add_ring(o["p"], 3.0, 0.7, Color(1.0, 0.9, 0.6))
 			if ty == "hp":
@@ -1840,6 +1846,7 @@ func hurt(i: int, dmg: float) -> void:
 	if e_hp[i] <= 0.0:
 		e_alive[i] = 0
 		kills += 1
+		sfx("die")
 		var was_ch: bool = e_el.size() > i and e_el[i] == 1
 		gain_xp(round((8.0 + float(area_lvl) * 4.0) * float(MonData.EXT.get(mon_types[e_type[i]], [0, 0, 1.0])[2]) * (3.0 if was_ch else 0.3)))
 		if (e_mod.size() > i and e_mod[i] == 4) or mon_types[e_type[i]] == "bomber":
@@ -1914,6 +1921,7 @@ func use_skill(slot: int, target: Vector2) -> void:
 		if is_w and cds[slot] <= 0.0 and pmp < float(sk["mp"]):
 			msg_text = "マナが足りない"
 			msg_t = 1.0
+			sfx("err")
 		return
 	cds[slot] = sk["cd"]
 	if is_w:
@@ -2260,6 +2268,9 @@ func _pickup() -> void:
 			var slot := bag.find(null)
 			if slot >= 0:
 				bag[slot] = ground[i]["item"]
+				sfx("pick")
+				if ["unique", "set", "elite", "class"].has(String(bag[slot].get("rar", ""))) and snd != null:
+					snd.jingle()
 				ground.remove_at(i)
 				picks += 1
 		i -= 1
@@ -2309,6 +2320,7 @@ func equip_from_bag(i: int) -> void:
 	var old = eq.get(slot, null)
 	eq[slot] = it
 	bag[i] = old
+	sfx("equip")
 	recalc()
 
 func unequip(slot: String) -> void:
@@ -3227,6 +3239,7 @@ func drink_pot(t: String) -> void:
 			return
 		php = minf(pmaxhp, php + maxf(120.0, pmaxhp * 0.8))
 	pots[t] = n - 1
+	sfx("pot")
 	pot_cd[t] = 4.0 if (t == "hp" or t == "mp") else 6.0
 
 ## 金貨とポーションのドロップ（ブラウザ版 dropLoot と同じ確率）
@@ -3255,6 +3268,7 @@ func _update_loot(dt: float) -> void:
 		if aoes[ai]["t"] <= 0.0:
 			var ao: Dictionary = aoes[ai]
 			_area(ao["p"], ao["r"], ao["lo"], ao["hi"], ao["el"], ao["col"], ao["stun"])
+			sfx("boom")
 			shake = maxf(shake, 0.18)
 			aoes.remove_at(ai)
 		ai -= 1
@@ -3277,12 +3291,18 @@ func _update_loot(dt: float) -> void:
 			if l["kind"] == "gold":
 				gold += int(l["amt"])
 				loot.remove_at(i)
+				sfx("gold")
 			elif int(pots[l["type"]]) < 99:
 				pots[l["type"]] = int(pots[l["type"]]) + 1
 				msg_text = "%sのポーションを拾った" % POT_N[l["type"]]
+				sfx("pick")
 				msg_t = 1.5
 				loot.remove_at(i)
 		i -= 1
+
+func sfx(k: String) -> void:
+	if snd != null:
+		snd.sfx(k)
 
 func ftext(at: Vector2, t: String, col: Color, size: int = 13) -> void:
 	texts.append({"p": at, "t": t, "c": col, "s": size, "life": 1.1})
@@ -3507,6 +3527,7 @@ func strike(i: int, mult: float, ar_m: float) -> bool:
 	var ch := clampf(1.2 * ar / (ar + mdef) * 2.0 * float(plvl) / float(plvl + area_lvl), 0.05, 0.95)
 	if rng.randf() > ch:
 		ftext(e_pos[i], "ミス", Color(0.67, 0.67, 0.67), 12)
+		sfx("miss")
 		return false
 	var d: float = rng.randf_range(float(pst["dMin"]), float(pst["dMax"])) * mult * (1.0 + float(pst["ed"]) / 100.0)
 	var crit: bool = rng.randf() < float(pst["crit"]) / 100.0
@@ -3516,6 +3537,7 @@ func strike(i: int, mult: float, ar_m: float) -> bool:
 	ftext(e_pos[i], ("会心 " if crit else "") + str(int(d)), Color(1, 1, 1), 18 if crit else 13)
 	if d >= e_max[i] * 0.1:
 		e_stun[i] = maxf(e_stun[i], 0.25)
+	sfx("hit")
 	if float(pst.get("ls", 0.0)) > 0.0:
 		php = minf(pmaxhp, php + d * float(pst["ls"]) / 100.0)
 	if float(pst.get("ms", 0.0)) > 0.0:
@@ -3531,6 +3553,7 @@ func deal(i: int, d: float, el: String) -> void:
 		return
 	d = maxf(1.0, round(d))
 	ftext(e_pos[i], str(int(d)), EL_COL.get(el, Color(1, 1, 1)))
+	sfx("hit")
 	if d >= e_max[i] * 0.1:
 		e_stun[i] = maxf(e_stun[i], 0.25)
 	hurt(i, d)
@@ -3580,6 +3603,7 @@ func _cast(sk: Dictionary, target: Vector2, dir: Vector2, ang: float) -> void:
 	var id: String = sk["id"]
 	var l: int = sk["lv"]
 	var col: Color = sk["col"]
+	_cast_sfx(id)
 	if id == "attack":
 		var awt: String = pst.get("wt", "fist")
 		if awt == "bow" or awt == "xbow":
@@ -3792,6 +3816,26 @@ func _cast(sk: Dictionary, target: Vector2, dir: Vector2, ang: float) -> void:
 						var off := Vector2.from_angle(rng.randf() * TAU) * rng.randf() * float(g.get("sp", 0))
 						aoes.append({"p": gc + off, "t": float(g.get("dl", 0.4)) + float(q) * 0.12, "r": float(g.get("r", 2.0)), "lo": gd[0], "hi": gd[1], "el": el, "col": col, "stun": float(g.get("ft", 0.0)) if g.get("fx", "") == "stun" else 0.0})
 
+func _cast_sfx(id: String) -> void:
+	if id == "attack":
+		sfx("swing" if _sk_melee(id) else "cast")
+		return
+	var k: String = SkData.SK[id]["kind"]
+	if k == "nova":
+		sfx("ice")
+	elif k == "beam" or k == "chain" or k == "smite":
+		sfx("zap")
+	elif k == "cry" or k == "quake" or k == "divine":
+		sfx("boom")
+	elif k == "heal":
+		sfx("pot")
+	elif k == "buff" or k == "aura":
+		sfx("equip")
+	elif _sk_melee(id):
+		sfx("swing")
+	else:
+		sfx("cast")
+
 func _melee_one(mult: float, ar_m: float, ang: float, dir: Vector2, col: Color, arc: float) -> void:
 	var best := -1
 	var bd := 2.1
@@ -3829,6 +3873,7 @@ func _enemy_hit(i_type: int, dmg: float) -> void:
 		php = maxf(0.0, php - d)
 		ftext(ppos, "-%d" % int(d), Color(1.0, 0.35, 0.29), 16)
 		flash = maxf(flash, 0.06)
+		sfx("hurt")
 
 func xp_need(l: int) -> float:
 	return round(40.0 * pow(float(l), 1.6))
@@ -3848,6 +3893,8 @@ func gain_xp(v: float) -> void:
 		pmp = pmaxmp
 		add_ring(ppos, 2.6, 0.8, Color(1.0, 0.9, 0.43))
 		msg_text = "レベル %d に上がった！（C: 能力と技にポイントを振る）" % plvl
+		if snd != null:
+			snd.jingle()
 		msg_t = 3.5
 		flash = 0.0
 
@@ -4038,6 +4085,9 @@ class Minimap extends Control:
 				continue
 			var p: Vector2 = main.e_pos[i]
 			if absf(p.x - pp.x) > lim or absf(p.y - pp.y) > lim:
+				continue
+			# 見えている範囲（探索済みで、12マス以内）の敵だけ映す
+			if p.distance_to(pp) > 12.0 or (main.expl.size() == main.MW * main.MH and main.expl[int(floor(p.y)) * main.MW + int(floor(p.x))] == 0):
 				continue
 			var q := org + Vector2((p.x - p.y) * k, (p.x + p.y) * k * 0.5)
 			if q.x < 2.0 or q.y < 2.0 or q.x > sz.x - 2.0 or q.y > sz.y - 2.0:
