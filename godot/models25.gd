@@ -5,6 +5,7 @@ extends RefCounted
 static var _mc := {}
 
 const Chars3 = preload("res://chars3d.gd")
+const MonVar = preload("res://monvar.gd")
 
 static func mat(col: Color, metal: float = 0.0, rough: float = 0.75, emis: Color = Color(0, 0, 0), ee: float = 0.0, alpha: float = 1.0) -> StandardMaterial3D:
 	var key := "%s|%.2f|%.2f|%s|%.2f|%.2f" % [col.to_html(), metal, rough, emis.to_html(), ee, alpha]
@@ -561,6 +562,19 @@ static func villager(id: int) -> Dictionary:
 
 ## モンスター
 static func monster(t: String) -> Dictionary:
+	if MonVar.V.has(t):
+		var vv: Array = MonVar.V[t]
+		match String(vv[0]):
+			"hum":
+				return humanoid(vv[1])
+			"beast":
+				return beast(vv[1])
+			"spider":
+				return spider(vv[1])
+			"bat":
+				return bat(vv[1])
+			"ghost":
+				return ghost(vv[1])
 	var hc := _hue(t, 0.35, 0.55)
 	var hd := _hue(t, 0.5, 0.28)
 	match t:

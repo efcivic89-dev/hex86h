@@ -10,6 +10,7 @@ const SkTree = preload("res://sktree.gd")
 const Items = preload("res://items.gd")
 const Areas = preload("res://areas.gd")
 const Cloud = preload("res://cloud.gd")
+const MonVar = preload("res://monvar.gd")
 const TW := 64.0
 const TH := 32.0
 const MW := 120
@@ -9659,7 +9660,8 @@ func gain_xp(v: float) -> void:
 		msg_t = 3.5
 		flash = 0.0
 
-func _mon_tex(t: String) -> Texture2D:
+func _mon_tex(t0: String) -> Texture2D:
+	var t: String = MonVar.BASE.get(t0, t0)
 	if mon_tex.has(t):
 		return mon_tex[t]
 	var path := "res://assets/mon/%s.webp" % {"nightghost": "wraith", "bloodghost": "banshee"}.get(t, t)
@@ -9754,7 +9756,7 @@ func _draw_enemies(n: Node2D, behind: bool) -> void:
 			f = int(fposmod((t_total + e_ph[i]) * 6.7, 6.0))
 		elif e_mv[i] == 2:
 			f = 7 if fposmod(t_total + e_ph[i], 0.9) < 0.3 else 6
-		if f == 6 and ROBED.has(mon_types[e_type[i]]):
+		if f == 6 and ROBED.has(MonVar.BASE.get(mon_types[e_type[i]], mon_types[e_type[i]])):
 			# ローブ・外套は立ち止まっていても裾がゆらぐ
 			f = int(fposmod((t_total + e_ph[i]) * 2.6, 6.0))
 		var el: bool = e_el.size() > i and e_el[i] == 1
