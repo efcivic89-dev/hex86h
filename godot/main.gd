@@ -253,7 +253,7 @@ var sk_cache_cls := ""
 var aoes: Array = []
 var beams: Array = []
 const SkData = preload("res://skdata.gd")
-const SK_KINDS := ["melee", "proj", "meteor", "nova", "beam", "cone", "chain", "cry", "quake", "leap", "tele", "heal", "arrow", "smite", "divine", "gx"]
+const SK_KINDS := ["buff", "passive", "aura", "melee", "proj", "meteor", "nova", "beam", "cone", "chain", "cry", "quake", "leap", "tele", "heal", "arrow", "smite", "divine", "gx"]
 const GX_KINDS := ["volley", "nova", "cleave", "aoe"]
 const MELEE_CLS := ["warrior", "assassin", "healer"]
 const EL_OVR := {"fire": "fire", "meteor": "fire", "inferno": "fire", "frost": "cold", "light": "light", "chain": "light"}
@@ -265,6 +265,8 @@ var bonus_vit := 0
 var bonus_str := 0
 var bonus_dex := 0
 var sk_lv := {}  # 技のレベル（手動で振る）
+var bufs := {}  # 発動中の強化技 id -> 残り秒
+var aura := ""
 var char_open := false
 var bonus_ene := 0
 var pxp := 0.0
@@ -774,6 +776,7 @@ func _update_boss(dt: float) -> void:
 func recalc() -> void:
 	Items.cur_cls = cls
 	var t: Dictionary = Items.totals(eq)
+	_skill_mods(t)
 	var rh := php / maxf(pmaxhp, 1.0)
 	var C: Dictionary = CLS.get(cls, CLS["warrior"])
 	var g := func(k: String) -> float: return float(t.get(k, 0.0))
@@ -925,6 +928,8 @@ func set_class(c: String) -> void:
 	sk_right = SkData.TREE[c]["right"] if SkData.TREE.has(c) else "power"
 	if eq_cls != "" and eq_cls != c:
 		sk_lv = {}
+		bufs = {}
+		aura = ""
 	cls = c
 	_init_skills()
 	Items.cur_cls = c
@@ -1952,7 +1957,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 		elif ev.keycode >= KEY_F1 and ev.keycode <= KEY_F7:
 			if not ev.shift_pressed:
 				var fi: int = ev.keycode - KEY_F1
-				var fids := sk_ids()
+				var fids := sk_cast_ids()
 				if fi < fids.size() and sk_level(fids[fi]) > 0:
 					sk_right = fids[fi]
 					_class_skills()
@@ -3062,6 +3067,14 @@ func _drop_misc(at: Vector2, is_boss: bool, champ: bool) -> void:
 func _update_loot(dt: float) -> void:
 	for k in pot_cd:
 		pot_cd[k] = maxf(0.0, pot_cd[k] - dt)
+	var bexp := false
+	for bk in bufs.keys():
+		bufs[bk] = float(bufs[bk]) - dt
+		if float(bufs[bk]) <= 0.0:
+			bufs.erase(bk)
+			bexp = true
+	if bexp:
+		recalc()
 	var ai := aoes.size() - 1
 	while ai >= 0:
 		aoes[ai]["t"] -= dt
@@ -3102,6 +3115,44 @@ func ftext(at: Vector2, t: String, col: Color, size: int = 13) -> void:
 	if texts.size() > 60:
 		texts.remove_at(0)
 
+## 強化技・常時効果・オーラの効果を能力に加える（ブラウザ版 recalc の該当部分）
+func _skill_mods(t: Dictionary) -> void:
+	var add := func(k: String, v: float) -> void: t[k] = float(t.get(k, 0.0)) + v
+	for id in bufs:
+		if float(bufs[id]) > 0.0 and SkData.BUFF.has(id):
+			var l := maxi(1, sk_level(id))
+			var m: Dictionary = SkData.BUFF[id]["mods"]
+			for k in m:
+				add.call(k, float(m[k][0]) + float(m[k][1]) * float(l))
+	for id in SkData.PAS:
+		var pl := sk_level(id)
+		if pl > 0 and sk_ids().has(id):
+			var pm: Dictionary = SkData.PAS[id]
+			for k in pm:
+				add.call(k, float(pm[k][0]) + float(pm[k][1]) * float(pl))
+	if sk_ids().has("mastery"):
+		add.call("ed", 8.0 * float(sk_level("mastery")))
+	if sk_ids().has("iron"):
+		add.call("defP", 12.0 * float(sk_level("iron")))
+		add.call("hp", 6.0 * float(sk_level("iron")))
+	if aura != "":
+		var al := sk_level(aura)
+		if al <= 0:
+			aura = ""
+		elif aura == "aurafire":
+			add.call("fireDmg", 3.0 + 2.2 * float(al))
+			add.call("fres", 10.0 + 2.0 * float(al))
+		elif aura == "auracold":
+			add.call("cres", 15.0 + 2.0 * float(al))
+		elif aura == "auralight":
+			add.call("lres", 15.0 + 2.0 * float(al))
+		else:
+			add.call("regen", 1.0 + 0.6 * float(al))
+			add.call("allres", 5.0 + float(al))
+
+func sk_castable(id: String) -> bool:
+	return SkData.SK.has(id) and String(SkData.SK[id]["kind"]) != "passive"
+
 func sk_ok(id: String) -> bool:
 	if not SkData.SK.has(id):
 		return false
@@ -3122,6 +3173,13 @@ func sk_ids() -> Array:
 			out.append(id)
 	sk_cache = out
 	sk_cache_cls = cls
+	return out
+
+func sk_cast_ids() -> Array:
+	var out: Array = []
+	for id in sk_ids():
+		if sk_castable(id):
+			out.append(id)
 	return out
 
 func sk_level(id: String) -> int:
@@ -3160,8 +3218,16 @@ func add_skill(id: String) -> void:
 		msg_text = "%s はレベル %d から覚えられる" % [SkData.SK[id]["n"], int(SkData.SK[id]["req"])]
 		msg_t = 2.0
 		return
-	if int(sk_lv.get(id, 0)) >= 20:
+	var mx: int = int(SkData.MAXLV.get(cls, {}).get(id, 20))
+	if int(sk_lv.get(id, 0)) >= mx:
+		msg_text = "%s はこれ以上上げられない（上限 %d）" % [SkData.SK[id]["n"], mx]
+		msg_t = 2.0
 		return
+	for pq in SkData.PRE.get(id, []):
+		if sk_level(String(pq[0])) < int(pq[1]) and SkData.SK.has(pq[0]):
+			msg_text = "先に %s を Lv%d にする必要がある" % [SkData.SK[pq[0]]["n"], int(pq[1])]
+			msg_t = 2.5
+			return
 	skill_pts -= 1
 	sk_lv[id] = int(sk_lv.get(id, 0)) + 1
 	recalc()
@@ -3177,7 +3243,7 @@ func char_stat_btn(i: int) -> Rect2:
 
 func char_sk_row(i: int) -> Rect2:
 	var pr := char_panel()
-	return Rect2(pr.position.x + 300.0 + float(i / 12) * 276.0, pr.position.y + 58.0 + float(i % 12) * 32.0, 268.0, 29.0)
+	return Rect2(pr.position.x + 300.0 + float(i / 13) * 276.0, pr.position.y + 54.0 + float(i % 13) * 30.0, 268.0, 27.0)
 
 func _char_mouse(p: Vector2, right: bool) -> void:
 	if not char_panel().has_point(p):
@@ -3194,7 +3260,7 @@ func _char_mouse(p: Vector2, right: bool) -> void:
 		if r.has_point(p):
 			if p.x > r.end.x - 30.0:
 				add_skill(ids[i])
-			elif sk_level(ids[i]) > 0:
+			elif sk_level(ids[i]) > 0 and sk_castable(ids[i]):
 				sk_right = ids[i]
 				_class_skills()
 			return
@@ -3247,12 +3313,12 @@ func _class_skills() -> void:
 	if not SkData.TREE.has(cls):
 		return
 	_init_skills()
-	if sk_level(sk_right) <= 0 or not sk_ids().has(sk_right):
+	if sk_level(sk_right) <= 0 or not sk_cast_ids().has(sk_right):
 		sk_right = SkData.TREE[cls]["right"]
 	var e_id: String = sk_right
-	var ids := sk_ids()
+	var ids := sk_cast_ids()
 	for k in range(ids.size() - 1, -1, -1):
-		if sk_level(ids[k]) > 0 and ids[k] != sk_right:
+		if sk_level(ids[k]) > 0 and ids[k] != sk_right and String(SkData.SK[ids[k]]["kind"]) != "aura":
 			e_id = ids[k]
 			break
 	skills = [_mk_sk("attack"), _mk_sk(sk_right), _mk_sk(e_id)]
@@ -3352,6 +3418,24 @@ func _cast(sk: Dictionary, target: Vector2, dir: Vector2, ang: float) -> void:
 	var S: Dictionary = SkData.SK[id]
 	var el := sk_el(id)
 	match String(S["kind"]):
+		"buff":
+			if SkData.BUFF.has(id):
+				var bd: Array = SkData.BUFF[id]["dur"]
+				bufs[id] = float(bd[0]) + float(bd[1]) * float(l)
+				recalc()
+				add_ring(ppos, 1.8, 0.5, col)
+				msg_text = "%s を発動" % String(S["n"])
+				msg_t = 1.5
+		"aura":
+			if aura == id:
+				aura = ""
+				msg_text = "%s を解除" % String(S["n"])
+			else:
+				aura = id
+				msg_text = "%s 発動" % String(S["n"])
+				add_ring(ppos, 3.0, 0.5, Color(1.0, 0.85, 0.56))
+			msg_t = 1.5
+			recalc()
 		"melee":
 			if id == "whirl":
 				var wm := 0.8 + 0.08 * float(l - 1) + 0.04 * float(sk_level("power"))
@@ -3885,7 +3969,7 @@ class Hud extends Control:
 				draw_rect(Rect2(br.position.x, br.position.y + br.size.y * (1.0 - pf), br.size.x, br.size.y * pf), Color(0, 0, 0, 0.62))
 			draw_string(font, br.position + Vector2(4, 13), str(bi + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 0.7, 0.42))
 			draw_string(font, br.position + Vector2(0, br.size.y - 4.0), str(bn), HORIZONTAL_ALIGNMENT_RIGHT, br.size.x - 4.0, 12, Color(1, 1, 1) if bn > 0 else Color(0.5, 0.5, 0.5))
-		var hids: Array = main.sk_ids()
+		var hids: Array = main.sk_cast_ids()
 		for wi in mini(7, hids.size()):
 			var wid: String = hids[wi]
 			var wr := Rect2(ox + 327.2 + float(wi + 1) * 51.2, oy + 627.1, 46.6, 46.6)
