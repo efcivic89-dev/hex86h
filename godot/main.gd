@@ -1150,7 +1150,7 @@ func _spawn_npcs() -> void:
 ## 最高画質用：Blenderで描き込んだ村の部品（assets/hq/）。画像名と、足元の位置・大きさ（等倍ピクセル）
 var hq_meta := {}
 const HQ_VIL := {0: "house0", 1: "house1", 2: "house2", 3: "house3", 5: "house0", 6: "house1", 7: "house2", 8: "house3", 9: "house0", 10: "house1", 12: "house2", 13: "house3",
-	210: "tomb", 212: "tomb", 224: "tree0", 225: "tree1", 226: "tree2", 227: "grave0", 228: "grave1", 229: "grave2", 20: "lamp", 18: "cart"}
+	210: "tomb", 212: "tomb", 227: "grave0", 228: "grave1", 229: "grave2", 20: "lamp", 18: "cart"}
 
 func _hq_tex(i: int) -> Texture2D:
 	if not HQ_VIL.has(i):
