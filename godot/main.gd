@@ -281,6 +281,8 @@ var parts: Array = []  # 火花などの粒子
 var snd: Node = null
 const Snd = preload("res://audio.gd")
 var shop_open := false
+var wp_open := false
+var wps := {1: true}  # 登録済みのワープポイント（階層番号）
 var sell_mode := false
 var shop_stock: Array = []
 var wobjs: Array = []  # 宝箱・祠
@@ -452,6 +454,7 @@ func _ready() -> void:
 		bonus_str = int(sv.get("bs", 0))
 		bonus_dex = int(sv.get("bd", 0))
 		sk_lv = sv.get("skl", {})
+		wps = sv.get("wps", {1: true})
 		bonus_ene = int(sv.get("be", 0))
 		stat_pts = int(sv.get("sp", 0))
 		skill_pts = int(sv.get("kp", 0))
@@ -565,6 +568,9 @@ func enter_floor(f: int) -> void:
 	_spawn_boss()
 	wobjs.clear()
 	shop_open = false
+	wp_open = false
+	if mode == "":
+		wps[floor_no] = true
 	if mode == "":
 		_spawn_npcs()
 		_spawn_wobjs()
@@ -1014,7 +1020,7 @@ func save_game(force_cloud: bool = false) -> void:
 	if testing or max_mode or mode != "":
 		return
 	var t := int(Time.get_unix_time_from_system())
-	var txt := var_to_str({"floor": floor_no, "diff": diff, "cls": cls, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills, "tk": tickets, "lvl": plvl, "xp": pxp, "gold": gold, "pots": pots, "bv": bonus_vit, "be": bonus_ene, "bs": bonus_str, "bd": bonus_dex, "skl": sk_lv, "sp": stat_pts, "kp": skill_pts, "t": t})
+	var txt := var_to_str({"floor": floor_no, "diff": diff, "cls": cls, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills, "tk": tickets, "lvl": plvl, "xp": pxp, "gold": gold, "pots": pots, "bv": bonus_vit, "be": bonus_ene, "bs": bonus_str, "bd": bonus_dex, "skl": sk_lv, "wps": wps, "sp": stat_pts, "kp": skill_pts, "t": t})
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
 		f.store_string(txt)
@@ -1060,6 +1066,7 @@ func apply_save(sv: Dictionary) -> void:
 	bonus_str = int(sv.get("bs", 0))
 	bonus_dex = int(sv.get("bd", 0))
 	sk_lv = sv.get("skl", {})
+	wps = sv.get("wps", {1: true})
 	bonus_ene = int(sv.get("be", 0))
 	stat_pts = int(sv.get("sp", 0))
 	skill_pts = int(sv.get("kp", 0))
@@ -1454,7 +1461,46 @@ func _shop_mouse(p: Vector2) -> bool:
 			return true
 	return true
 
+func wp_pos() -> Vector2:
+	return village_c + Vector2(1.6, 5.8)
+
+func wp_panel() -> Rect2:
+	var vs := get_viewport().get_visible_rect().size
+	return Rect2(vs.x * 0.5 - 280.0, 100.0, 560.0, 440.0)
+
+func wp_row(f: int) -> Rect2:
+	var pr := wp_panel()
+	return Rect2(pr.position.x + 14.0 + float((f - 1) / 9) * 268.0, pr.position.y + 50.0 + float((f - 1) % 9) * 41.0, 262.0, 37.0)
+
+func _wp_mouse(p: Vector2) -> void:
+	if not wp_panel().has_point(p):
+		wp_open = false
+		return
+	for f in range(1, Areas.FLOORS + 1):
+		if wp_row(f).has_point(p):
+			if wps.has(f):
+				wp_open = false
+				if f != floor_no:
+					enter_floor(f)
+					msg_text = "ワープした：%s" % Areas.area(f)[1]
+					msg_t = 2.5
+			else:
+				msg_text = "その場所のワープポイントは、まだ登録していない"
+				msg_t = 2.0
+			return
+
 func _npc_click(g: Vector2) -> bool:
+	if mode == "" and g.distance_to(wp_pos()) < 1.6:
+		if ppos.distance_to(wp_pos()) > 9.0:
+			msg_text = "もっと近づこう"
+			msg_t = 1.5
+		else:
+			wp_open = true
+			inv_open = false
+			quest_open = false
+			char_open = false
+			shop_open = false
+		return true
 	for npc in npcs:
 		if g.distance_to(npc["p"]) < 1.3:
 			if ppos.distance_to(npc["p"]) > 9.0:
@@ -2217,7 +2263,7 @@ func _touch_input(ev: InputEvent) -> void:
 			get_viewport().push_input(mm_)
 			return
 		if ev.pressed:
-			if char_open or inv_open or quest_open or shop_open:
+			if char_open or inv_open or quest_open or shop_open or wp_open:
 				var pm := InputEventMouseButton.new()
 				pm.position = p
 				pm.button_index = MOUSE_BUTTON_LEFT
@@ -2310,6 +2356,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 		elif ev.keycode == KEY_ESCAPE:
 			quest_open = false
 			char_open = false
+			wp_open = false
+			shop_open = false
 		elif ev.keycode == KEY_E:
 			use_skill(2, inv_iso(get_global_mouse_position()))
 		elif ev.keycode == KEY_BRACKETRIGHT:
@@ -2383,7 +2431,7 @@ func _process(dt: float) -> void:
 		if hd < hbest:
 			hbest = hd
 			hover_e = hi
-	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and leap_t <= 0.0 and not (inv_open and inv_panel().has_point(hover_pos)) and not inv_button().has_point(hover_pos) and not (quest_open and quest_panel().has_point(hover_pos)) and not char_open:
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and leap_t <= 0.0 and not (inv_open and inv_panel().has_point(hover_pos)) and not inv_button().has_point(hover_pos) and not (quest_open and quest_panel().has_point(hover_pos)) and not char_open and not wp_open:
 		var g := inv_iso(get_global_mouse_position())
 		if atk_target >= 0 and e_alive[atk_target] == 1:
 			var ep := e_pos[atk_target]
@@ -2533,6 +2581,9 @@ func _inv_mouse(ev: InputEventMouseButton) -> bool:
 		return false
 	if cloud != null and cloud_button().has_point(p):
 		cloud.toggle()
+		return true
+	if wp_open:
+		_wp_mouse(p)
 		return true
 	if char_button().has_point(p):
 		char_open = not char_open
@@ -4837,6 +4888,8 @@ class Hud extends Control:
 			_char(font)
 		if main.shop_open:
 			_shop(font)
+		if main.wp_open:
+			_wp(font)
 		var cn: String = Heroes.CLASSES[main.cls]["name"]
 		draw_string(font, Vector2(x0 + 310, y0 + 24), "職業: " + cn + "  (F1〜F7 / Tab)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.9, 0.85, 0.7))
 		draw_string(font, Vector2(14, 26), "金貨 %dG      FPS %d   敵 %d   倒した数 %d" % [main.gold, int(main.fps_avg), main._alive(), main.kills], HORIZONTAL_ALIGNMENT_LEFT, vs.x - 280.0, 16, Color(0.95, 0.85, 0.55))
@@ -4844,7 +4897,7 @@ class Hud extends Control:
 			draw_rect(Rect2(Vector2.ZERO, vs), Color(0.6, 0.0, 0.0, minf(0.5, main.flash * 1.4)))
 		var ar: Array = Areas.area(main.floor_no)
 		draw_string(font, Vector2(14, 70), "ACT%d %s ・ %s ・ 階層 %d/%d  ［ ］キーで階層移動" % [ar[0], ar[1], Areas.DIFF_N[main.diff], main.floor_no, Areas.FLOORS], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.85, 0.75, 0.5))
-		var panel_up: bool = main.inv_open or main.quest_open or main.char_open
+		var panel_up: bool = main.inv_open or main.quest_open or main.char_open or main.wp_open
 		if main.banner_t > 0.0 and not panel_up:
 			var al: float = minf(1.0, main.banner_t)
 			var bt := "ACT%d　%s" % [ar[0], ar[1]]
@@ -4957,6 +5010,20 @@ class Hud extends Control:
 		draw_string(font, Vector2(pr.position.x + 8, pr.end.y - 68.0), "右クリック／売却モードで持ち物を売る", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.65, 0.55))
 		if tip != null:
 			_tip(font, tip)
+
+	## ワープポイント：登録した場所へ移動する
+	func _wp(font: Font) -> void:
+		var pr: Rect2 = main.wp_panel()
+		draw_rect(pr, Color(0.05, 0.06, 0.09, 0.97))
+		draw_rect(pr, Color(0.35, 0.55, 0.8), false, 3.0)
+		draw_string(font, pr.position + Vector2(18, 32), "ワープポイント ― 行き先を選ぶ", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.6, 0.85, 1.0))
+		for f in range(1, Areas.FLOORS + 1):
+			var r: Rect2 = main.wp_row(f)
+			var ar: Array = Areas.area(f)
+			var on: bool = main.wps.has(f)
+			draw_rect(r, Color(0.1, 0.13, 0.18) if on else Color(0.06, 0.06, 0.07))
+			draw_rect(r, Color(1.0, 0.85, 0.4) if f == main.floor_no else (Color(0.35, 0.55, 0.8) if on else Color(0.2, 0.2, 0.22)), false, 1.5)
+			draw_string(font, r.position + Vector2(10, 24), "ACT%d  %s" % [ar[0], ar[1]] if on else "ACT%d  ？？？" % ar[0], HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 16.0, 14, Color(0.9, 0.95, 1.0) if on else Color(0.4, 0.4, 0.42))
 
 	func _quest(font: Font) -> void:
 		var pr: Rect2 = main.quest_panel()
