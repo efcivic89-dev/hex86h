@@ -61,3 +61,4 @@
 - EV3 horror events (risen/bloodmoon/doll/mirror/parade/eye/crows/horseman) + spirit items (SLチケット/霊馬の手綱/妖精の粉/剣霊の護符, keys 5-8, 呪いの祝福) ported.
 - 池(沼・波紋・葦・鈍足)と時の番人(keeper: 死体巻き戻しAI)を移植。
 - 傭兵(M: 最大3人・7職・回復役・復帰15秒)とオートモード(A: 戦闘のみ/ボス直攻略/オール攻略, BFS経路・ポーション・拾得・宝箱・探索)を移植。
+- 装備画面: 中央にキャラ立ち絵+台座(Diablo2風)、スロット横の文字を廃止しホバーで詳細表示。

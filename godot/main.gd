@@ -8907,6 +8907,21 @@ class Hud extends Control:
 			draw_rect(bb, Color(0.95, 0.78, 0.4), false, 1.5)
 			draw_string(font, bb.position + Vector2(0, 18), "最強装備", HORIZONTAL_ALIGNMENT_CENTER, bb.size.x, 13, Color(1.0, 0.9, 0.6))
 			draw_string(font, o + Vector2(250, 32), "金貨 %dG" % main.gold, HORIZONTAL_ALIGNMENT_RIGHT, 122, 13, Color(0.91, 0.75, 0.42))
+			# 中央：キャラクターの立ち絵（ブラウザ版・Diablo2 と同じ配置）
+			var hc := o + Vector2(193.0, 372.0)
+			draw_set_transform(hc + Vector2(0, -4), 0.0, Vector2(1.0, 0.32))
+			draw_circle(Vector2.ZERO, 92.0, Color(0.42, 0.3, 0.14, 0.16))
+			draw_circle(Vector2.ZERO, 64.0, Color(0.55, 0.4, 0.18, 0.2))
+			draw_circle(Vector2.ZERO, 40.0, Color(0.0, 0.0, 0.0, 0.45))
+			draw_arc(Vector2.ZERO, 70.0, 0.0, TAU, 40, Color(0.5, 0.38, 0.2, 0.5), 1.5)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			var htx: Texture2D = Heroes.sheet(main.cls)
+			if htx != null:
+				var fa := PI * 0.5
+				var ga := atan2((sin(fa) / 16.0 - cos(fa) / 32.0) * 0.5, (cos(fa) / 32.0 + sin(fa) / 16.0) * 0.5)
+				var di := ((int(round(ga / (TAU / float(Heroes.SPR_ND)))) % Heroes.SPR_ND) + Heroes.SPR_ND) % Heroes.SPR_ND
+				var hs := 1.12
+				draw_texture_rect_region(htx, Rect2(hc - Vector2(Heroes.SPR_AX, Heroes.SPR_AY) * hs, Vector2(Heroes.SPR_W, Heroes.SPR_H) * hs), Rect2(0, di * Heroes.SPR_H, Heroes.SPR_W, Heroes.SPR_H))
 			for side in 2:
 				var arr: Array = main.DOLL_L if side == 0 else main.DOLL_R
 				for s in arr:
@@ -8916,21 +8931,8 @@ class Hud extends Control:
 					if s == "shield" and main.eq.has("weapon") and Items.D.RANGED_T.has(String(main.eq["weapon"].get("t", ""))):
 						nm0 = "矢筒"
 					_cell(font, r, it, nm0)
-					var tx := r.end.x + 6.0 if side == 0 else r.position.x - 6.0 - 112.0
-					var al := HORIZONTAL_ALIGNMENT_LEFT if side == 0 else HORIZONTAL_ALIGNMENT_RIGHT
-					if it != null:
-						var ms := "付与 %d" % int(it.get("mods", {}).size())
-						if s == "weapon" and it.has("min"):
-							ms = "ダメージ %d–%d" % [int(it["min"]), int(it["max"])]
-						elif it.has("def"):
-							ms = "防御 %d" % int(it["def"]) + ("　ブロック %d%%" % int(it["blk"]) if it.has("blk") else "")
-						draw_string(font, Vector2(tx, r.position.y + 21), String(it["name"]), al, 112, 12, Items.color_of(it))
-						draw_string(font, Vector2(tx, r.position.y + 38), ms, al, 112, 11, Color(0.66, 0.6, 0.5))
-						if r.has_point(main.hover_pos):
-							tip = it
-					else:
-						draw_string(font, Vector2(tx, r.position.y + 21), nm0, al, 112, 12, Color(0.42, 0.36, 0.28))
-						draw_string(font, Vector2(tx, r.position.y + 38), "未装備", al, 112, 11, Color(0.36, 0.32, 0.26))
+					if it != null and r.has_point(main.hover_pos):
+						tip = it
 			# 中央：職業・レベルと予備セット
 			draw_string(font, o + Vector2(16, 412), "%s　Lv %d" % [String(Heroes.CLASSES[main.cls]["name"]), main.plvl], HORIZONTAL_ALIGNMENT_LEFT, 130, 13, Color(0.9, 0.82, 0.62))
 			draw_string(font, o + Vector2(244, 422), "予備セット (X)", HORIZONTAL_ALIGNMENT_LEFT, 120, 11, Color(0.6, 0.54, 0.44))
