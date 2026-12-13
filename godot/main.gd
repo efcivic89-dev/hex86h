@@ -8744,6 +8744,52 @@ class Weather extends Control:
 
 class Hud extends Control:
 	var main
+	var _marble: Texture2D = null
+	func _marble_tex() -> Texture2D:
+		if _marble != null:
+			return _marble
+		var N := 192
+		var n1 := FastNoiseLite.new()
+		n1.seed = 7
+		n1.frequency = 0.035
+		n1.fractal_octaves = 4
+		var n2 := FastNoiseLite.new()
+		n2.seed = 19
+		n2.frequency = 0.02
+		n2.fractal_octaves = 3
+		var n3 := FastNoiseLite.new()
+		n3.seed = 3
+		n3.frequency = 0.5
+		var i1: Image = n1.get_seamless_image(N, N)
+		var i2: Image = n2.get_seamless_image(N, N)
+		var i3: Image = n3.get_seamless_image(N, N)
+		var im := Image.create(N, N, false, Image.FORMAT_RGB8)
+		for y in N:
+			for x in N:
+				var m: float = i1.get_pixel(x, y).r
+				var v: float = absf(i2.get_pixel(x, y).r - 0.5)
+				var vein: float = 1.0 - smoothstep(0.0, 0.035, v)
+				var vein2: float = 1.0 - smoothstep(0.0, 0.012, absf(i1.get_pixel((x + 40) % N, (y + 90) % N).r - 0.5))
+				var g: float = i3.get_pixel(x, y).r
+				var b: float = 0.62 + (m - 0.5) * 0.7 + (g - 0.5) * 0.12
+				b = b + vein * 0.30 + vein2 * 0.18
+				b = clampf(b, 0.2, 1.0)
+				im.set_pixel(x, y, Color(b * 0.99, b * 0.97, b * 0.94))
+		_marble = ImageTexture.create_from_image(im)
+		return _marble
+	func _stone(r: Rect2, fill: Color, edge: Color, w: float = 2.0, hov: bool = false) -> void:
+		var tint := Color(clampf(fill.r * 1.7 + 0.1, 0.0, 1.0), clampf(fill.g * 1.7 + 0.1, 0.0, 1.0), clampf(fill.b * 1.7 + 0.1, 0.0, 1.0), fill.a)
+		draw_texture_rect(_marble_tex(), r, true, tint)
+		var sz := r.size
+		var bw := minf(3.0, minf(sz.x, sz.y) * 0.18)
+		# 彫り込みの陰影（左上ハイライト、右下シャドウ）
+		draw_rect(Rect2(r.position, Vector2(sz.x, bw)), Color(1, 0.96, 0.86, 0.22 * fill.a))
+		draw_rect(Rect2(r.position, Vector2(bw, sz.y)), Color(1, 0.96, 0.86, 0.14 * fill.a))
+		draw_rect(Rect2(r.position + Vector2(0, sz.y - bw), Vector2(sz.x, bw)), Color(0, 0, 0, 0.42 * fill.a))
+		draw_rect(Rect2(r.position + Vector2(sz.x - bw, 0), Vector2(bw, sz.y)), Color(0, 0, 0, 0.32 * fill.a))
+		draw_rect(r.grow(-bw - 1.0), Color(0, 0, 0, 0.30 * fill.a), false, 1.0)
+		draw_rect(r.grow(-w * 0.5 + 0.5), edge, false, w)
+		draw_rect(r.grow(0.5), Color(0, 0, 0, 0.6 * fill.a), false, 1.0)
 	func _skico(r: Rect2, id: String, mod: Color = Color(1, 1, 1)) -> void:
 		var tx: Texture2D = main.hud_tex("skico")
 		if tx != null:
@@ -8864,41 +8910,33 @@ class Hud extends Control:
 		var y0 := oy + 572.0
 		var hbn: Rect2 = main.ham_btn()
 		var hov_h: bool = hbn.has_point(main.hover_pos)
-		draw_rect(hbn, Color(0.2, 0.14, 0.07, 0.95) if (main.menu_open or hov_h) else Color(0.12, 0.09, 0.07, 0.95))
-		draw_rect(hbn, Color(0.95, 0.78, 0.4) if main.menu_open else Color(0.5, 0.38, 0.2), false, 2.0)
+		_stone(hbn, Color(0.2, 0.14, 0.07, 0.95) if (main.menu_open or hov_h) else Color(0.12, 0.09, 0.07, 0.95), Color(0.95, 0.78, 0.4) if main.menu_open else Color(0.5, 0.38, 0.2), 2.0)
 		for hl in 3:
 			draw_rect(Rect2(hbn.position + Vector2(11, 9 + hl * 7), Vector2(24, 3)), Color(0.95, 0.85, 0.6))
 		if main.stat_pts > 0 or main.skill_pts > 0:
 			draw_circle(hbn.position + Vector2(40, 6), 5.0, Color(1.0, 0.85, 0.2))
 		if main.menu_open:
 			var mp: Rect2 = main.menu_panel()
-			draw_rect(mp, Color(0.06, 0.045, 0.04, 0.97))
-			draw_rect(mp, Color(0.5, 0.38, 0.2), false, 2.0)
+			_stone(mp, Color(0.06, 0.045, 0.04, 0.97), Color(0.5, 0.38, 0.2), 2.0)
 		var cb: Rect2 = main.cloud_button()
 		var on: bool = main.cloud != null and main.cloud.logged_in()
-		draw_rect(cb, Color(0.12, 0.09, 0.07, 0.95))
-		draw_rect(cb, Color(0.3, 0.55, 0.8) if on else Color(0.42, 0.32, 0.18), false, 2.0)
+		_stone(cb, Color(0.12, 0.09, 0.07, 0.95), Color(0.3, 0.55, 0.8) if on else Color(0.42, 0.32, 0.18), 2.0)
 		draw_string(font, cb.position + Vector2(8, 20), "クラウド", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.8, 0.9, 1.0) if on else Color(0.95, 0.88, 0.7))
 		var ib: Rect2 = main.inv_button()
-		draw_rect(ib, Color(0.12, 0.09, 0.07, 0.95))
-		draw_rect(ib, Color(0.42, 0.32, 0.18), false, 2.0)
+		_stone(ib, Color(0.12, 0.09, 0.07, 0.95), Color(0.42, 0.32, 0.18), 2.0)
 		draw_string(font, ib.position + Vector2(8, 20), "持ち物 (I)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.95, 0.88, 0.7))
 		var chb: Rect2 = main.char_button()
 		var pts_left: bool = main.stat_pts > 0 or main.skill_pts > 0
-		draw_rect(chb, Color(0.12, 0.09, 0.07, 0.95))
-		draw_rect(chb, Color(1.0, 0.85, 0.35) if pts_left else Color(0.42, 0.32, 0.18), false, 2.0)
+		_stone(chb, Color(0.12, 0.09, 0.07, 0.95), Color(1.0, 0.85, 0.35) if pts_left else Color(0.42, 0.32, 0.18), 2.0)
 		draw_string(font, chb.position + Vector2(8, 20), "能力・技 (C)" if not pts_left else "能力・技 ＋", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.9, 0.5) if pts_left else Color(0.95, 0.88, 0.7))
 		var mb: Rect2 = main.merc_btn()
-		draw_rect(mb, Color(0.12, 0.09, 0.07, 0.95))
-		draw_rect(mb, Color(0.5, 0.85, 0.6) if main.merc_on.size() > 0 else Color(0.42, 0.32, 0.18), false, 2.0)
+		_stone(mb, Color(0.12, 0.09, 0.07, 0.95), Color(0.5, 0.85, 0.6) if main.merc_on.size() > 0 else Color(0.42, 0.32, 0.18), 2.0)
 		draw_string(font, mb.position + Vector2(8, 20), "傭兵 %d/%d (M)" % [main.merc_on.size(), main.MERC_MAX], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.95, 0.88, 0.7))
 		var ab: Rect2 = main.auto_btn()
-		draw_rect(ab, Color(0.12, 0.09, 0.07, 0.95))
-		draw_rect(ab, Color(1.0, 0.6, 0.25) if main.auto_mode > 0 else Color(0.42, 0.32, 0.18), false, 2.0)
+		_stone(ab, Color(0.12, 0.09, 0.07, 0.95), Color(1.0, 0.6, 0.25) if main.auto_mode > 0 else Color(0.42, 0.32, 0.18), 2.0)
 		draw_string(font, ab.position + Vector2(8, 20), "オート: " + String(main.AUTO_N[main.auto_mode]) + " (A)", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.8, 0.5) if main.auto_mode > 0 else Color(0.95, 0.88, 0.7))
 		var acb: Rect2 = main.acfg_btn()
-		draw_rect(acb, Color(0.12, 0.09, 0.07, 0.95))
-		draw_rect(acb, Color(0.42, 0.32, 0.18), false, 2.0)
+		_stone(acb, Color(0.12, 0.09, 0.07, 0.95), Color(0.42, 0.32, 0.18), 2.0)
 		draw_string(font, acb.position + Vector2(8, 20), "ペット・自動設定 (O)", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.95, 0.88, 0.7))
 		if main.merc_open:
 			_merc_panel(font, vs)
@@ -8923,8 +8961,7 @@ class Hud extends Control:
 				continue
 			var eb: Rect2 = main.evi_btn(ek)
 			var ecol: Color = main.EVI_C[kk]
-			draw_rect(eb, Color(0.07, 0.05, 0.04, 0.85))
-			draw_rect(eb, Color(ecol.r, ecol.g, ecol.b, 0.9 if left > 0.0 else 0.5), false, 1.5)
+			_stone(eb, Color(0.07, 0.05, 0.04, 0.85), Color(ecol.r, ecol.g, ecol.b, 0.9 if left > 0.0 else 0.5), 1.5)
 			draw_string(font, eb.position + Vector2(6, 18), "%d %s ×%d%s" % [ek + 5, String(main.EVI_N[kk]), cnt, ("  %d秒" % int(ceil(left))) if left > 0.0 else ""], HORIZONTAL_ALIGNMENT_LEFT, eb.size.x - 8.0, 11, ecol)
 		if main.p_slc > 0.0:
 			draw_string_outline(font, Vector2(vs.x - 314.0, 292.0), "呪いの祝福 %d秒" % int(ceil(main.p_slc)), HORIZONTAL_ALIGNMENT_RIGHT, 300.0, 12, 3, Color(0, 0, 0, 0.8))
@@ -8948,16 +8985,14 @@ class Hud extends Control:
 				_help_panel(font, vs)
 			else:
 				var pr2 := Rect2(vs.x * 0.5 - 190.0, 170.0, 380.0, 360.0)
-				draw_rect(pr2, Color(0.06, 0.045, 0.04, 0.98))
-				draw_rect(pr2, Color(0.5, 0.38, 0.2), false, 3.0)
+				_stone(pr2, Color(0.06, 0.045, 0.04, 0.98), Color(0.5, 0.38, 0.2), 3.0)
 				draw_string(font, pr2.position + Vector2(0, 50), "一時停止", HORIZONTAL_ALIGNMENT_CENTER, pr2.size.x, 26, Color(0.95, 0.8, 0.5))
 				var muted := AudioServer.is_bus_mute(AudioServer.get_bus_index("Master"))
 				var pn := ["ゲームに戻る", "操作方法", "全画面 ／ ウィンドウ 切替", "音: " + ("OFF" if muted else "ON"), "セーブしてタイトルへ"]
 				for pk in 5:
 					var pb: Rect2 = main.pause_btn(pk)
 					var hov: bool = pb.has_point(main.hover_pos)
-					draw_rect(pb, Color(0.26, 0.18, 0.08) if hov else Color(0.14, 0.1, 0.07))
-					draw_rect(pb, Color(0.95, 0.78, 0.4) if hov else Color(0.5, 0.38, 0.2), false, 2.0)
+					_stone(pb, Color(0.26, 0.18, 0.08) if hov else Color(0.14, 0.1, 0.07), Color(0.95, 0.78, 0.4) if hov else Color(0.5, 0.38, 0.2), 2.0)
 					draw_string(font, pb.position + Vector2(0, 27), pn[pk], HORIZONTAL_ALIGNMENT_CENTER, pb.size.x, 16, Color(0.95, 0.88, 0.7))
 		var cn: String = Heroes.CLASSES[main.cls]["name"]
 		if main.dbg_hud:
@@ -9017,8 +9052,7 @@ class Hud extends Control:
 	## 能力と技の画面（C / S キー）：ブラウザ版と同じく、レベルアップで得たポイントを自分で振る
 	func _char(font: Font) -> void:
 		var pr: Rect2 = main.char_panel()
-		draw_rect(pr, Color(0.06, 0.045, 0.04, 0.97))
-		draw_rect(pr, Color(0.5, 0.38, 0.2), false, 3.0)
+		_stone(pr, Color(0.06, 0.045, 0.04, 0.97), Color(0.5, 0.38, 0.2), 3.0)
 		var o := pr.position
 		# 左：職業・経験値・能力点
 		draw_string(font, o + Vector2(16, 30), "能力", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.95, 0.8, 0.5))
@@ -9051,8 +9085,7 @@ class Hud extends Control:
 			draw_string(font, cr.position + Vector2(64, 46), cdesc[i], HORIZONTAL_ALIGNMENT_LEFT, 66, 9, Color(0.58, 0.52, 0.42))
 			var b: Rect2 = main.char_stat_btn(i)
 			var on: bool = main.stat_pts > 0
-			draw_rect(b, Color(0.3, 0.22, 0.1) if on else Color(0.12, 0.1, 0.08))
-			draw_rect(b, Color(0.9, 0.75, 0.4) if on else Color(0.3, 0.26, 0.2), false, 1.5)
+			_stone(b, Color(0.3, 0.22, 0.1) if on else Color(0.12, 0.1, 0.08), Color(0.9, 0.75, 0.4) if on else Color(0.3, 0.26, 0.2), 1.5)
 			draw_string(font, b.position + Vector2(5, 17), "+", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1.0, 0.9, 0.5) if on else Color(0.4, 0.36, 0.3))
 		# 生命力・マナのバー
 		for bi in 2:
@@ -9142,18 +9175,15 @@ class Hud extends Control:
 	## 商人の店：品物10個（買値は売値の4倍）とポーション。持ち物を右クリックで売る
 	func _shop(font: Font) -> void:
 		var pr: Rect2 = main.shop_panel()
-		draw_rect(pr, Color(0.06, 0.045, 0.04, 0.97))
-		draw_rect(pr, Color(0.5, 0.38, 0.2), false, 3.0)
+		_stone(pr, Color(0.06, 0.045, 0.04, 0.97), Color(0.5, 0.38, 0.2), 3.0)
 		draw_string(font, pr.position + Vector2(10, 24), "行商人ハルド", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.95, 0.8, 0.5))
 		var sb: Rect2 = main.sell_button()
-		draw_rect(sb, Color(0.35, 0.12, 0.08) if main.sell_mode else Color(0.12, 0.1, 0.08))
-		draw_rect(sb, Color(1.0, 0.6, 0.4) if main.sell_mode else Color(0.4, 0.32, 0.2), false, 1.5)
+		_stone(sb, Color(0.35, 0.12, 0.08) if main.sell_mode else Color(0.12, 0.1, 0.08), Color(1.0, 0.6, 0.4) if main.sell_mode else Color(0.4, 0.32, 0.2), 1.5)
 		draw_string(font, sb.position + Vector2(0, 17), "売却中" if main.sell_mode else "売却モード", HORIZONTAL_ALIGNMENT_CENTER, sb.size.x, 12, Color(1.0, 0.85, 0.7))
 		var tip = null
 		var lst: Array = main.shop_list()
 		var bbb: Rect2 = main.bb_button()
-		draw_rect(bbb, Color(0.12, 0.16, 0.22) if main.shop_bb else Color(0.12, 0.1, 0.08))
-		draw_rect(bbb, Color(0.5, 0.75, 1.0) if main.shop_bb else Color(0.4, 0.32, 0.2), false, 1.5)
+		_stone(bbb, Color(0.12, 0.16, 0.22) if main.shop_bb else Color(0.12, 0.1, 0.08), Color(0.5, 0.75, 1.0) if main.shop_bb else Color(0.4, 0.32, 0.2), 1.5)
 		draw_string(font, bbb.position + Vector2(0, 16), ("← 品物に戻る" if main.shop_bb else "買い戻し（%d）" % main.sold.size()), HORIZONTAL_ALIGNMENT_CENTER, bbb.size.x, 12, Color(0.85, 0.92, 1.0))
 		if main.shop_bb and lst.is_empty():
 			draw_string(font, pr.position + Vector2(10, 60), "売った品はここに48時間残る", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.6, 0.56, 0.5))
@@ -9189,21 +9219,18 @@ class Hud extends Control:
 	## ワープポイント：登録した場所へ移動する
 	func _wp(font: Font) -> void:
 		var pr: Rect2 = main.wp_panel()
-		draw_rect(pr, Color(0.05, 0.06, 0.09, 0.97))
-		draw_rect(pr, Color(0.35, 0.55, 0.8), false, 3.0)
+		_stone(pr, Color(0.05, 0.06, 0.09, 0.97), Color(0.35, 0.55, 0.8), 3.0)
 		draw_string(font, pr.position + Vector2(18, 32), "ワープポイント ― 行き先を選ぶ", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.6, 0.85, 1.0))
 		for f in range(1, Areas.FLOORS + 1):
 			var r: Rect2 = main.wp_row(f)
 			var ar: Array = Areas.area(f)
 			var on: bool = main.wps.has(f)
-			draw_rect(r, Color(0.1, 0.13, 0.18) if on else Color(0.06, 0.06, 0.07))
-			draw_rect(r, Color(1.0, 0.85, 0.4) if f == main.floor_no else (Color(0.35, 0.55, 0.8) if on else Color(0.2, 0.2, 0.22)), false, 1.5)
+			_stone(r, Color(0.1, 0.13, 0.18) if on else Color(0.06, 0.06, 0.07), Color(1.0, 0.85, 0.4) if f == main.floor_no else (Color(0.35, 0.55, 0.8) if on else Color(0.2, 0.2, 0.22)), 1.5)
 			draw_string(font, r.position + Vector2(10, 24), "ACT%d  %s" % [ar[0], ar[1]] if on else "ACT%d  ？？？" % ar[0], HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 16.0, 14, Color(0.9, 0.95, 1.0) if on else Color(0.4, 0.4, 0.42))
 
 	func _quest(font: Font) -> void:
 		var pr: Rect2 = main.quest_panel()
-		draw_rect(pr, Color(0.06, 0.045, 0.04, 0.97))
-		draw_rect(pr, Color(0.5, 0.38, 0.2), false, 3.0)
+		_stone(pr, Color(0.06, 0.045, 0.04, 0.97), Color(0.5, 0.38, 0.2), 3.0)
 		var st: Dictionary = main._qst()
 		draw_string(font, pr.position + Vector2(22, 36), "村長エルダ ― 依頼（階層 %d）" % main.floor_no, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.95, 0.8, 0.5))
 		var sub := "「4つの依頼をまとめて受けられる。達成したら全部まとめて受け取れ」" if not st["acc"] else "「進み具合はここで確認できる」"
@@ -9226,13 +9253,11 @@ class Hud extends Control:
 		var names := ["全部受ける", "全部受け取る", "閉じる"]
 		for k in 3:
 			var br: Rect2 = main.quest_btn(k)
-			draw_rect(br, Color(0.16, 0.11, 0.07))
-			draw_rect(br, Color(0.6, 0.45, 0.22), false, 2.0)
+			_stone(br, Color(0.16, 0.11, 0.07), Color(0.6, 0.45, 0.22), 2.0)
 			draw_string(font, br.position + Vector2(0, 26), names[k], HORIZONTAL_ALIGNMENT_CENTER, br.size.x, 16, Color(0.95, 0.88, 0.7))
 	func _help_panel(font: Font, vs: Vector2) -> void:
 		var hr := Rect2(vs.x * 0.5 - 380.0, 90.0, 760.0, 120.0 + float(main.HELP.size()) * 30.0)
-		draw_rect(hr, Color(0.06, 0.045, 0.04, 0.98))
-		draw_rect(hr, Color(0.5, 0.38, 0.2), false, 3.0)
+		_stone(hr, Color(0.06, 0.045, 0.04, 0.98), Color(0.5, 0.38, 0.2), 3.0)
 		draw_string(font, hr.position + Vector2(0, 44), "操作方法", HORIZONTAL_ALIGNMENT_CENTER, hr.size.x, 24, Color(0.95, 0.8, 0.5))
 		for hi in main.HELP.size():
 			var hy := hr.position.y + 86.0 + float(hi) * 30.0
@@ -9253,8 +9278,7 @@ class Hud extends Control:
 				var c: String = Heroes.ORDER[k]
 				var r: Rect2 = main.title_card(k)
 				var hov: bool = r.has_point(main.hover_pos)
-				draw_rect(r, Color(0.13, 0.09, 0.06) if hov else Color(0.07, 0.05, 0.04))
-				draw_rect(r, Color(0.95, 0.78, 0.4) if hov else Color(0.45, 0.34, 0.18), false, 2.0)
+				_stone(r, Color(0.13, 0.09, 0.06) if hov else Color(0.07, 0.05, 0.04), Color(0.95, 0.78, 0.4) if hov else Color(0.45, 0.34, 0.18), 2.0)
 				var tx: Texture2D = Heroes.sheet(c)
 				if tx != null:
 					draw_texture_rect_region(tx, Rect2(r.position + Vector2(25, 6), Vector2(120, 160)), Rect2(0, 0, 192, 256))
@@ -9274,8 +9298,7 @@ class Hud extends Control:
 			var b: Rect2 = main.title_btn(k)
 			var off: bool = k == 1 and sv.is_empty()
 			var hov2: bool = b.has_point(main.hover_pos) and not off
-			draw_rect(b, Color(0.3, 0.2, 0.08) if hov2 else (Color(0.2, 0.13, 0.06) if k == 0 else Color(0.1, 0.075, 0.055)))
-			draw_rect(b, Color(0.95, 0.78, 0.4) if hov2 else (Color(0.25, 0.2, 0.14) if off else Color(0.55, 0.42, 0.22)), false, 2.0)
+			_stone(b, Color(0.3, 0.2, 0.08) if hov2 else (Color(0.2, 0.13, 0.06) if k == 0 else Color(0.1, 0.075, 0.055)), Color(0.95, 0.78, 0.4) if hov2 else (Color(0.25, 0.2, 0.14) if off else Color(0.55, 0.42, 0.22)), 2.0)
 			draw_string(font, b.position + Vector2(0, 32), names[k], HORIZONTAL_ALIGNMENT_CENTER, b.size.x, 17, Color(0.4, 0.36, 0.3) if off else Color(0.97, 0.9, 0.72))
 		if main.help_open:
 			draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, 0.7))
@@ -9283,8 +9306,7 @@ class Hud extends Control:
 	func _ac_panel(font: Font, vs: Vector2) -> void:
 		var pr: Rect2 = main.ac_panel()
 		draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, 0.5))
-		draw_rect(pr, Color(0.06, 0.045, 0.04, 0.98))
-		draw_rect(pr, Color(0.5, 0.38, 0.2), false, 3.0)
+		_stone(pr, Color(0.06, 0.045, 0.04, 0.98), Color(0.5, 0.38, 0.2), 3.0)
 		draw_string(font, pr.position + Vector2(0, 34), "ペット・自動設定", HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, 20, Color(0.95, 0.8, 0.5))
 		for col in 2:
 			var lst: Array = main.AC_L if col == 0 else main.AC_R
@@ -9313,16 +9335,14 @@ class Hud extends Control:
 	func _merc_panel(font: Font, vs: Vector2) -> void:
 		var pr: Rect2 = main.merc_panel()
 		draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, 0.5))
-		draw_rect(pr, Color(0.06, 0.045, 0.04, 0.98))
-		draw_rect(pr, Color(0.5, 0.38, 0.2), false, 3.0)
+		_stone(pr, Color(0.06, 0.045, 0.04, 0.98), Color(0.5, 0.38, 0.2), 3.0)
 		draw_string(font, pr.position + Vector2(0, 38), "傭兵を雇う（最大 %d 人・Lv は自分 −3）" % main.MERC_MAX, HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, 20, Color(0.95, 0.8, 0.5))
 		for k in Heroes.ORDER.size():
 			var c: String = Heroes.ORDER[k]
 			var r: Rect2 = main.merc_row(k)
 			var on: bool = main.merc_on.has(c)
 			var hov: bool = r.has_point(main.hover_pos)
-			draw_rect(r, Color(0.16, 0.2, 0.12) if on else (Color(0.2, 0.14, 0.08) if hov else Color(0.11, 0.08, 0.06)))
-			draw_rect(r, Color(0.5, 0.85, 0.6) if on else Color(0.5, 0.38, 0.2), false, 2.0)
+			_stone(r, Color(0.16, 0.2, 0.12) if on else (Color(0.2, 0.14, 0.08) if hov else Color(0.11, 0.08, 0.06)), Color(0.5, 0.85, 0.6) if on else Color(0.5, 0.38, 0.2), 2.0)
 			var col: Color = main.MERC_CT[c][4]
 			draw_circle(r.position + Vector2(20, 25), 9.0, col)
 			draw_string(font, r.position + Vector2(40, 22), "%s（%s）" % [main.MERC_NM.get(c, c), Heroes.CLASSES[c]["name"]], HORIZONTAL_ALIGNMENT_LEFT, 240, 16, Color(0.97, 0.9, 0.72))
@@ -9362,8 +9382,7 @@ class Hud extends Control:
 	func _inventory(font: Font) -> void:
 		var pr: Rect2 = main.inv_panel()
 		var o := pr.position
-		draw_rect(pr, Color(0.06, 0.045, 0.04, 0.97))
-		draw_rect(pr, Color(0.5, 0.38, 0.2), false, 3.0)
+		_stone(pr, Color(0.06, 0.045, 0.04, 0.97), Color(0.5, 0.38, 0.2), 3.0)
 		draw_line(o + Vector2(386, 50), o + Vector2(386, pr.size.y - 14), Color(0.3, 0.24, 0.14), 1.0)
 		var tip = null
 		if main.stash_open:
@@ -9385,12 +9404,10 @@ class Hud extends Control:
 		else:
 			draw_string(font, o + Vector2(16, 34), "装備", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.9, 0.78, 0.5))
 			var bb: Rect2 = main.best_btn()
-			draw_rect(bb, Color(0.3, 0.2, 0.08))
-			draw_rect(bb, Color(0.95, 0.78, 0.4), false, 1.5)
+			_stone(bb, Color(0.3, 0.2, 0.08), Color(0.95, 0.78, 0.4), 1.5)
 			draw_string(font, bb.position + Vector2(0, 18), "最強装備", HORIZONTAL_ALIGNMENT_CENTER, bb.size.x, 13, Color(1.0, 0.9, 0.6))
 			var tb: Rect2 = main.tidy_btn()
-			draw_rect(tb, Color(0.14, 0.12, 0.06))
-			draw_rect(tb, Color(0.8, 0.65, 0.3), false, 1.5)
+			_stone(tb, Color(0.14, 0.12, 0.06), Color(0.8, 0.65, 0.3), 1.5)
 			draw_string(font, tb.position + Vector2(0, 18), "売却・倉庫へ整理", HORIZONTAL_ALIGNMENT_CENTER, tb.size.x, 12, Color(1.0, 0.9, 0.6))
 			draw_string(font, o + Vector2(250, 32), "金貨 %dG" % main.gold, HORIZONTAL_ALIGNMENT_RIGHT, 122, 13, Color(0.91, 0.75, 0.42))
 			# 中央：キャラクターの立ち絵（ブラウザ版・Diablo2 と同じ配置）
@@ -9471,8 +9488,7 @@ class Hud extends Control:
 		p.x = minf(p.x, vs.x - w - 6.0)
 		p.y = minf(p.y, vs.y - h - 6.0)
 		var ic: Color = Items.color_of(it)
-		draw_rect(Rect2(p, Vector2(w, h)), Color(0.03, 0.02, 0.02, 0.97))
-		draw_rect(Rect2(p, Vector2(w, h)), ic, false, 2.0)
+		_stone(Rect2(p, Vector2(w, h)), Color(0.03, 0.02, 0.02, 0.97), ic, 2.0)
 		draw_string(font, p + Vector2(10, 22), it["name"], HORIZONTAL_ALIGNMENT_LEFT, w - 14, 15, ic)
 		draw_string(font, p + Vector2(10, 40), Items.RAR[it["rar"]]["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, ic.darkened(0.15))
 		for q in ls.size():
