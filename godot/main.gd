@@ -206,6 +206,15 @@ const TRL := 26.0
 const TRC := 2.3
 var boss_c := Vector2.ZERO
 var boss := {}
+var maoes: Array = []  # 敵の範囲攻撃（隕石・毒液・地割れ）：予告のあと落ちる
+## 階層ごとの主（ブラウザ版 AREAS の boss）：[種類, 体力倍, 攻撃倍, 技]
+const BOSS_DEF := [
+	["brute", 4.0, 1.4, ["summon", "quake"]], ["necro", 4.5, 1.4, ["summon", "curse"]], ["zombie", 5.0, 1.7, ["pull", "quake"]],
+	["scorp", 5.0, 1.5, ["spit", "charge"]], ["mummy", 5.0, 1.5, ["curse", "summon"]], ["brute", 5.5, 1.6, ["nova", "pull", "quake"]],
+	["spider", 5.0, 1.5, ["spit", "summon"]], ["brute", 5.0, 1.6, ["pull", "spit", "curse"]], ["mage", 5.0, 1.6, ["meteor", "curse", "summon"]],
+	["wolf", 6.0, 1.6, ["charge", "nova"]], ["necro", 5.5, 1.6, ["summon", "curse", "nova"]], ["skeleton", 5.5, 1.8, ["nova", "summon", "charge"]],
+	["brute", 6.0, 1.7, ["quake", "pull", "meteor"]], ["skeleton", 6.0, 1.9, ["both", "charge", "curse"]], ["brute", 6.5, 2.0, ["both", "summon", "pull", "curse", "quake"]],
+	["wolf", 6.5, 1.8, ["charge", "nova", "meteor"]], ["necro", 6.5, 1.8, ["summon", "curse", "nova"]], ["brute", 7.5, 2.2, ["both", "summon", "pull", "curse", "quake", "meteor"]]]
 var stairs_on := false
 var banner_t := 0.0
 var msgs: Array = []  # 画面中央下のメッセージ履歴 [文, 出した時刻]（ブラウザ版と同じく数行を積む）
@@ -757,22 +766,121 @@ func _draw_village(n: Node2D, behind: bool) -> void:
 
 func _spawn_boss() -> void:
 	var a: Array = Areas.area(floor_no)
-	var mx: float = 1500.0 * float(a[4]) * (1.0 + 0.1 * float(floor_no)) * Areas.DHP[diff]
+	var bd: Array = BOSS_DEF[clampi(floor_no - 1, 0, BOSS_DEF.size() - 1)]
 	var bn: String = a[3]
 	if mode == "cow":
 		bn = "牛王"
-		mx *= 1.6
+		bd = ["cow", 9.0, 1.8, ["charge", "quake", "summon"]]
 	elif mode == "ghost":
 		bn = "幽冥の車掌"
-		mx *= 1.2
-	boss = {"p": boss_c, "hp": mx, "max": mx, "name": bn, "alive": true, "nova": 4.0, "tele": 0.0}
+		bd = ["wraith", 14.0, 2.2, ["curse", "summon", "nova", "pull"]]
+	# makeMon(type, mlvl+2, {boss, hpM, dmgM})
+	var ml := area_lvl + 2
+	var mt: Dictionary = MonData.MT[bd[0]]
+	var ex: Array = MonData.EXT.get(bd[0], [10.0, 30.0, 1.0])
+	var mx: float = round(float(mt["hp"]) * (1.0 + 0.16 * float(ml - 1)) * Areas.DHP[diff] * float(bd[1])) * (3.0 if mode == "ghost" else 1.0)
+	var dm: float = (float(mt["dmg"][0]) + float(mt["dmg"][1])) * 0.5 * (1.0 + 0.07 * float(ml - 1)) * Areas.DDMG[diff] * float(bd[2])
+	boss = {"p": boss_c, "hp": mx, "max": mx, "name": bn, "alive": true, "nova": 4.0, "tele": 0.0, "type": bd[0], "dmg": dm, "spd": float(mt["spd"]) * 1.2,
+		"rng": float(mt["rng"]), "acd": float(mt["cd"]), "cd": 1.0, "ar": float(ex[1]) * (1.0 + float(ml) * 0.06), "sp": bd[3], "spT": rng.randf_range(3.0, 5.0), "cs": "", "own": [],
+		"rew": mode == "" and (floor_no >= 6 or diff > 0), "ml": ml}
+	maoes.clear()
+
+func _maoe(at: Vector2, delay: float, r: float, dm: float, el: String, pois: bool = false) -> void:
+	if not walkable(at.x, at.y):
+		return
+	maoes.append({"p": at, "t": delay, "d0": delay, "r": r, "lo": dm * 0.8, "hi": dm * 1.2, "el": el, "pois": pois})
+
+## 主の技（ブラウザ版 bossSpecial）：炎の輪・隕石・召喚・鎖・呪い・突進・毒液・地割れ
+func boss_special(force: String = "") -> void:
+	var sps: Array = boss["sp"]
+	if sps.is_empty() and force == "":
+		return
+	var sp: String = force if force != "" else String(sps[rng.randi() % sps.size()])
+	if sp == "both":
+		sp = "nova" if rng.randf() < 0.5 else "meteor"
+	var bp: Vector2 = boss["p"]
+	var dm2: float = float(boss["dmg"]) * 2.0
+	var dp := bp.distance_to(ppos)
+	match sp:
+		"nova":
+			var n := 16 if float(boss["hp"]) < float(boss["max"]) * 0.5 else 11
+			var off := rng.randf() * TAU
+			for k in n:
+				eprojs.append({"p": bp, "v": Vector2.from_angle(off + float(k) / float(n) * TAU) * 5.5, "life": 2.4, "dmg": dm2 * 0.35, "t": 0, "el": "fire"})
+			sfx("boom")
+			add_ring(bp, 2.8, 0.4, Color(1.0, 0.48, 0.23))
+		"meteor":
+			for k in 3:
+				_maoe(ppos + Vector2(rng.randf_range(-2.5, 2.5), rng.randf_range(-2.5, 2.5)), 1.3 + float(k) * 0.25, 2.0, dm2 * 0.8, "fire")
+		"summon":
+			var live: Array = []
+			for k in boss["own"]:
+				if e_alive[k] == 1:
+					live.append(k)
+			if live.size() < 8:
+				var fam: Array = []
+				for t in mon_types:
+					if float(MonData.MT[t]["rng"]) == 0.0 and float(MonData.MT[t]["spd"]) > 0.0:
+						fam.append(t)
+				if fam.is_empty():
+					fam = ["zombie"]
+				add_ring(bp, 2.0, 0.6, Color(1.0, 0.55, 0.35))
+				sfx("cast")
+				for k in 3:
+					var a := float(k) * 2.09 + rng.randf()
+					var ni := spawn_enemy(String(fam[rng.randi() % fam.size()]), bp + Vector2.from_angle(a) * 2.0, 1.0)
+					if ni >= 0:
+						live.append(ni)
+				boss["own"] = live
+			else:
+				boss_special("nova")
+		"pull":
+			if dp > 3.0 and p_pull.is_empty() and p_freeze <= 0.0:
+				eprojs.append({"p": bp, "v": (ppos - bp).normalized() * 15.0, "life": 1.2, "dmg": dm2 * 0.25, "t": 0, "el": "phys", "fx": "hook", "own": -1})
+				sfx("swing")
+			else:
+				boss["spT"] = 0.8
+		"curse":
+			spawn_curse(ppos, ["bind", "slow", "amp"][rng.randi() % 3], 1.9)
+		"charge":
+			if dp > 2.5:
+				boss["cs"] = "w"
+				boss["cw"] = 0.75
+				boss["chit"] = false
+				boss["cdir"] = (ppos - bp).normalized()
+				sfx("swing")
+			else:
+				boss["spT"] = 0.8
+		"spit":
+			for k in 4:
+				_maoe(ppos + Vector2(rng.randf_range(-2.8, 2.8), rng.randf_range(-2.8, 2.8)), 1.1 + float(k) * 0.18, 1.5, dm2 * 0.45, "psn", true)
+			sfx("cast")
+		"quake":
+			shake = maxf(shake, 0.15)
+			for ring in 2:
+				for k in 8:
+					var qa := float(k) / 8.0 * TAU + float(ring) * 0.39
+					_maoe(bp + Vector2.from_angle(qa) * (2.2 + float(ring) * 2.4), 0.9 + float(ring) * 0.35 + float(k) * 0.04, 1.25, dm2 * 0.5, "phys")
+			sfx("boom")
 
 func boss_hurt(d: float) -> void:
 	if boss.is_empty() or not boss["alive"]:
 		return
 	boss["hp"] -= d * dmg_mult
+	if boss["hp"] <= 0.0 and boss.get("rew", false):
+		# 時戻し：一度だけ体力4割で蘇る
+		boss["rew"] = false
+		boss["hp"] = round(float(boss["max"]) * 0.4)
+		shake = maxf(shake, 0.6)
+		flash = maxf(flash, 0.3)
+		msg_text = "時が巻き戻る…　ボスが蘇った！"
+		msg_t = 3.5
+		tone("sine", 1000.0, 120.0, 0.8, 0.12)
+		add_ring(boss["p"], 4.0, 0.8, Color(0.62, 0.88, 1.0))
+		return
 	if boss["hp"] <= 0.0:
 		boss["alive"] = false
+		maoes.clear()
 		kills += 1
 		gain_xp(round((8.0 + float(area_lvl + 2) * 4.0) * 12.0))
 		_drop_misc(boss["p"], true, false)
@@ -1004,24 +1112,85 @@ func _update_boss(dt: float) -> void:
 	if not boss.is_empty() and boss["alive"]:
 		var d: Vector2 = ppos - boss["p"]
 		var l := d.length()
-		var k := 1.0 + float(floor_no) * 0.05
-		if l < 16.0 and l > 1.8:
-			var np: Vector2 = boss["p"] + d / l * 2.3 * dt
-			if walkable(np.x, np.y) and not in_vr(np):
-				boss["p"] = np
-		elif l <= 1.8:
-			php = maxf(0.0, php - 7.0 * Areas.DDMG[diff] * (1.0 + 0.07 * float(area_lvl - 1)) * def_k * dt)
-		if boss["tele"] > 0.0:
-			boss["tele"] -= dt
-			if boss["tele"] <= 0.0:
-				add_ring(boss["p"], 5.0, 0.5, Color(1.0, 0.25, 0.15))
-				if ppos.distance_to(boss["p"]) < 5.0:
-					php = maxf(0.0, php - 26.0 * Areas.DDMG[diff] * (1.0 + 0.07 * float(area_lvl - 1)) * def_k)
+		var bp: Vector2 = boss["p"]
+		boss["tele"] = maxf(0.0, float(boss["tele"]) - dt)
+		boss["cd"] = maxf(0.0, float(boss["cd"]) - dt)
+		var cs: String = boss["cs"]
+		if _in_village() or l > 16.0:
+			pass
+		elif cs == "w":
+			boss["cw"] = float(boss["cw"]) - dt
+			if float(boss["cw"]) <= 0.0:
+				boss["cs"] = "d"
+				boss["ct"] = 0.52
+		elif cs == "d":
+			# 突進
+			boss["ct"] = float(boss["ct"]) - dt
+			var np2: Vector2 = bp + Vector2(boss["cdir"]) * 11.5 * dt
+			var ok := walkable(np2.x, np2.y) and not in_vr(np2)
+			if ok:
+				boss["p"] = np2
+			if not boss["chit"] and np2.distance_to(ppos) < 1.7:
+				boss["chit"] = true
+				if mon_roll(float(boss["ar"]) * 1.3, int(boss["ml"])) == "hit":
+					hurt_player(float(boss["dmg"]) * rng.randf_range(0.7, 1.3) * 1.5, "phys")
+				else:
+					ftext(ppos, "回避", Color(0.67, 0.67, 0.67), 12)
+			if float(boss["ct"]) <= 0.0 or not ok:
+				boss["cs"] = "r"
+				boss["cr"] = 0.7
+		elif cs == "r":
+			boss["cr"] = float(boss["cr"]) - dt
+			if float(boss["cr"]) <= 0.0:
+				boss["cs"] = ""
 		else:
-			boss["nova"] -= dt
-			if boss["nova"] <= 0.0 and l < 14.0:
-				boss["nova"] = 5.0
-				boss["tele"] = 1.2
+			boss["spT"] = float(boss["spT"]) - dt
+			if float(boss["spT"]) <= 0.0:
+				boss["spT"] = 3.2 if float(boss["hp"]) < float(boss["max"]) * 0.5 else 5.0
+				boss_special()
+			var br: float = boss["rng"]
+			if br > 0.0 and l < br * 0.85 and l > 2.2:
+				# 遠距離型の主：間合いで弾を撃つ
+				if float(boss["cd"]) <= 0.0:
+					boss["cd"] = float(boss["acd"])
+					boss["tele"] = 0.3
+					eprojs.append({"p": bp, "v": d / l * 7.0, "life": 2.4, "dmg": float(boss["dmg"]) * rng.randf_range(0.7, 1.3), "t": 0, "el": "fire" if String(boss["type"]) == "mage" else "cold"})
+					sfx("cast")
+			elif l > 1.9:
+				var np: Vector2 = bp + d / l * float(boss["spd"]) * dt
+				if walkable(np.x, bp.y) and not in_vr(Vector2(np.x, bp.y)):
+					bp.x = np.x
+				if walkable(bp.x, np.y) and not in_vr(Vector2(bp.x, np.y)):
+					bp.y = np.y
+				boss["p"] = bp
+			elif float(boss["cd"]) <= 0.0:
+				boss["cd"] = float(boss["acd"])
+				boss["tele"] = 0.3
+				var r := mon_roll(float(boss["ar"]), int(boss["ml"]))
+				if r == "hit":
+					hurt_player(float(boss["dmg"]) * rng.randf_range(0.7, 1.3), "phys")
+				else:
+					ftext(ppos, "ブロック" if r == "block" else "回避", Color(0.67, 0.67, 0.67), 12)
+	# 敵の範囲攻撃：予告の輪 → 着弾
+	var mi := maoes.size() - 1
+	while mi >= 0:
+		var ma: Dictionary = maoes[mi]
+		ma["t"] = float(ma["t"]) - dt
+		if float(ma["t"]) <= 0.0:
+			var mcol: Color = EL_COL.get(ma["el"], Color(0.9, 0.75, 0.43)) if String(ma["el"]) != "phys" else Color(0.9, 0.75, 0.43)
+			add_ring(ma["p"], float(ma["r"]), 0.4, mcol)
+			sparks(ma["p"], mcol, 18, 5.0)
+			sfx("boom")
+			shake = maxf(shake, 0.2)
+			if not _in_village() and ppos.distance_to(ma["p"]) <= float(ma["r"]):
+				var md := rng.randf_range(float(ma["lo"]), float(ma["hi"]))
+				hurt_player(md, "phys" if ma["pois"] else String(ma["el"]))
+				if ma["pois"]:
+					poison_player(md)
+			maoes.remove_at(mi)
+		mi -= 1
+	if php <= 0.0:
+		_player_die()
 	# 村の癒し手：近づくと回復
 	if npcs.size() > 2 and ppos.distance_to(npcs[2]["p"]) < 2.8:
 		php = minf(pmaxhp, php + pmaxhp * 0.25 * dt)
@@ -2269,9 +2438,9 @@ func spawn_enemy(tname: String, at: Vector2, hp_m: float, tr = null, src: int = 
 	return idx
 
 ## 呪い（呪術師）：足元に印が出て、約1秒後にその場にいると掛かる
-func spawn_curse(at: Vector2, kind: String) -> void:
-	curses.append({"p": at, "kind": kind, "t": 1.05})
-	add_ring(at, 1.55, 1.05, Color(0.75, 0.35, 1.0) if kind == "bind" else (Color(0.56, 0.84, 1.0) if kind == "slow" else Color(1.0, 0.48, 0.54)))
+func spawn_curse(at: Vector2, kind: String, r: float = 1.55) -> void:
+	curses.append({"p": at, "kind": kind, "t": 1.05, "r": r})
+	add_ring(at, r, 1.05, Color(0.75, 0.35, 1.0) if kind == "bind" else (Color(0.56, 0.84, 1.0) if kind == "slow" else Color(1.0, 0.48, 0.54)))
 	sfx("cast")
 
 func _update_curses(dt: float) -> void:
@@ -2282,7 +2451,7 @@ func _update_curses(dt: float) -> void:
 		if float(c["t"]) <= 0.0:
 			curses.remove_at(ci)
 			sparks(c["p"], Color(0.75, 0.35, 1.0), 14, 4.5)
-			if not _in_village() and ppos.distance_to(c["p"]) <= 1.55:
+			if not _in_village() and ppos.distance_to(c["p"]) <= float(c.get("r", 1.55)):
 				var kind: String = c["kind"]
 				if kind == "bind":
 					if p_cimm > 0.0 or p_freeze > 0.0:
@@ -3588,10 +3757,11 @@ func _update_player(dt: float) -> void:
 		# 鎖で敵の手前まで引きずられる
 		var pi2: int = p_pull["i"]
 		p_pull["t"] = float(p_pull["t"]) - dt
-		if e_alive[pi2] == 0 or float(p_pull["t"]) <= 0.0 or e_pos[pi2].distance_to(ppos) < 1.3:
+		var pto: Vector2 = (boss["p"] if (not boss.is_empty() and boss["alive"]) else ppos) if pi2 < 0 else e_pos[pi2]
+		if (pi2 >= 0 and e_alive[pi2] == 0) or float(p_pull["t"]) <= 0.0 or pto.distance_to(ppos) < (2.0 if pi2 < 0 else 1.3):
 			p_pull = {}
 		else:
-			var pd := (e_pos[pi2] - ppos).normalized() * 9.0 * dt
+			var pd := (pto - ppos).normalized() * 9.0 * dt
 			if walkable(ppos.x + pd.x, ppos.y):
 				ppos.x += pd.x
 			if walkable(ppos.x, ppos.y + pd.y):
@@ -3808,7 +3978,7 @@ func _update_enemies(dt: float) -> void:
 				ftext(ppos + Vector2(0, -0.3), "鈍足", Color(0.81, 0.91, 0.82), 12)
 			elif pfx == "hook":
 				var ho: int = pr["own"]
-				if e_alive[ho] == 1 and not _in_village():
+				if (ho < 0 or e_alive[ho] == 1) and not _in_village():
 					hurt_player(float(pr["dmg"]), "phys")
 					if p_freeze <= 0.0:
 						p_pull = {"i": ho, "t": 1.25}
@@ -4060,8 +4230,8 @@ func draw_actors(n: Node2D) -> void:
 		else:
 			var pfx2 := String(pr.get("fx", ""))
 			var pc := Color(0.9, 0.95, 0.9) if pfx2 == "web" else (Color(0.82, 0.82, 0.88) if pfx2 == "hook" else (Color(0.4, 0.9, 0.75) if String(pr.get("el", "")) == "cold" else (Color(0.7, 0.4, 1.0) if tn == "hexer" else Color(1.0, 0.5, 0.2))))
-			if pfx2 == "hook" and e_alive[int(pr["own"])] == 1:
-				n.draw_line(iso(e_pos[int(pr["own"])]) + Vector2(0, -22), pp, Color(0.7, 0.7, 0.76, 0.8), 1.5)
+			if pfx2 == "hook" and (int(pr["own"]) < 0 or e_alive[int(pr["own"])] == 1):
+				n.draw_line(iso(e_pos[int(pr["own"])] if int(pr["own"]) >= 0 else boss["p"]) + Vector2(0, -22), pp, Color(0.7, 0.7, 0.76, 0.8), 1.5)
 			n.draw_circle(pp, 13.0, Color(pc.r, pc.g, pc.b, 0.22))
 			n.draw_circle(pp, 6.5, Color(pc.r, pc.g, pc.b, 0.75))
 			n.draw_circle(pp, 3.0, Color(1, 1, 1, 0.95))
@@ -5640,7 +5810,16 @@ func _draw_stall(n: Node2D, wp: Vector2, col: Color) -> void:
 
 func _draw_boss(n: Node2D, font: Font) -> void:
 	var bc := iso(boss["p"])
-	if boss["tele"] > 0.0:
+	for ma in maoes:
+		# 範囲攻撃の予告（縮む輪）
+		var mk: float = clampf(float(ma["t"]) / maxf(float(ma["d0"]), 0.01), 0.0, 1.0)
+		var mc: Color = EL_COL.get(ma["el"], Color(0.9, 0.75, 0.43)) if String(ma["el"]) != "phys" else Color(0.9, 0.75, 0.43)
+		n.draw_set_transform(iso(ma["p"]), 0.0, Vector2(1.0, 0.5))
+		n.draw_circle(Vector2.ZERO, float(ma["r"]) * 45.25, Color(mc.r, mc.g, mc.b, 0.10 + 0.08 * sin(t_total * 16.0)))
+		n.draw_arc(Vector2.ZERO, float(ma["r"]) * 45.25, 0.0, TAU, 40, Color(mc.r, mc.g, mc.b, 0.85), 2.0)
+		n.draw_arc(Vector2.ZERO, float(ma["r"]) * 45.25 * mk, 0.0, TAU, 40, Color(1, 1, 1, 0.6), 1.5)
+		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if false:
 		n.draw_set_transform(bc, 0.0, Vector2(1.0, 0.5))
 		n.draw_circle(Vector2.ZERO, 5.0 * 45.25, Color(1.0, 0.2, 0.1, 0.18 + 0.12 * sin(t_total * 20.0)))
 		n.draw_arc(Vector2.ZERO, 5.0 * 45.25, 0.0, TAU, 64, Color(1.0, 0.3, 0.1, 0.9), 3.0)
