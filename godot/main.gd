@@ -232,6 +232,9 @@ const WX_MSG := {"rain": "雨が降り出した…", "storm": "空が裂け、�
 var mus_t := 0.0     # BGM の場面判定の間隔
 var mus_cmb := 0.0   # 戦闘曲を続ける残り秒
 var mus_boss := false
+var ills: Array = []      # 恐怖の幻影（近づいてきて消える影）
+var dread_t := 0.0
+var dk_cd := 0.0          # 暗闇を次に使えるまで
 var traps: Array = []     # 罠 {p, k(F=炎 S=棘 G=毒霧), s, st, fired}
 var decals: Array = []    # 血痕 {p, r, a, s}
 var maoes: Array = []  # 敵の範囲攻撃（隕石・毒液・地割れ）：予告のあと落ちる
@@ -588,6 +591,8 @@ func _ready() -> void:
 		quest_open = true
 		quest_accept_all()
 		kills += 30
+	elif test_ui == "fence":
+		ppos = Vector2(float(vrect.position.x) + 3.5, float(vrect.get_center().y) + 0.5)
 	elif test_ui == "tp":
 		ppos = ppos + Vector2(8, 0)
 		use_portal()
@@ -737,6 +742,8 @@ func enter_floor(f: int) -> void:
 	wobjs.clear()
 	traps.clear()
 	decals.clear()
+	ills.clear()
+	dread_t = 0.0
 	shop_open = false
 	wp_open = false
 	if mode == "":
@@ -846,7 +853,7 @@ func _spawn_boss() -> void:
 	var dm: float = (float(mt["dmg"][0]) + float(mt["dmg"][1])) * 0.5 * (1.0 + 0.07 * float(ml - 1)) * Areas.DDMG[diff] * float(bd[2])
 	boss = {"p": boss_c, "hp": mx, "max": mx, "name": bn, "alive": true, "nova": 4.0, "tele": 0.0, "type": bd[0], "dmg": dm, "spd": float(mt["spd"]) * 1.2,
 		"rng": float(mt["rng"]), "acd": float(mt["cd"]), "cd": 1.0, "ar": float(ex[1]) * (1.0 + float(ml) * 0.06), "sp": bd[3], "spT": rng.randf_range(3.0, 5.0), "cs": "", "own": [],
-		"rew": mode == "" and (floor_no >= 6 or diff > 0), "ml": ml}
+		"rew": mode == "" and (floor_no >= 6 or diff > 0), "ml": ml, "dkk": (["dread", "blackout"] if floor_no >= 9 else (["dread"] if floor_no >= 4 else [])), "dks": {}}
 	maoes.clear()
 
 func _maoe(at: Vector2, delay: float, r: float, dm: float, el: String, pois: bool = false) -> void:
@@ -945,6 +952,9 @@ func boss_hurt(d: float) -> void:
 	if boss["hp"] <= 0.0:
 		boss["alive"] = false
 		maoes.clear()
+		if blackout_t > 1.4:
+			blackout_t = 1.4
+			msg_text = "闇が晴れていく…"
 		kills += 1
 		gain_xp(round((8.0 + float(area_lvl + 2) * 4.0) * 12.0))
 		_drop_misc(boss["p"], true, false)
@@ -1218,6 +1228,8 @@ func _update_boss(dt: float) -> void:
 			if float(boss["cr"]) <= 0.0:
 				boss["cs"] = ""
 		else:
+			if not boss["dkk"].is_empty():
+				_dark_tick(boss["dks"], boss["dkk"], dt, l)
 			boss["spT"] = float(boss["spT"]) - dt
 			if float(boss["spT"]) <= 0.0:
 				boss["spT"] = 3.2 if float(boss["hp"]) < float(boss["max"]) * 0.5 else 5.0
@@ -1835,6 +1847,64 @@ func _update_music(dt: float) -> void:
 		m = "boss" if (bossn or (mus_boss and mus_cmb > 0.0)) else ("combat" if mus_cmb > 0.0 else ("village" if (_in_village() and mode == "") else "dungeon"))
 	snd.set_mood(m)
 
+## 闇の力（ブラウザ版 darkTick）：主や一部の敵が、暗闇(blackout)や幻影(dread)を呼ぶ
+func _dark_tick(st: Dictionary, kinds: Array, sdt: float, d: float) -> void:
+	st["dk"] = float(st.get("dk", rng.randf_range(4.0, 9.0))) - sdt
+	if float(st["dk"]) > 0.0 or d > 12.0 or _in_village():
+		return
+	var k: String = kinds[rng.randi() % kinds.size()]
+	if k == "blackout":
+		if blackout_t > 0.0 or dk_cd > t_total:
+			st["dk"] = 3.0
+			return
+		blackout_t = 6.5
+		dk_cd = t_total + 24.0
+		st["dk"] = rng.randf_range(18.0, 26.0)
+		msg_text = "光が…喰われていく"
+		msg_t = 3.0
+		tone("sawtooth", 110.0, 24.0, 2.8, 0.12)
+		tone("sine", 55.0, 30.0, 3.0, 0.12)
+		shake = maxf(shake, 0.3)
+	else:
+		if dread_t > 0.0:
+			st["dk"] = 4.0
+			return
+		dread_t = 5.0
+		st["dk"] = rng.randf_range(14.0, 20.0)
+		for q in 6:
+			var a := rng.randf() * TAU
+			ills.append({"p": ppos + Vector2.from_angle(a) * rng.randf_range(6.0, 9.0), "t": 0.0, "sp": rng.randf_range(2.2, 3.2), "ph": rng.randf() * 6.0})
+		msg_text = "耳元で、囁き声がする…"
+		msg_t = 3.0
+		tone("sine", 620.0, 180.0, 1.2, 0.03)
+		tone("triangle", 260.0, 90.0, 1.6, 0.03)
+
+func _update_ills(dt: float) -> void:
+	dread_t = maxf(0.0, dread_t - dt)
+	var k := ills.size() - 1
+	while k >= 0:
+		var il: Dictionary = ills[k]
+		il["t"] = float(il["t"]) + dt
+		var d: Vector2 = ppos - il["p"]
+		if d.length() > 1.2:
+			il["p"] = il["p"] + d.normalized() * float(il["sp"]) * dt
+		if float(il["t"]) > 7.0 or d.length() <= 1.2:
+			ills.remove_at(k)
+		k -= 1
+
+func _draw_ills(n: Node2D) -> void:
+	for il in ills:
+		var c := iso(il["p"])
+		var al := clampf(minf(float(il["t"]) / 0.8, (7.0 - float(il["t"])) / 1.2), 0.0, 1.0) * 0.6
+		var sw := sin(t_total * 3.0 + float(il["ph"])) * 3.0
+		n.draw_set_transform(c, 0.0, Vector2(1.0, 0.45))
+		n.draw_circle(Vector2.ZERO, 12.0, Color(0, 0, 0, 0.35 * al))
+		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		n.draw_colored_polygon(PackedVector2Array([c + Vector2(-9, 0), c + Vector2(-7 + sw, -34), c + Vector2(0, -50), c + Vector2(7 + sw, -34), c + Vector2(9, 0)]), Color(0.04, 0.02, 0.07, al))
+		n.draw_circle(c + Vector2(sw, -52), 7.0, Color(0.04, 0.02, 0.07, al))
+		n.draw_circle(c + Vector2(sw - 2.5, -53), 1.3, Color(0.85, 0.7, 1.0, al))
+		n.draw_circle(c + Vector2(sw + 2.5, -53), 1.3, Color(0.85, 0.7, 1.0, al))
+
 func _update_traps() -> void:
 	var dm := 6.0 + float(area_lvl) * 2.2
 	for tp in traps:
@@ -1855,6 +1925,7 @@ func _update_traps() -> void:
 			tp["fired"] = false
 
 func _draw_ground_fx(n: Node2D) -> void:
+	_draw_ills(n)
 	if mode == "cave":
 		_draw_portal(n, cave_exit, Color(0.7, 0.6, 1.0))
 	for dc in decals:
@@ -2827,6 +2898,11 @@ func _enemy_ai(i: int, kind: int, sdt: float, d: float) -> bool:
 		e_st[i] = {}
 	var st: Dictionary = e_st[i]
 	var p := e_pos[i]
+	var tn0: String = mon_types[e_type[i]]
+	if tn0 == "wraith":
+		_dark_tick(st, ["dread"], sdt, d)
+	elif tn0 == "faceless":
+		_dark_tick(st, ["blackout"], sdt, d)
 	if kind == 4:
 		if float(st.get("fuse", 0.0)) > 0.0:
 			st["fuse"] = float(st["fuse"]) - sdt
@@ -3150,6 +3226,21 @@ func _trait_tick(i: int, tr: Dictionary, sdt: float, dist: float) -> void:
 	elif tr.has("regen"):
 		tr["_t"] = 1.0
 		e_hp[i] = minf(e_max[i], e_hp[i] + e_max[i] * 0.03)
+
+func _fence_post(n: Node2D, at: Vector2, h: float, big: bool) -> void:
+	var w := 7.0 if big else 4.2
+	n.draw_set_transform(at + Vector2(3, 1), 0.0, Vector2(1.0, 0.4))
+	n.draw_circle(Vector2.ZERO, 5.0, Color(0, 0, 0, 0.28))
+	n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var c0 := Color(0.33, 0.32, 0.36) if big else Color(0.29, 0.23, 0.17)
+	var c1 := Color(0.16, 0.16, 0.19) if big else Color(0.12, 0.086, 0.063)
+	var tip := 9.0 if big else 12.0
+	var pts := PackedVector2Array([at + Vector2(-w, 0), at + Vector2(-w, -h), at + Vector2(0, -h - tip), at + Vector2(w, -h), at + Vector2(w, 0)])
+	n.draw_polygon(pts, PackedColorArray([c0, c0, c0.lerp(c1, 0.5), c1, c1]))
+	pts.append(pts[0])
+	n.draw_polyline(pts, Color(0, 0, 0, 0.92), 1.1)
+	if not big:
+		n.draw_line(at + Vector2(-1, -2), at + Vector2(-1, -h), Color(1, 1, 1, 0.06), 1.0)
 
 # ---------- 空間グリッド（当たり判定の高速化） ----------
 func _rebuild_grid() -> void:
@@ -3663,6 +3754,7 @@ func _process(dt: float) -> void:
 	_update_portal(dt)
 	_update_gate(dt)
 	_update_weather(dt)
+	_update_ills(dt)
 	_update_music(dt)
 	_update_train(dt)
 	_update_events(dt)
@@ -4452,27 +4544,48 @@ func draw_actors(n: Node2D) -> void:
 	var vc := iso(village_c)
 	var wood := Color(0.36, 0.23, 0.12)
 	var wood2 := Color(0.52, 0.35, 0.18)
+	# 柵と門（ブラウザ版 OBJ2.fence）：尖った杭・横木2本・門柱の篝火・所々に髑髏と提灯・門の結界
+	var fi := 0
 	for f in fence:
 		var fc: Vector2i = f
+		fi += 1
+		if absf(float(fc.x) - ppos.x) + absf(float(fc.y) - ppos.y) > 44.0:
+			continue
 		var pc := iso(Vector2(fc.x + 0.5, fc.y + 0.5))
 		for nb in [Vector2i(1, 0), Vector2i(0, 1)]:
 			if fence_set.has(fc + nb):
 				var pn := iso(Vector2(fc.x + nb.x + 0.5, fc.y + nb.y + 0.5))
-				n.draw_line(pc + Vector2(0, -9), pn + Vector2(0, -9), wood, 3.0)
-				n.draw_line(pc + Vector2(0, -17), pn + Vector2(0, -17), wood2, 3.0)
-		n.draw_line(pc, pc + Vector2(0, -24), wood, 5.0)
-		n.draw_line(pc + Vector2(-1, 0), pc + Vector2(-1, -24), wood2, 1.5)
+				for hh in [16.0, 34.0]:
+					n.draw_line(pc + Vector2(0, -hh), pn + Vector2(0, -hh), Color(0.094, 0.067, 0.047), 2.4)
+				n.draw_line(pc + Vector2(0, -17), pn + Vector2(0, -17), Color(1, 1, 1, 0.07), 0.8)
+				_fence_post(n, (pc + pn) * 0.5, 38.0 + float((fi * 7) % 7), false)
+		var by_gate := false
+		for nb in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			if gates.has(fc + nb):
+				by_gate = true
+		if by_gate:
+			_fence_post(n, pc, 78.0, true)
+			var gfl := 0.8 + 0.2 * sin(t_total * 9.0 + float(fi))
+			n.draw_circle(pc + Vector2(0, -94), 14.0 * gfl, Color(1.0, 0.59, 0.24, 0.22))
+			n.draw_circle(pc + Vector2(0, -90), 4.4 * gfl, Color(1.0, 0.69, 0.25))
+		else:
+			_fence_post(n, pc, 54.0 + float((fi * 13) % 9), false)
+			if fi % 9 == 4:
+				n.draw_circle(pc + Vector2(0, -74), 5.0, Color(0.85, 0.82, 0.75))
+				n.draw_rect(Rect2(pc + Vector2(-3, -75.5), Vector2(2.2, 2.6)), Color(0.07, 0.05, 0.03))
+				n.draw_rect(Rect2(pc + Vector2(0.8, -75.5), Vector2(2.2, 2.6)), Color(0.07, 0.05, 0.03))
+			elif fi % 7 == 2:
+				n.draw_line(pc + Vector2(0, -56), pc + Vector2(0, -62), Color(0.07, 0.05, 0.03), 1.0)
+				n.draw_rect(Rect2(pc + Vector2(-3, -62), Vector2(6, 7)), Color(1.0, 0.7, 0.35))
+				n.draw_circle(pc + Vector2(0, -59), 11.0, Color(1.0, 0.67, 0.27, 0.2 + 0.05 * sin(t_total * 6.0 + float(fi))))
 	for g in gates:
 		var gc: Vector2i = g
-		var near_fence := false
-		for nb in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-			if fence_set.has(gc + nb):
-				near_fence = true
-		if near_fence:
-			var gp := iso(Vector2(gc.x + 0.5, gc.y + 0.5))
-			n.draw_line(gp, gp + Vector2(0, -36), wood, 6.0)
-			n.draw_circle(gp + Vector2(0, -40), 4.5, Color(1.0, 0.7, 0.25, 0.55 + 0.25 * sin(t_total * 6.0 + gp.x)))
-			n.draw_circle(gp + Vector2(0, -40), 2.2, Color(1.0, 0.9, 0.5))
+		var gp := iso(Vector2(gc.x + 0.5, gc.y + 0.5))
+		var gpu := 0.5 + 0.5 * sin(t_total * 2.2 + float(gc.x + gc.y))
+		n.draw_set_transform(gp, 0.0, Vector2(1.0, 0.5))
+		n.draw_arc(Vector2.ZERO, 22.0, 0.0, TAU, 28, Color(0.59, 0.43, 1.0, 0.25 + 0.15 * gpu), 2.0)
+		n.draw_circle(Vector2.ZERO, 30.0, Color(0.55, 0.39, 1.0, 0.05 + 0.03 * gpu))
+		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# 壁の松明（ブラウザ版と同じく、壁の一部に灯る）
 	var tcl := Color(AMB[floor_no - 1][5] / 255.0, AMB[floor_no - 1][6] / 255.0, AMB[floor_no - 1][7] / 255.0)
 	for tp in torches:
