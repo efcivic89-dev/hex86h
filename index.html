@@ -1892,7 +1892,7 @@ function revive(){
 }
 const BELT=[{t:'hp',k:'1',c:'#e23a2a',rg:'255,80,70',n:'生命'},{t:'mp',k:'2',c:'#3f70ff',rg:'90,140,255',n:'マナ'},{t:'rj',k:'3',c:'#b05cff',rg:'190,110,255',n:'活力'},{t:'big',k:'4',c:'#ff8a3a',rg:'255,150,70',n:'大生命'}];
 const PNAME={hp:'生命',mp:'マナ',rj:'活力',big:'大生命'};
-const POTMAX=99;
+const POTMAX=999;
 function potPrice(t){return t==='hp'?25+P.lvl*7:t==='mp'?30+P.lvl*7:t==='rj'?70+P.lvl*14:55+P.lvl*12;}
 function drinkPot(t){
   if(P.dead)return;const n=P.pot[t]||0;
@@ -7221,12 +7221,12 @@ function petUpdate(dt){
   if(!P||P.dead||G.state==='title')return;petInit();const p=HZ.pt;
   const dx=P.x-p.x,dy=P.y-p.y,d=Math.hypot(dx,dy);
   p.cd-=dt;if(p.tg&&(G.items.indexOf(p.tg)<0||!P.pet.on))p.tg=null;
-  if(P.pet.on&&!p.tg&&p.cd<=0){p.cd=.3;let best=null,bd=1e9;for(const it of G.items){if(it.t<.5)continue;const dd=dst(P.x,P.y,it.x,it.y);if(dd>P.pet.rng||dd>=bd)continue;if(!petPass(it))continue;best=it;bd=dd;}p.tg=best;}
+  if(P.pet.on&&!p.tg&&p.cd<=0){p.cd=.06;let best=null,bd=1e9;for(const it of G.items){if(it.t<.5)continue;const dd=dst(P.x,P.y,it.x,it.y);if(dd>P.pet.rng||dd>=bd)continue;if(!petPass(it))continue;best=it;bd=dd;}p.tg=best;}
   let tx,ty,sp;
-  if(p.tg){tx=p.tg.x;ty=p.tg.y;sp=11;}else{const a=G.t*.8;tx=P.x-.9+Math.cos(a)*.5;ty=P.y-.9+Math.sin(a)*.5;sp=d>6?18:Math.min(8,d*3.2);}
+  if(p.tg){tx=p.tg.x;ty=p.tg.y;sp=Math.max(24,Math.hypot(tx-p.x,ty-p.y)*5);}else{const a=G.t*.8;tx=P.x-.9+Math.cos(a)*.5;ty=P.y-.9+Math.sin(a)*.5;sp=d>6?30:Math.min(8,d*3.2);}
   const ex=tx-p.x,ey=ty-p.y,ed=Math.hypot(ex,ey)||1;const st=Math.min(ed,sp*dt);p.x+=ex/ed*st;p.y+=ey/ed*st;
   if(d>16){p.x=P.x;p.y=P.y;}
-  if(p.tg&&ed<.5){const it=p.tg;p.tg=null;if(G.items.indexOf(it)>=0&&petPass(it)){pickUp(it);ADD();w2s(p.x,p.y);glow(SX,SY-18,24,'160,220,255',.8);NRM();p.msgT=.8;}}
+  if(p.tg&&ed<.85){const it=p.tg;p.tg=null;p.cd=0;if(G.items.indexOf(it)>=0&&petPass(it)){pickUp(it);ADD();w2s(p.x,p.y);glow(SX,SY-18,24,'160,220,255',.8);NRM();p.msgT=.8;}}
 }
 function drawPet(){
   if(!P||G.state==='title'||!HZ.pt||!P.pet)return;const p=HZ.pt;w2s(p.x,p.y);const t=G.t,bob=Math.sin(t*3)*3,x=SX,y=SY-24+bob;

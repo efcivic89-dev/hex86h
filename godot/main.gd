@@ -403,10 +403,19 @@ const MERC_CT := {"warrior": [1.5, 1.0, 0.75, 0.0, Color(1.0, 0.85, 0.5)], "assa
 	"archer": [0.85, 1.05, 0.8, 9.0, Color(0.7, 1.0, 0.6)], "mage": [0.7, 1.5, 1.1, 8.5, Color(0.6, 0.8, 1.0)],
 	"necromancer": [0.85, 1.15, 1.0, 8.0, Color(0.7, 0.5, 1.0)], "warlock": [0.85, 1.3, 1.0, 8.5, Color(1.0, 0.5, 0.25)],
 	"healer": [1.05, 0.7, 1.0, 7.5, Color(1.0, 0.95, 0.6)]}
+# 傭兵の技：[名前, 種類, 習得Lv, 威力倍率, 範囲, クールダウン秒]  種類: self=自分中心の範囲 tgt=敵の位置に範囲 single=単体 multi=連続 chain=連鎖 heal=味方回復 buff=味方の攻撃強化
+const MERC_SK := {
+	"warrior": [["旋風斬", "self", 1, 1.6, 2.6, 5.0], ["大地割り", "self", 8, 2.2, 3.4, 10.0], ["戦吼", "buff", 12, 1.35, 0.0, 22.0], ["渾身の一撃", "single", 16, 4.2, 0.0, 9.0]],
+	"mage": [["火球", "tgt", 1, 2.0, 1.9, 3.5], ["氷結波", "self", 6, 1.7, 3.6, 8.0], ["連鎖電撃", "chain", 10, 1.9, 0.0, 7.0], ["メテオ", "tgt", 15, 5.0, 2.8, 14.0]],
+	"healer": [["癒しの光", "heal", 1, 0.3, 0.0, 6.0], ["聖なる光", "tgt", 5, 1.9, 2.0, 7.0], ["祝福", "buff", 9, 1.25, 0.0, 24.0], ["聖域", "tgt", 14, 3.6, 3.0, 13.0]],
+	"archer": [["三連射", "multi", 1, 1.2, 3.0, 4.0], ["爆裂矢", "tgt", 7, 2.6, 2.0, 8.0], ["矢の雨", "tgt", 12, 3.2, 3.2, 13.0]],
+	"assassin": [["急所突き", "single", 1, 2.6, 0.0, 4.0], ["毒刃", "multi", 6, 1.3, 2.0, 7.0], ["影の舞", "self", 11, 2.4, 2.8, 9.0]],
+	"necromancer": [["骨の槍", "single", 1, 2.3, 0.0, 3.0], ["死の霧", "tgt", 7, 2.1, 2.6, 9.0], ["生命吸収", "single", 12, 2.2, 0.0, 8.0]],
+	"warlock": [["地獄の矢", "single", 1, 2.3, 0.0, 3.0], ["業火", "tgt", 6, 2.3, 2.2, 8.0], ["虚無の裂け目", "tgt", 13, 4.4, 3.2, 13.0]]}
 # ---- 自動設定（ペット・拾う物・自動整理）----
 var acfg := {"pet": true, "prng": 9, "eqonly": false,
 	"pk_gold": true, "pk_pot": true, "pk_normal": false, "pk_magic": true, "pk_rare": true, "pk_unique": true, "pk_set": true, "pk_elite": true, "pk_class": true, "goldMin": 0,
-	"always": true, "autopts": true, "equip": true, "sell": true, "stash": true, "sellN": true, "sellM": true, "sellR": false, "sellAllN": false, "sellLv": 7}
+	"always": true, "autopts": true, "autoskill": true, "equip": true, "sell": true, "stash": true, "sellN": true, "sellM": true, "sellR": false, "sellAllN": false, "sellLv": 7}
 var acfg_open := false
 var pet_p := Vector2.ZERO
 var pet_tg = null
@@ -418,7 +427,7 @@ const AC_LV := [3, 5, 7, 10, 15]
 const AC_L := [["#ペット「ともしび」"], ["pet", "ペットを有効にする", "t"], ["prng", "拾う範囲（マス）", "s"], ["eqonly", "今装備できる物だけ拾う", "t"],
 	["#拾う物（ペット・オート共通）"], ["pk_gold", "金貨", "t"], ["goldMin", "金貨は最低額以上", "c"], ["pk_pot", "ポーション", "t"], ["pk_normal", "通常（白）装備", "t"], ["pk_magic", "魔法（青）装備", "t"],
 	["pk_rare", "レア（黄）装備", "t"], ["pk_unique", "ユニーク", "t"], ["pk_set", "セット", "t"], ["pk_elite", "エリート", "t"], ["pk_class", "職業専用", "t"]]
-const AC_R := [["#自動整理（約3秒ごと）"], ["always", "オート中以外も自動整理する", "t"], ["equip", "良い装備を拾ったら自動で交換", "t"], ["autopts", "オート中は能力・技を自動で振る", "t"], ["sell", "弱い装備を自動売却", "t"],
+const AC_R := [["#自動整理（約3秒ごと）"], ["always", "オート中以外も自動整理する", "t"], ["equip", "良い装備を拾ったら自動で交換", "t"], ["autopts", "オート中は能力・技を自動で振る", "t"], ["autoskill", "オート中は覚えた技を自動で使い分ける", "t"], ["sell", "弱い装備を自動売却", "t"],
 	["stash", "セット以上は倉庫へ", "t"], ["#自動売却の対象（弱い物だけ）"], ["sellN", "白（通常）", "t"], ["sellM", "青（魔法）", "t"], ["sellR", "黄（レア）", "t"], ["sellAllN", "白は全部売る", "t"], ["sellLv", "弱い基準（装備Lvが −n 以下）", "c"]]
 var auto_mode := 0          # 0=OFF 1=戦闘のみ 2=ボス直攻略 3=オール攻略
 const AUTO_N := ["OFF", "戦闘のみ", "ボス直攻略", "オール攻略"]
@@ -3351,6 +3360,7 @@ func pot_price(t: String) -> int:
 var menu_open := false   # 左上の三本線メニュー
 var merc_gear := {}     # 傭兵クラス別の装備 {クラス: {スロット: アイテム}}
 var mg_t := 0.0
+var au_last := {}       # オート中に技を最後に使った時刻 {id: t_total}
 var ui_hold := false     # UIが押下を受け取った間は移動に回さない
 var kb_move := false     # 矢印キー移動中
 
@@ -3462,7 +3472,7 @@ func _shop_mouse(p: Vector2) -> bool:
 			if gold < pp:
 				msg_text = "金貨が足りない"
 				msg_t = 1.5
-			elif int(pots[t]) < 99:
+			elif int(pots[t]) < 999:
 				gold -= pp
 				pots[t] = int(pots[t]) + 1
 			return true
@@ -6899,7 +6909,7 @@ func _update_loot(dt: float) -> void:
 				gold += int(l["amt"])
 				loot.remove_at(i)
 				sfx("gold")
-			elif int(pots[l["type"]]) < 99:
+			elif int(pots[l["type"]]) < 999:
 				pots[l["type"]] = int(pots[l["type"]]) + 1
 				msg_text = "%sのポーションを拾った" % POT_N[l["type"]]
 				sfx("pick")
@@ -7960,7 +7970,7 @@ func pk_ok(it: Dictionary) -> bool:
 func pk_ok_loot(l: Dictionary) -> bool:
 	if l["kind"] == "gold":
 		return bool(acfg["pk_gold"]) and int(l["amt"]) >= int(acfg["goldMin"])
-	return bool(acfg["pk_pot"]) and int(pots[l["type"]]) < 99
+	return bool(acfg["pk_pot"]) and int(pots[l["type"]]) < 999
 
 func _update_pet(dt: float) -> void:
 	if not bool(acfg["pet"]) or title_open or php <= 0.0:
@@ -7979,7 +7989,7 @@ func _update_pet(dt: float) -> void:
 		if not still:
 			pet_tg = null
 	if pet_tg == null and pet_cd <= 0.0:
-		pet_cd = 0.3
+		pet_cd = 0.06
 		var bd := 1e9
 		var rngp := float(acfg["prng"])
 		var has_slot := bag.find(null) >= 0
@@ -7998,16 +8008,17 @@ func _update_pet(dt: float) -> void:
 	var dp := pet_p.distance_to(ppos)
 	if pet_tg != null:
 		to = pet_tg["p"]
-		sp = 11.0
+		sp = maxf(24.0, pet_p.distance_to(to) * 5.0)
 	elif dp > 6.0:
-		sp = 18.0
+		sp = 30.0
 	var ev := to - pet_p
 	var ed := ev.length()
 	if ed > 0.01:
 		pet_p += ev / ed * minf(ed, sp * dt)
-	if pet_tg != null and ed < 0.5:
+	if pet_tg != null and ed < 0.85:
 		var tg = pet_tg
 		pet_tg = null
+		pet_cd = 0.0
 		if tg.has("item"):
 			var slot := bag.find(null)
 			if slot >= 0 and pk_ok(tg["item"]):
@@ -8025,7 +8036,7 @@ func _update_pet(dt: float) -> void:
 					if tg["kind"] == "gold":
 						gold += int(tg["amt"])
 						sfx("gold")
-					elif int(pots[tg["type"]]) < 99:
+					elif int(pots[tg["type"]]) < 999:
 						pots[tg["type"]] = int(pots[tg["type"]]) + 1
 						sfx("pick")
 					loot.remove_at(li)
@@ -8200,7 +8211,7 @@ func _merc_make(c: String, idx: int) -> Dictionary:
 		merc_gear[c] = {}
 	var gm: float = 1.0 + _merc_gear_pow(merc_gear[c]) / 300.0
 	return {"cls": c, "name": MERC_NM.get(c, c), "lv": lv, "p": _safe_pos(ppos + Vector2(1.4 + float(idx), 0.8 - float(idx))), "hp": hp * gm, "max": hp * gm, "dm": dm * gm, "dm0": dm, "mx0": hp, "eqm": merc_gear[c],
-		"cd": 0.5, "acd": float(ct[2]), "rng": float(ct[3]), "face": 0.0, "mv": 0, "sw": 0.0, "dead": false, "rev": 0.0, "hit": 0.0, "hcd": 1.0, "ph": rng.randf() * 6.0}
+		"scd": {}, "bf": 0.0, "cd": 0.5, "acd": float(ct[2]), "rng": float(ct[3]), "face": 0.0, "mv": 0, "sw": 0.0, "dead": false, "rev": 0.0, "hit": 0.0, "hcd": 1.0, "ph": rng.randf() * 6.0}
 
 func _merc_spawn_all() -> void:
 	mact.clear()
@@ -8376,11 +8387,143 @@ func _merc_auto_gear() -> void:
 			msg_t = 2.5
 			sfx("equip")
 
+## 傭兵が覚えている技（レベルで自動習得）
+func _merc_known(a: Dictionary) -> Array:
+	var out: Array = []
+	for k in MERC_SK.get(a["cls"], []):
+		if int(a["lv"]) >= int(k[2]):
+			out.append(k)
+	return out
+
+func _merc_levelup(a: Dictionary) -> void:
+	var lv := merc_level()
+	if lv <= int(a["lv"]):
+		return
+	var before := _merc_known(a).size()
+	a["lv"] = lv
+	var ct: Array = MERC_CT[a["cls"]]
+	a["mx0"] = (70.0 + float(lv) * 15.0) * float(ct[0]) * (1.0 + 0.15 * float(diff))
+	a["dm0"] = (7.0 + float(lv) * 2.2) * float(ct[1]) * (1.0 + 0.2 * float(diff))
+	_merc_apply_gear(a)
+	var kn := _merc_known(a)
+	if kn.size() > before:
+		msg_text = "%s が『%s』を習得した" % [a["name"], kn[kn.size() - 1][0]]
+		msg_t = 3.0
+		ftext(a["p"], "習得！", ct[4], 14)
+
+## 技の自動発動：状況（敵の数・味方の体力）で最良の技を選ぶ。使ったら true
+func _merc_cast(a: Dictionary, tgt: int, tboss: bool, tp: Vector2) -> bool:
+	var sks := _merc_known(a)
+	if sks.is_empty():
+		return false
+	var scd: Dictionary = a["scd"]
+	var ap: Vector2 = a["p"]
+	var ct: Array = MERC_CT[a["cls"]]
+	var nn_t := query(tp, 2.6).size() + (2 if tboss else 0)
+	var nn_s := query(ap, 3.0).size()
+	var worst := php / maxf(1.0, pmaxhp)
+	for m in mact:
+		if not m["dead"]:
+			worst = minf(worst, float(m["hp"]) / maxf(1.0, float(m["max"])))
+	var bi := -1
+	var bsc := 0.0
+	for k in sks.size():
+		var sk: Array = sks[k]
+		if float(scd.get(k, 0.0)) > 0.0:
+			continue
+		var sc := 0.0
+		match String(sk[1]):
+			"heal":
+				sc = 6.0 if worst < 0.5 else (2.5 if worst < 0.7 else 0.0)
+			"buff":
+				sc = 3.0 if float(a["bf"]) <= 0.0 and (nn_s + nn_t) > 0 else 0.0
+			"self":
+				sc = float(sk[3]) * (0.4 + 0.4 * float(nn_s)) if nn_s >= 2 or (tboss and ap.distance_to(tp) < float(sk[4])) else 0.0
+			"tgt":
+				sc = float(sk[3]) * (0.5 + 0.3 * float(nn_t))
+			"chain", "multi", "single":
+				sc = float(sk[3]) * (0.6 + 0.1 * float(nn_t))
+		if sc > bsc:
+			bsc = sc
+			bi = k
+	if bi < 0:
+		return false
+	var s: Array = sks[bi]
+	scd[bi] = float(s[5])
+	var sl: int = 1 + (int(a["lv"]) - int(s[2])) / 6
+	var dmg: float = float(a["dm"]) * float(s[3]) * (1.0 + 0.08 * float(sl - 1)) * rng.randf_range(0.9, 1.15)
+	var col: Color = ct[4]
+	a["cd"] = float(a["acd"]) * 0.8
+	a["sw"] = 0.3
+	ftext(ap + Vector2(0, -0.6), String(s[0]), col, 13)
+	sfx("cast")
+	match String(s[1]):
+		"self":
+			hit_circle(ap, float(s[4]), dmg, 1.2 if String(s[0]) == "氷結波" else 0.0)
+			add_ring(ap, float(s[4]), 0.4, col)
+		"tgt":
+			hit_circle(tp, float(s[4]), dmg)
+			add_ring(tp, float(s[4]), 0.45, col)
+			sparks(tp, col, 8, 3.0)
+			if float(a["rng"]) > 0.0:
+				beams.append({"a": ap, "b": tp, "t": 0.15, "col": col})
+		"single":
+			if tboss:
+				boss_hurt(dmg)
+			elif tgt >= 0:
+				hurt(tgt, dmg)
+			ftext(tp, str(int(dmg)), col, 13)
+			sparks(tp, col, 6, 3.0)
+			if float(a["rng"]) > 0.0:
+				beams.append({"a": ap, "b": tp, "t": 0.15, "col": col})
+			if String(s[0]) == "生命吸収":
+				a["hp"] = minf(float(a["max"]), float(a["hp"]) + dmg * 0.4)
+		"multi":
+			for h in 3:
+				if tboss:
+					boss_hurt(dmg)
+				elif tgt >= 0 and e_alive[tgt] == 1:
+					hurt(tgt, dmg)
+			ftext(tp, str(int(dmg * 3.0)), col, 13)
+			beams.append({"a": ap, "b": tp, "t": 0.15, "col": col})
+			sparks(tp, col, 6, 3.0)
+		"chain":
+			var hit := 0
+			var last := tp
+			for e in query(tp, 5.0):
+				if hit >= 4:
+					break
+				hurt(e, dmg)
+				beams.append({"a": last, "b": e_pos[e], "t": 0.18, "col": col})
+				last = e_pos[e]
+				hit += 1
+			beams.append({"a": ap, "b": tp, "t": 0.15, "col": col})
+		"heal":
+			var amt: float = pmaxhp * float(s[3])
+			if php < pmaxhp * 0.9:
+				php = minf(pmaxhp, php + amt)
+				add_ring(ppos, 1.8, 0.5, col)
+			for m in mact:
+				if not m["dead"]:
+					m["hp"] = minf(float(m["max"]), float(m["hp"]) + float(m["max"]) * float(s[3]))
+					add_ring(m["p"], 1.3, 0.4, col)
+		"buff":
+			for m in mact:
+				if not m["dead"]:
+					m["bf"] = 10.0
+					add_ring(m["p"], 1.4, 0.5, col)
+			msg_text = "%s の『%s』！ 傭兵の攻撃が上がった" % [a["name"], s[0]]
+			msg_t = 2.0
+	return true
+
 func _update_mercs(dt: float) -> void:
 	mg_t -= dt
 	if mg_t <= 0.0:
 		mg_t = 4.0
 		_merc_auto_gear()
+		for mm0 in mact:
+			if not mm0["dead"]:
+				_merc_levelup(mm0)
 	for a in mact:
 		var ct: Array = MERC_CT[a["cls"]]
 		if a["dead"]:
@@ -8393,6 +8536,9 @@ func _update_mercs(dt: float) -> void:
 				msg_text = "%s が戦線に復帰した" % a["name"]
 				msg_t = 2.0
 			continue
+		for kk in a["scd"].keys():
+			a["scd"][kk] = float(a["scd"][kk]) - dt
+		a["bf"] = float(a["bf"]) - dt
 		a["cd"] = float(a["cd"]) - dt
 		a["hit"] = float(a["hit"]) - dt
 		a["hcd"] = float(a["hcd"]) - dt
@@ -8440,9 +8586,11 @@ func _update_mercs(dt: float) -> void:
 				_merc_step(a, dv / maxf(td, 0.01), 5.2, dt)
 				ap = a["p"]
 			elif float(a["cd"]) <= 0.0:
+				if _merc_cast(a, tgt, tboss, tp):
+					continue
 				a["cd"] = a["acd"]
 				a["sw"] = 0.25
-				var dmg: float = float(a["dm"]) * rng.randf_range(0.8, 1.2)
+				var dmg: float = float(a["dm"]) * rng.randf_range(0.8, 1.2) * (1.3 if float(a["bf"]) > 0.0 else 1.0)
 				if float(a["rng"]) > 0.0:
 					beams.append({"a": ap, "b": tp, "t": 0.12, "col": ct[4]})
 				if tboss:
@@ -8585,6 +8733,96 @@ func _auto_follow() -> void:
 	ptarget = wp
 	moving = true
 
+## オート中の技選び：覚えている技の中から、状況（敵の数・自分の体力・強化の有無）で最良のものを選ぶ
+func _auto_pick_skill(tp: Vector2, dist: float, n_near: int, big: bool) -> String:
+	var best := ""
+	var bs := 0.5
+	var hpr: float = php / maxf(1.0, pmaxhp)
+	for id in sk_cast_ids():
+		var sid := String(id)
+		var lv := sk_level(sid)
+		if lv <= 0:
+			continue
+		var K := String(SkData.SK[sid]["kind"])
+		var mc := sk_mana(sid, lv)
+		if pmp < mc + 2.0:
+			continue
+		var since: float = t_total - float(au_last.get(sid, -99.0))
+		var sc := 0.0
+		match K:
+			"buff":
+				if float(bufs.get(sid, 0.0)) > 1.0 or not SkData.BUFF.has(sid):
+					continue
+				sc = 3.2 if n_near > 0 else (1.5 if hpr < 0.6 else -1.0)
+			"aura":
+				if aura != "" or since < 20.0:
+					continue
+				sc = 1.6
+			"heal":
+				sc = 6.0 if hpr < 0.45 else (2.2 if hpr < 0.7 else -5.0)
+			"tele", "raise", "cexp":
+				continue
+			"skelwar":
+				sc = 2.0 if since > 25.0 else -1.0
+			"leap":
+				sc = 1.2 if dist > 4.0 and dist < 7.0 else -2.0
+			"cry":
+				sc = 1.4 + 0.4 * float(n_near) if n_near >= 3 else -1.0
+			"quake", "nova":
+				sc = 1.6 + 0.5 * float(n_near) if dist <= 3.4 else -2.0
+			"melee":
+				if sid == "whirl":
+					sc = 1.4 + 0.55 * float(n_near) if dist <= 2.6 else -2.0
+				else:
+					sc = 1.8 + 0.1 * float(lv) if dist <= 2.2 else -2.0
+			"curse":
+				sc = 1.6 if (big and since > 6.0) else -1.0
+			_:
+				# 遠距離系（矢・弾・光柱・隕石・ビームなど）
+				if dist > 12.0:
+					continue
+				sc = 1.7 + 0.1 * float(lv) + 0.35 * float(n_near) + (0.6 if big else 0.0)
+				if K == "meteor" or K == "zone" or K == "smite" or K == "divine":
+					sc += 0.3 * float(n_near)
+		if since < 2.5 and K != "heal":
+			sc -= 1.4
+		if sc > bs:
+			bs = sc
+			best = sid
+	return best
+
+## 戦闘中の補助技（回復・強化・オーラ）：敵が近くにいれば射程に関わらず使う
+func _auto_support() -> bool:
+	if cds[1] > 0.0:
+		return false
+	var hpr: float = php / maxf(1.0, pmaxhp)
+	for id in sk_cast_ids():
+		var sid := String(id)
+		var lv := sk_level(sid)
+		if lv <= 0:
+			continue
+		var K := String(SkData.SK[sid]["kind"])
+		if not (K == "heal" or K == "buff" or K == "aura"):
+			continue
+		if pmp < sk_mana(sid, lv) + 2.0:
+			continue
+		var since: float = t_total - float(au_last.get(sid, -99.0))
+		var ok := false
+		match K:
+			"heal":
+				ok = hpr < 0.55
+			"buff":
+				ok = SkData.BUFF.has(sid) and float(bufs.get(sid, 0.0)) < 1.0 and since > 3.0
+			"aura":
+				ok = aura == "" and since > 20.0
+		if ok:
+			sk_right = sid
+			_class_skills()
+			au_last[sid] = t_total
+			use_skill(1, ppos + Vector2(1, 0))
+			return true
+	return false
+
 func _update_auto(dt: float) -> void:
 	if auto_mode == 0 or php <= 0.0 or _in_village() or merc_open:
 		return
@@ -8632,13 +8870,27 @@ func _update_auto(dt: float) -> void:
 	if have:
 		atk_target = tgt
 		var dist := ppos.distance_to(tp)
-		if dist <= attack_range():
+		if _auto_support():
+			return
+		var nn := query(ppos, 3.5).size()
+		var bigt := tgt < 0 or (e_mod[tgt] > 0)
+		var pick := _auto_pick_skill(tp, dist, nn, bigt) if bool(acfg.get("autoskill", true)) else ""
+		var can_hit: bool = dist <= attack_range() or (pick != "" and dist <= (9.0 if not Heroes.CLASSES[cls]["melee"] else 3.4))
+		if pick != "" and dist <= 12.0 and cds[1] <= 0.0:
+			can_hit = can_hit or ["meteor", "zone", "smite", "divine", "proj", "arrow", "beam", "chain", "gx"].has(String(SkData.SK[pick]["kind"]))
+		if can_hit:
 			moving = false
-			var sk1: Dictionary = skills[1]
-			if cds[1] <= 0.0 and pmp >= float(sk1["mp"]) * (1.0 if sk1.get("kind", "") == "w" else 0.2) + 5.0 and sk1.get("kind", "") != "heal":
+			if pick != "" and cds[1] <= 0.0:
+				sk_right = pick
+				_class_skills()
+				au_last[pick] = t_total
 				use_skill(1, tp)
 			else:
-				use_skill(0, tp)
+				var sk1: Dictionary = skills[1]
+				if pick == "" and cds[1] <= 0.0 and not bool(acfg.get("autoskill", true)) and pmp >= float(sk1["mp"]) * (1.0 if sk1.get("kind", "") == "w" else 0.2) + 5.0 and sk1.get("kind", "") != "heal":
+					use_skill(1, tp)
+				else:
+					use_skill(0, tp)
 		else:
 			_auto_goto(tp, true)
 		return
