@@ -206,6 +206,13 @@ const TRL := 26.0
 const TRC := 2.3
 var boss_c := Vector2.ZERO
 var boss := {}
+var pause_open := false   # 一時停止（Esc）
+var help_open := false    # 操作方法（H）
+var chests_n := 0         # 開けた宝箱の数（クエスト用）
+const HELP := [["左クリック", "移動 ／ 敵を攻撃 ／ 村人・倉庫・ワープポイントを使う（長押しで移動し続ける）"], ["右クリック", "右ボタンの技を使う"], ["E", "もう一つの技を使う"],
+	["F1〜F7", "技を右ボタンに登録（能力・技の画面で行をクリックしても同じ）"], ["1〜4 ／ Q ／ W", "ベルトのポーション（1生命・2マナ・3活力・4大生命。Q=生命 W=マナ）"],
+	["I ／ C ／ S", "持ち物 ／ 能力 ／ 技"], ["X", "武器セットの切替（持ち物で Shift+クリックで予備に装備）"], ["T", "タウンポータルの巻物を使う"], ["G", "切符を使う（牛の牧場）"],
+	["Tab", "職業の切替"], ["Esc", "画面を閉じる ／ 一時停止"], ["H", "この操作方法"], ["F9", "FPS などの表示"]]
 var maoes: Array = []  # 敵の範囲攻撃（隕石・毒液・地割れ）：予告のあと落ちる
 ## 階層ごとの主（ブラウザ版 AREAS の boss）：[種類, 体力倍, 攻撃倍, 技]
 const BOSS_DEF := [
@@ -532,6 +539,7 @@ func _ready() -> void:
 		bag.resize(BAG_N)
 		alt = sv.get("alt", {})
 		sw = int(sv.get("sw", 0))
+		chests_n = int(sv.get("chn", 0))
 		stash = sv.get("stash", [])
 		stash.resize(BAG_N)
 		sold = sv.get("sold", [])
@@ -546,6 +554,10 @@ func _ready() -> void:
 	if test_ui == "cloud":
 		cloud.toggle()
 	_test_setup()
+	if test_ui == "pause":
+		pause_open = true
+	elif test_ui == "help":
+		help_open = true
 	if test_ui == "quest":
 		quest_open = true
 		quest_accept_all()
@@ -1297,7 +1309,7 @@ func save_game(force_cloud: bool = false) -> void:
 	if testing or max_mode or mode != "":
 		return
 	var t := int(Time.get_unix_time_from_system())
-	var txt := var_to_str({"floor": floor_no, "diff": diff, "cls": cls, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills, "tk": tickets, "lvl": plvl, "xp": pxp, "gold": gold, "pots": pots, "bv": bonus_vit, "be": bonus_ene, "bs": bonus_str, "bd": bonus_dex, "skl": sk_lv, "wps": wps, "sp": stat_pts, "kp": skill_pts, "alt": alt, "sw": sw, "stash": stash, "sold": sold, "t": t})
+	var txt := var_to_str({"floor": floor_no, "diff": diff, "cls": cls, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills, "tk": tickets, "lvl": plvl, "xp": pxp, "gold": gold, "pots": pots, "bv": bonus_vit, "be": bonus_ene, "bs": bonus_str, "bd": bonus_dex, "skl": sk_lv, "wps": wps, "sp": stat_pts, "kp": skill_pts, "alt": alt, "sw": sw, "chn": chests_n, "stash": stash, "sold": sold, "t": t})
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
 		f.store_string(txt)
@@ -1331,6 +1343,7 @@ func apply_save(sv: Dictionary) -> void:
 	bag.resize(BAG_N)
 	alt = sv.get("alt", {})
 	sw = int(sv.get("sw", 0))
+	chests_n = int(sv.get("chn", 0))
 	stash = sv.get("stash", [])
 	stash.resize(BAG_N)
 	sold = sv.get("sold", [])
@@ -1478,27 +1491,34 @@ func _qst() -> Dictionary:
 	return qs[k]
 
 func quest_need(i: int) -> int:
-	return [18 + floor_no * 2, 3 + floor_no / 4, 1 + (1 if floor_no >= 8 else 0), 1][i]
+	return [16 + floor_no * 2, 3, 1 + (1 if floor_no >= 8 else 0), 1][i]
 
 func quest_prog(i: int) -> int:
 	var st := _qst()
 	if i == 0:
 		return mini(kills - int(st["k0"]), quest_need(0)) if st["acc"] else 0
 	if i == 1:
-		return mini(picks - int(st["p0"]), quest_need(1)) if st["acc"] else 0
+		return mini(chests_n - int(st.get("c0", 0)), quest_need(1)) if st["acc"] else 0
 	if i == 2:
 		return mini(sp_kills - int(st["s0"]), quest_need(2)) if st["acc"] else 0
 	return 1 if (st["acc"] and st["bd"]) else 0
 
 func quest_text(i: int) -> String:
 	var a: Array = Areas.area(floor_no)
-	return ["魔物を%d体倒す", "アイテムを%d個拾う", "影の者を%d体倒す", a[3] + " を倒す"][i] % ([quest_need(i)] if i < 3 else [])
+	return ["この辺りに湧く魔物を%d体倒す", "打ち捨てられた宝箱を%d個開ける", "影の者を%d体倒す", a[3] + " を倒す"][i] % ([quest_need(i)] if i < 3 else [])
 
 func quest_title(i: int) -> String:
-	return ["①魔物退治", "②宝探し", "③影狩り", "④ボス撃破"][i]
+	return ["①魔物退治", "②宝探し", "③影狩り", "④この地の脅威"][i]
+
+## 報酬（ブラウザ版 vqReward）：金貨・経験値・装備
+func quest_gold(i: int) -> int:
+	return int(round((90.0 + float(floor_no) * 60.0) * [1.3, 1.5, 3.5, 3.0][i] * (1.0 + float(diff) * 0.8)))
+
+func quest_xp(i: int) -> int:
+	return int(round(xp_need(plvl) * [0.1, 0.12, 0.3, 0.25][i]))
 
 func quest_reward_text(i: int) -> String:
-	return ["マジック以上", "マジック以上", "レア以上", "レア以上（ユニーク40%）"][i]
+	return "%dG ・ 経験値 %d ・ %s" % [quest_gold(i), quest_xp(i), ["魔法以上の装備", "魔法以上の装備（レアが出やすい）", "レア以上の装備（30%でユニーク）", "レア以上の装備（40%でユニーク）"][i]]
 
 func quest_accept_all() -> void:
 	var st := _qst()
@@ -1507,6 +1527,7 @@ func quest_accept_all() -> void:
 	st["acc"] = true
 	st["k0"] = kills
 	st["p0"] = picks
+	st["c0"] = chests_n
 	st["s0"] = sp_kills
 	msg_text = "依頼を4つ受けた！"
 	msg_t = 2.5
@@ -1536,11 +1557,19 @@ func quest_claim_all() -> void:
 		if not cl[i] and quest_prog(i) >= quest_need(i):
 			cl[i] = true
 			n += 1
-			_give(_reward_item(["magic", "magic", "rare", "rare"][i], [0.0, 0.0, 0.15, 0.4][i], 1))
+			gold += quest_gold(i)
+			gain_xp(float(quest_xp(i)))
+			var qo := {"mf": float(pst.get("mf", 0.0)) + [40.0, 120.0, 100.0, 150.0][i], "minRar": ["magic", "magic", "rare", "rare"][i]}
+			if rng.randf() < [0.0, 0.0, 0.3, 0.4][i]:
+				qo["rar"] = "unique"
+			_give(Items.gen(rng, area_lvl + 2, qo))
 	if cl[0] and cl[1] and cl[2] and cl[3] and not st["bonus"]:
 		st["bonus"] = true
-		_give(Items.make(rng, area_lvl + 3, "elite" if rng.randf() < 0.15 else "unique"))
-		msg_text = "★全部達成ボーナス！ ユニーク装備を受け取った"
+		_give(Items.make(rng, area_lvl + 3, "unique"))
+		var bg := int(round((400.0 + float(floor_no) * 150.0) * (1.0 + float(diff) * 0.8)))
+		gold += bg
+		gain_xp(round(xp_need(plvl) * 0.5))
+		msg_text = "★全部達成ボーナス！ ユニーク装備と %dG を受け取った" % bg
 		msg_t = 4.0
 	elif n > 0:
 		msg_text = "報酬を%d個受け取った（持ち物を確認）" % n
@@ -1606,6 +1635,7 @@ func _update_wobjs() -> void:
 			continue
 		if o["kind"] == "chest" and not o["open"]:
 			o["open"] = true
+			chests_n += 1
 			sfx("pick")
 			for k in rng.randi_range(1, 3):
 				ground.append({"p": o["p"] + Vector2(rng.randf_range(-0.8, 0.8), rng.randf_range(-0.8, 0.8)), "item": Items.gen(rng, area_lvl + 1, {"mf": float(pst.get("mf", 0.0)) + 40.0, "minRar": "magic" if k == 0 else ""})})
@@ -3136,6 +3166,15 @@ func _touch_update() -> void:
 			_touch_skill(sl)
 
 func _unhandled_input(ev: InputEvent) -> void:
+	if (pause_open or help_open) and ((ev is InputEventMouseButton and ev.pressed) or (ev is InputEventScreenTouch and ev.pressed)):
+		_pause_click(ev.position)
+		get_viewport().set_input_as_handled()
+		return
+	if (pause_open or help_open) and ev is InputEventKey and ev.pressed and not ev.echo:
+		if ev.keycode == KEY_ESCAPE or ev.keycode == KEY_H:
+			pause_open = false
+			help_open = false
+		return
 	if ev is InputEventScreenTouch or ev is InputEventScreenDrag:
 		_touch_input(ev)
 		get_viewport().set_input_as_handled()
@@ -3160,16 +3199,23 @@ func _unhandled_input(ev: InputEvent) -> void:
 			use_portal()
 		elif ev.keycode == KEY_G:
 			use_ticket()
+		elif ev.keycode == KEY_H:
+			help_open = true
 		elif ev.keycode == KEY_ESCAPE:
-			quest_open = false
-			char_open = false
-			wp_open = false
-			shop_open = false
+			if quest_open or char_open or wp_open or shop_open or inv_open:
+				quest_open = false
+				char_open = false
+				wp_open = false
+				shop_open = false
+				inv_open = false
+				stash_open = false
+			else:
+				pause_open = true
 		elif ev.keycode == KEY_E:
 			use_skill(2, inv_iso(get_global_mouse_position()))
-		elif ev.keycode == KEY_BRACKETRIGHT:
+		elif ev.keycode == KEY_BRACKETRIGHT and (dbg_hud or testing):
 			enter_floor(floor_no + 1)
-		elif ev.keycode == KEY_BRACKETLEFT:
+		elif ev.keycode == KEY_BRACKETLEFT and (dbg_hud or testing):
 			enter_floor(floor_no - 1)
 		elif ev.keycode >= KEY_F1 and ev.keycode <= KEY_F7:
 			if not ev.shift_pressed:
@@ -3219,7 +3265,38 @@ func _set_mult(m: int) -> void:
 	_build_enemies()
 
 # ---------- 更新 ----------
+func pause_btn(k: int) -> Rect2:
+	var vs := get_viewport().get_visible_rect().size
+	return Rect2(vs.x * 0.5 - 150.0, 250.0 + float(k) * 52.0, 300.0, 42.0)
+
+func _pause_click(p: Vector2) -> void:
+	if help_open:
+		help_open = false
+		return
+	if pause_btn(0).has_point(p):
+		pause_open = false
+	elif pause_btn(1).has_point(p):
+		help_open = true
+	elif pause_btn(2).has_point(p):
+		var w := get_window()
+		w.mode = Window.MODE_WINDOWED if w.mode == Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
+	elif pause_btn(3).has_point(p):
+		var mb := AudioServer.get_bus_index("Master")
+		AudioServer.set_bus_mute(mb, not AudioServer.is_bus_mute(mb))
+	elif pause_btn(4).has_point(p):
+		save_game(true)
+		msg_text = "セーブした"
+		msg_t = 2.0
+		pause_open = false
+
 func _process(dt: float) -> void:
+	if pause_open or help_open:
+		hover_pos = get_viewport().get_mouse_position()
+		hud.queue_redraw()
+		if testing:
+			t_total += dt
+			_shot_check()
+		return
 	dt = minf(dt, 0.05)
 	t_total += dt
 	fps_avg += (1.0 / maxf(dt, 0.0001) - fps_avg) * 0.05
@@ -3300,6 +3377,9 @@ func _process(dt: float) -> void:
 	if minimap:
 		minimap.queue_redraw()
 	actors.queue_redraw()
+	_shot_check()
+
+func _shot_check() -> void:
 	if shot_path != "" and shot_after >= 0.0 and t_total > shot_after:
 		get_viewport().get_texture().get_image().save_png(shot_path)
 		print("SHOT ", shot_path, " fps=", snappedf(fps_avg, 0.1), " enemies=", e_count, " alive=", _alive(), " kills=", kills, " class=", cls)
@@ -6070,6 +6150,44 @@ class Hud extends Control:
 			_shop(font)
 		if main.wp_open:
 			_wp(font)
+		# 受けている依頼の進み具合（ブラウザ版 vqTrack）
+		var qst: Dictionary = main._qst()
+		if qst["acc"] and not main.quest_open and not main.inv_open and not main.char_open:
+			var qy := 216.0
+			for qi in 4:
+				if qst["cl"][qi]:
+					continue
+				var qp: int = main.quest_prog(qi)
+				var qn: int = main.quest_need(qi)
+				var qtx := "%s%s %d/%d" % ["✔" if qp >= qn else "・", String(main.quest_title(qi)).substr(1), qp, qn]
+				draw_string_outline(font, Vector2(vs.x - 314.0, qy), qtx, HORIZONTAL_ALIGNMENT_RIGHT, 300.0, 12, 3, Color(0, 0, 0, 0.8))
+				draw_string(font, Vector2(vs.x - 314.0, qy), qtx, HORIZONTAL_ALIGNMENT_RIGHT, 300.0, 12, Color(0.5, 0.78, 0.54) if qp >= qn else Color(0.8, 0.75, 0.62))
+				qy += 17.0
+		if main.pause_open or main.help_open:
+			draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, 0.62))
+			if main.help_open:
+				var hr := Rect2(vs.x * 0.5 - 380.0, 90.0, 760.0, 120.0 + float(main.HELP.size()) * 30.0)
+				draw_rect(hr, Color(0.06, 0.045, 0.04, 0.98))
+				draw_rect(hr, Color(0.5, 0.38, 0.2), false, 3.0)
+				draw_string(font, hr.position + Vector2(0, 44), "操作方法", HORIZONTAL_ALIGNMENT_CENTER, hr.size.x, 24, Color(0.95, 0.8, 0.5))
+				for hi in main.HELP.size():
+					var hy := hr.position.y + 86.0 + float(hi) * 30.0
+					draw_string(font, Vector2(hr.position.x + 30.0, hy), String(main.HELP[hi][0]), HORIZONTAL_ALIGNMENT_LEFT, 150, 15, Color(1.0, 0.85, 0.5))
+					draw_string(font, Vector2(hr.position.x + 190.0, hy), String(main.HELP[hi][1]), HORIZONTAL_ALIGNMENT_LEFT, 550, 14, Color(0.88, 0.84, 0.74))
+				draw_string(font, Vector2(hr.position.x, hr.end.y - 18.0), "クリックで閉じる", HORIZONTAL_ALIGNMENT_CENTER, hr.size.x, 13, Color(0.6, 0.56, 0.48))
+			else:
+				var pr2 := Rect2(vs.x * 0.5 - 190.0, 170.0, 380.0, 360.0)
+				draw_rect(pr2, Color(0.06, 0.045, 0.04, 0.98))
+				draw_rect(pr2, Color(0.5, 0.38, 0.2), false, 3.0)
+				draw_string(font, pr2.position + Vector2(0, 50), "一時停止", HORIZONTAL_ALIGNMENT_CENTER, pr2.size.x, 26, Color(0.95, 0.8, 0.5))
+				var muted := AudioServer.is_bus_mute(AudioServer.get_bus_index("Master"))
+				var pn := ["ゲームに戻る", "操作方法", "全画面 ／ ウィンドウ 切替", "音: " + ("OFF" if muted else "ON"), "セーブして戻る"]
+				for pk in 5:
+					var pb: Rect2 = main.pause_btn(pk)
+					var hov: bool = pb.has_point(main.hover_pos)
+					draw_rect(pb, Color(0.26, 0.18, 0.08) if hov else Color(0.14, 0.1, 0.07))
+					draw_rect(pb, Color(0.95, 0.78, 0.4) if hov else Color(0.5, 0.38, 0.2), false, 2.0)
+					draw_string(font, pb.position + Vector2(0, 27), pn[pk], HORIZONTAL_ALIGNMENT_CENTER, pb.size.x, 16, Color(0.95, 0.88, 0.7))
 		var cn: String = Heroes.CLASSES[main.cls]["name"]
 		if main.dbg_hud:
 			draw_string(font, Vector2(x0 + 310, y0 + 24), "職業: " + cn + "  (Tab で変更)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.9, 0.85, 0.7))
@@ -6087,7 +6205,7 @@ class Hud extends Control:
 			albl = "幽冥の線路"
 		draw_string_outline(font, Vector2(vs.x - 314.0, 196.0), albl, HORIZONTAL_ALIGNMENT_RIGHT, 300.0, 14, 4, Color(0, 0, 0, 0.8))
 		draw_string(font, Vector2(vs.x - 314.0, 196.0), albl, HORIZONTAL_ALIGNMENT_RIGHT, 300.0, 14, Color(0.64, 0.6, 0.5))
-		var panel_up: bool = main.inv_open or main.quest_open or main.char_open or main.wp_open
+		var panel_up: bool = main.inv_open or main.quest_open or main.char_open or main.wp_open or main.pause_open or main.help_open
 		if main.banner_t > 0.0 and not panel_up:
 			var al: float = minf(1.0, main.banner_t)
 			var bt := "ACT%d　%s" % [ar[0], ar[1]]
@@ -6248,11 +6366,11 @@ class Hud extends Control:
 			var col := Color(0.6, 0.6, 0.6) if cl else (Color(0.5, 1.0, 0.5) if done else Color(0.95, 0.9, 0.75))
 			draw_rect(Rect2(pr.position.x + 18, y, pr.size.x - 36, 54), Color(0.12, 0.09, 0.07))
 			draw_string(font, Vector2(pr.position.x + 28, y + 22), main.quest_title(i) + "  " + main.quest_text(i), HORIZONTAL_ALIGNMENT_LEFT, 420, 15, col)
-			draw_string(font, Vector2(pr.position.x + 28, y + 43), "報酬: " + main.quest_reward_text(i), HORIZONTAL_ALIGNMENT_LEFT, 300, 12, Color(0.7, 0.75, 1.0))
+			draw_string(font, Vector2(pr.position.x + 28, y + 43), "報酬: " + main.quest_reward_text(i), HORIZONTAL_ALIGNMENT_LEFT, 440, 12, Color(0.7, 0.75, 1.0))
 			var tx := "受取済" if cl else ("%d/%d  達成！" % [prog, need] if done else ("%d/%d" % [prog, need] if st["acc"] else "未受注"))
 			draw_string(font, Vector2(pr.end.x - 150, y + 32), tx, HORIZONTAL_ALIGNMENT_RIGHT, 120, 15, col)
 		var by: float = pr.position.y + 84.0 + 4.0 * 62.0
-		var bn := "★全部達成ボーナス: ユニーク装備を必ず1つ" + ("（受取済）" if st["bonus"] else "")
+		var bn := "★全部達成ボーナス: ユニーク装備を必ず1つ ＋ %dG ＋ 経験値" % int(round((400.0 + float(main.floor_no) * 150.0) * (1.0 + float(main.diff) * 0.8))) + ("（受取済）" if st["bonus"] else "")
 		draw_string(font, Vector2(pr.position.x + 24, by + 14), bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.85, 0.35))
 		var names := ["全部受ける", "全部受け取る", "閉じる"]
 		for k in 3:
