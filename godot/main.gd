@@ -191,7 +191,17 @@ var boss_c := Vector2.ZERO
 var boss := {}
 var stairs_on := false
 var banner_t := 0.0
-var msg_text := ""
+var msgs: Array = []  # 画面中央下のメッセージ履歴 [文, 出した時刻]（ブラウザ版と同じく数行を積む）
+var msg_text := "":
+	set(v):
+		msg_text = v
+		if v != "":
+			if msgs.size() > 0 and String(msgs[-1][0]) == v:
+				msgs[-1][1] = Time.get_ticks_msec()
+			else:
+				msgs.append([v, Time.get_ticks_msec()])
+			if msgs.size() > 5:
+				msgs.pop_front()
 var msg_t := 0.0
 var npcs: Array = []
 var pal := {}
@@ -247,6 +257,7 @@ var texts: Array = []
 var e_stun := PackedFloat32Array()
 var pst := {"dMin": 3.0, "dMax": 7.0, "ed": 15.0, "ar": 84.0, "crit": 0.0, "atkT": 0.82}
 var sk_right := "power"
+var dbg_hud := false  # F9 で FPS や操作説明を出す
 var eq_cls := ""
 var sk_cache: Array = []
 var sk_cache_cls := ""
@@ -280,6 +291,23 @@ var glow_tex: Texture2D = null
 var parts: Array = []  # 火花などの粒子
 var snd: Node = null
 const Snd = preload("res://audio.gd")
+const IcoData = preload("res://icodata.gd")
+const ICO_RAR := ["normal", "magic", "rare", "unique", "set", "elite", "class"]
+
+## 技アイコンの切り出し位置（ブラウザ版の icoCv を焼いた一覧画像）
+func ico_sk(id: String) -> Rect2:
+	var i := IcoData.SK.find(id)
+	if i < 0:
+		i = 0
+	return Rect2(float(i % 16) * 64.0, float(i / 16) * 64.0, 64.0, 64.0)
+
+## 装備アイコンの切り出し位置（ブラウザ版の icoOf）。無ければ大きさ0
+func ico_it(it: Dictionary) -> Rect2:
+	var b := String(it.get("base", ""))
+	if not IcoData.IT.has(b):
+		return Rect2()
+	var c := maxi(0, ICO_RAR.find(String(it.get("rar", "normal"))))
+	return Rect2(float(c) * 64.0, float(int(IcoData.IT[b])) * 64.0, 64.0, 64.0)
 var shop_open := false
 var wp_open := false
 var wps := {1: true}  # 登録済みのワープポイント（階層番号）
@@ -1392,7 +1420,7 @@ func pot_price(t: String) -> int:
 	return 55 + plvl * 12
 
 func char_button() -> Rect2:
-	return Rect2(14, 152, 96, 30)
+	return Rect2(14, 112, 96, 30)
 
 func sell_button() -> Rect2:
 	var pr := shop_panel()
@@ -2376,6 +2404,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 					msg_t = 2.0
 			else:
 				set_class(Heroes.ORDER[ev.keycode - KEY_F1])
+		elif ev.keycode == KEY_F9:
+			dbg_hud = not dbg_hud
 		elif ev.keycode == KEY_TAB:
 			set_class(Heroes.ORDER[(Heroes.ORDER.find(cls) + 1) % Heroes.ORDER.size()])
 		elif ev.keycode >= KEY_1 and ev.keycode <= KEY_4:
@@ -2534,11 +2564,10 @@ func bag_rect(i: int) -> Rect2:
 	return Rect2(o + Vector2(float(i % BAG_COLS) * 46.0, float(i / BAG_COLS) * 46.0), Vector2(42.0, 42.0))
 
 func cloud_button() -> Rect2:
-	return Rect2(14.0, 118.0, 96.0, 30.0)
+	return Rect2(14.0, 78.0, 96.0, 30.0)
 
 func inv_button() -> Rect2:
-	var vs := get_viewport().get_visible_rect().size
-	return Rect2(14.0, 84.0, 96.0, 30.0)
+	return Rect2(14.0, 44.0, 96.0, 30.0)
 
 func equip_from_bag(i: int) -> void:
 	var it = bag[i]
@@ -4759,6 +4788,18 @@ class Minimap extends Control:
 
 class Hud extends Control:
 	var main
+	func _skico(r: Rect2, id: String, mod: Color = Color(1, 1, 1)) -> void:
+		var tx: Texture2D = main.hud_tex("skico")
+		if tx != null:
+			draw_texture_rect_region(tx, r, main.ico_sk(id), mod)
+	func _itico(r: Rect2, it: Dictionary) -> bool:
+		var tx: Texture2D = main.hud_tex("itico")
+		var rg: Rect2 = main.ico_it(it)
+		if tx == null or rg.size.x <= 0.0:
+			return false
+		var sz := minf(r.size.x, r.size.y) - 4.0
+		draw_texture_rect_region(tx, Rect2(r.get_center() - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), rg)
+		return true
 	func _orb_tex(kind: String, pos: Vector2, frac: float, txt: String, font: Font) -> void:
 		var e: Texture2D = main.hud_tex(kind + "0")
 		var f: Texture2D = main.hud_tex(kind + "1")
@@ -4794,8 +4835,8 @@ class Hud extends Control:
 			draw_circle(c, rr, Color(0.1, 0.07, 0.05, 0.75 if not held else 0.95))
 			draw_arc(c, rr, 0.0, TAU, 32, Color(0.7, 0.55, 0.3), 3.0)
 			var sk: Dictionary = main.skills[s]
-			var nm: String = sk["n"]
-			draw_string(font, c + Vector2(-rr, 5), nm, HORIZONTAL_ALIGNMENT_CENTER, rr * 2.0, 14, Color(0.95, 0.9, 0.75))
+			var isz := rr * 1.3
+			_skico(Rect2(c - Vector2(isz, isz) * 0.5, Vector2(isz, isz)), String(sk["id"]))
 			if main.cds[s] > 0.0:
 				var f: float = clampf(main.cds[s] / maxf(sk["cd"], 0.01), 0.0, 1.0)
 				draw_arc(c, rr - 4.0, -PI / 2.0, -PI / 2.0 + TAU * f, 32, Color(0.2, 0.5, 1.0, 0.9), 6.0)
@@ -4822,12 +4863,12 @@ class Hud extends Control:
 			var sr: Rect2 = slots[i]
 			var sk: Dictionary = main.skills[i]
 			var col: Color = sk["col"]
-			draw_rect(sr.grow(-2.0), Color(col.r * 0.4, col.g * 0.4, col.b * 0.4, 0.95))
-			draw_circle(sr.get_center(), sr.size.x * 0.3, Color(col.r, col.g, col.b, 0.55))
+			_skico(sr.grow(-3.0), String(sk["id"]))
 			draw_rect(sr, lcol[i], false, 2.0)
-			var nm: String = sk["n"]
+			draw_string_outline(font, Vector2(sr.position.x - 20.0, sr.position.y - 5.0), labels[i], HORIZONTAL_ALIGNMENT_CENTER, sr.size.x + 40.0, 11, 3, Color(0, 0, 0, 0.8))
 			draw_string(font, Vector2(sr.position.x - 20.0, sr.position.y - 5.0), labels[i], HORIZONTAL_ALIGNMENT_CENTER, sr.size.x + 40.0, 11, lcol[i])
-			draw_string(font, Vector2(sr.position.x - 14.0, sr.end.y - 5.0), nm, HORIZONTAL_ALIGNMENT_CENTER, sr.size.x + 28.0, 11, Color(1.0, 0.95, 0.82))
+			if main.pmp < float(sk["mp"]):
+				draw_rect(sr.grow(-3.0), Color(0.1, 0.1, 0.45, 0.45))
 			var cdv: float = main.cds[i]
 			if cdv > 0.0:
 				var k: float = clampf(cdv / sk["cd"], 0.0, 1.0)
@@ -4851,14 +4892,13 @@ class Hud extends Control:
 			var wr := Rect2(ox + 327.2 + float(wi + 1) * 51.2, oy + 627.1, 46.6, 46.6)
 			var wl: int = main.sk_level(wid)
 			var wc: Color = main.sk_color(wid)
-			if wl > 0:
-				draw_rect(wr.grow(-2.0), Color(wc.r * 0.35, wc.g * 0.35, wc.b * 0.35, 0.95))
-				draw_circle(wr.get_center(), 12.0, Color(wc.r, wc.g, wc.b, 0.5))
-				if wid == main.sk_right:
-					draw_rect(wr, Color(0.9, 0.5, 0.35), false, 2.0)
-			var wn: String = main.SkData.SK[wid]["n"]
-			draw_string(font, Vector2(wr.position.x - 4.0, wr.end.y - 4.0), wn.substr(0, 3) if wl > 0 else "Lv%d" % int(main.SkData.SK[wid]["req"]), HORIZONTAL_ALIGNMENT_CENTER, wr.size.x + 8.0, 10, Color(1.0, 0.95, 0.82) if wl > 0 else Color(0.5, 0.46, 0.4))
-			draw_string(font, wr.position + Vector2(3, 11), "F%d" % (wi + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.85, 0.7, 0.42))
+			_skico(wr.grow(-2.0), wid, Color(1, 1, 1) if wl > 0 else Color(0.28, 0.28, 0.3, 0.8))
+			if wl > 0 and wid == main.sk_right:
+				draw_rect(wr, Color(0.9, 0.5, 0.35), false, 2.0)
+			if wl <= 0:
+				draw_string(font, Vector2(wr.position.x - 4.0, wr.end.y - 4.0), "Lv%d" % int(main.SkData.SK[wid]["req"]), HORIZONTAL_ALIGNMENT_CENTER, wr.size.x + 8.0, 10, Color(0.62, 0.58, 0.5))
+			draw_string_outline(font, wr.position + Vector2(3, 11), "F%d" % (wi + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 3, Color(0, 0, 0, 0.9))
+			draw_string(font, wr.position + Vector2(3, 11), "F%d" % (wi + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.95, 0.8, 0.5))
 		var xn: float = main.xp_need(main.plvl)
 		draw_rect(Rect2(ox + 245.7, oy + 700.2, 789.0, 9.3), Color(0.03, 0.02, 0.02))
 		draw_rect(Rect2(ox + 245.7, oy + 700.2, 789.0 * clampf(main.pxp / maxf(xn, 1.0), 0.0, 1.0), 9.3), Color(0.82, 0.65, 0.3))
@@ -4891,12 +4931,22 @@ class Hud extends Control:
 		if main.wp_open:
 			_wp(font)
 		var cn: String = Heroes.CLASSES[main.cls]["name"]
-		draw_string(font, Vector2(x0 + 310, y0 + 24), "職業: " + cn + "  (F1〜F7 / Tab)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.9, 0.85, 0.7))
-		draw_string(font, Vector2(14, 26), "金貨 %dG      FPS %d   敵 %d   倒した数 %d" % [main.gold, int(main.fps_avg), main._alive(), main.kills], HORIZONTAL_ALIGNMENT_LEFT, vs.x - 280.0, 16, Color(0.95, 0.85, 0.55))
+		if main.dbg_hud:
+			draw_string(font, Vector2(x0 + 310, y0 + 24), "職業: " + cn + "  (Tab で変更)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.9, 0.85, 0.7))
+		draw_string_outline(font, Vector2(18, 28), "金貨 %dG" % main.gold, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 4, Color(0, 0, 0, 0.8))
+		draw_string(font, Vector2(18, 28), "金貨 %dG" % main.gold, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.91, 0.75, 0.42))
+		if main.dbg_hud:
+			draw_string(font, Vector2(150, 28), "FPS %d   敵 %d   倒した数 %d" % [int(main.fps_avg), main._alive(), main.kills], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.7, 0.7, 0.6))
 		if main.flash > 0.0:
 			draw_rect(Rect2(Vector2.ZERO, vs), Color(0.6, 0.0, 0.0, minf(0.5, main.flash * 1.4)))
 		var ar: Array = Areas.area(main.floor_no)
-		draw_string(font, Vector2(14, 70), "ACT%d %s ・ %s ・ 階層 %d/%d  ［ ］キーで階層移動" % [ar[0], ar[1], Areas.DIFF_N[main.diff], main.floor_no, Areas.FLOORS], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.85, 0.75, 0.5))
+		var albl := "%s ACT%d %s" % [Areas.DIFF_N[main.diff], ar[0], ar[1]]
+		if main.mode == "cow":
+			albl = "牛の牧場"
+		elif main.mode == "ghost":
+			albl = "幽冥の線路"
+		draw_string_outline(font, Vector2(vs.x - 314.0, 196.0), albl, HORIZONTAL_ALIGNMENT_RIGHT, 300.0, 14, 4, Color(0, 0, 0, 0.8))
+		draw_string(font, Vector2(vs.x - 314.0, 196.0), albl, HORIZONTAL_ALIGNMENT_RIGHT, 300.0, 14, Color(0.64, 0.6, 0.5))
 		var panel_up: bool = main.inv_open or main.quest_open or main.char_open or main.wp_open
 		if main.banner_t > 0.0 and not panel_up:
 			var al: float = minf(1.0, main.banner_t)
@@ -4914,9 +4964,17 @@ class Hud extends Control:
 			draw_string(font, Vector2(vs.x * 0.5 - 200, 150), bt, HORIZONTAL_ALIGNMENT_CENTER, 400, 34, Color(0.95, 0.8, 0.45, al))
 			draw_string(font, Vector2(vs.x * 0.5 - 250, 182), b2, HORIZONTAL_ALIGNMENT_CENTER, 500, 16, Color(0.8, 0.75, 0.65, al))
 			draw_string(font, Vector2(vs.x * 0.5 - 250, 206), b3, HORIZONTAL_ALIGNMENT_CENTER, 500, 14, Color(0.6, 0.85, 1.0, al))
-		if main.msg_t > 0.0:
-			draw_string(font, Vector2(vs.x * 0.5 - 330, vs.y - 96), main.msg_text, HORIZONTAL_ALIGNMENT_CENTER, 660, 20, Color(1.0, 0.9, 0.5, minf(1.0, main.msg_t)))
-		draw_string(font, Vector2(14, 48), "左クリック=移動/攻撃  右クリック=技  E=技2  1〜4/Q/W=ポーション  T=ポータル  G=切符  I=持ち物", HORIZONTAL_ALIGNMENT_LEFT, vs.x - 280.0, 14, Color(0.7, 0.65, 0.55))
+		var now := Time.get_ticks_msec()
+		while main.msgs.size() > 0 and now - int(main.msgs[0][1]) > 5000:
+			main.msgs.pop_front()
+		for mi in main.msgs.size():
+			var age := float(now - int(main.msgs[mi][1])) / 1000.0
+			var ma := clampf(5.0 - age, 0.0, 1.0)
+			var my := vs.y - 172.0 - float(main.msgs.size() - 1 - mi) * 25.0
+			draw_string_outline(font, Vector2(vs.x * 0.5 - 330, my), String(main.msgs[mi][0]), HORIZONTAL_ALIGNMENT_CENTER, 660, 18, 5, Color(0, 0, 0, 0.75 * ma))
+			draw_string(font, Vector2(vs.x * 0.5 - 330, my), String(main.msgs[mi][0]), HORIZONTAL_ALIGNMENT_CENTER, 660, 18, Color(0.91, 0.86, 0.77, ma) if mi < main.msgs.size() - 1 else Color(1.0, 0.9, 0.5, ma))
+		if main.dbg_hud:
+			draw_string(font, Vector2(14, 200), "左クリック=移動/攻撃  右クリック=技  E=技2  1〜4/Q/W=ポーション  T=ポータル  G=切符  I=持ち物  ［ ］=階層移動", HORIZONTAL_ALIGNMENT_LEFT, vs.x - 280.0, 13, Color(0.7, 0.65, 0.55))
 	## 能力と技の画面（C / S キー）：ブラウザ版と同じく、レベルアップで得たポイントを自分で振る
 	func _char(font: Font) -> void:
 		var pr: Rect2 = main.char_panel()
@@ -4959,7 +5017,7 @@ class Hud extends Control:
 			var c: Color = main.sk_color(id)
 			draw_rect(r, Color(0.1, 0.08, 0.06) if l > 0 else Color(0.06, 0.05, 0.045))
 			draw_rect(r, Color(0.9, 0.5, 0.35) if id == main.sk_right else Color(0.3, 0.25, 0.17), false, 1.5)
-			draw_circle(r.position + Vector2(14, 14.5), 8.0, Color(c.r, c.g, c.b, 0.9 if l > 0 else 0.25))
+			_skico(Rect2(r.position + Vector2(2, 2), Vector2(r.size.y - 4.0, r.size.y - 4.0)), id, Color(1, 1, 1) if l > 0 else Color(0.4, 0.4, 0.42))
 			draw_string(font, r.position + Vector2(28, 19), String(S["n"]), HORIZONTAL_ALIGNMENT_LEFT, 150, 13, Color(0.95, 0.9, 0.8) if open else Color(0.45, 0.42, 0.38))
 			draw_string(font, r.position + Vector2(176, 19), ("Lv %d" % l) if open else ("要Lv%d" % int(S["req"])), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.9, 0.5) if l > 0 else Color(0.5, 0.46, 0.4))
 			var can: bool = open and main.skill_pts > 0 and l < 20
@@ -4995,7 +5053,8 @@ class Hud extends Control:
 				continue
 			var price: int = main.sell_price(it) * 4
 			var ic: Color = Items.color_of(it)
-			draw_string(font, r.position + Vector2(6, 17), String(it["name"]), HORIZONTAL_ALIGNMENT_LEFT, 140, 12, ic if main.gold >= price else ic.darkened(0.5))
+			var has_ic := _itico(Rect2(r.position, Vector2(r.size.y, r.size.y)), it)
+			draw_string(font, r.position + Vector2((r.size.y + 4.0) if has_ic else 6.0, 17), String(it["name"]), HORIZONTAL_ALIGNMENT_LEFT, 118 if has_ic else 140, 12, ic if main.gold >= price else ic.darkened(0.5))
 			draw_string(font, r.position + Vector2(0, 17), "%dG" % price, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 6.0, 12, Color(1.0, 0.89, 0.43) if main.gold >= price else Color(0.6, 0.3, 0.25))
 			if r.has_point(main.hover_pos):
 				tip = it
@@ -5069,7 +5128,8 @@ class Hud extends Control:
 				var ic: Color = Items.color_of(it)
 				draw_rect(r.grow(-2), Color(ic.r * 0.28, ic.g * 0.28, ic.b * 0.28, 0.95))
 				draw_rect(r, ic, false, 2.0)
-				draw_string(font, r.position + Vector2(3, r.size.y * 0.5 + 4), it["base"], HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 4, 11, ic)
+				if not _itico(r, it):
+					draw_string(font, r.position + Vector2(3, r.size.y * 0.5 + 4), it["base"], HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 4, 11, ic)
 				if r.has_point(main.hover_pos):
 					tip = it
 			else:
@@ -5084,7 +5144,8 @@ class Hud extends Control:
 				var bc: Color = Items.color_of(bi)
 				draw_rect(br.grow(-2), Color(bc.r * 0.3, bc.g * 0.3, bc.b * 0.3, 0.95))
 				draw_rect(br, bc, false, 2.0)
-				draw_string(font, br.position + Vector2(2, 24), bi["base"], HORIZONTAL_ALIGNMENT_LEFT, 40, 10, bc)
+				if not _itico(br, bi):
+					draw_string(font, br.position + Vector2(2, 24), bi["base"], HORIZONTAL_ALIGNMENT_LEFT, 40, 10, bc)
 				if br.has_point(main.hover_pos):
 					tip = bi
 		var ps: Dictionary = main.pst
