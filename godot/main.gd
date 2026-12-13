@@ -262,6 +262,10 @@ var leap_wm := 0.0
 # 職ごとの初期武器のダメージ（ブラウザ版の初期装備）
 var plvl := 1
 var bonus_vit := 0
+var bonus_str := 0
+var bonus_dex := 0
+var sk_lv := {}  # 技のレベル（手動で振る）
+var char_open := false
 var bonus_ene := 0
 var pxp := 0.0
 var stat_pts := 0
@@ -401,6 +405,9 @@ func _ready() -> void:
 		pots = sv.get("pots", pots)
 		pxp = float(sv.get("xp", 0.0))
 		bonus_vit = int(sv.get("bv", 0))
+		bonus_str = int(sv.get("bs", 0))
+		bonus_dex = int(sv.get("bd", 0))
+		sk_lv = sv.get("skl", {})
 		bonus_ene = int(sv.get("be", 0))
 		stat_pts = int(sv.get("sp", 0))
 		skill_pts = int(sv.get("kp", 0))
@@ -434,6 +441,14 @@ func _ready() -> void:
 		train_start()
 		if not train.is_empty():
 			train["t"] = 19.0 if test_ui == "train" else 25.0
+	elif test_ui == "char":
+		plvl = 14
+		stat_pts = 10
+		skill_pts = 6
+		recalc()
+		php = pmaxhp
+		pmp = pmaxmp
+		char_open = true
 	elif test_ui == "gate":
 		tickets = 2
 		ppos = ppos + Vector2(8, 0)
@@ -762,8 +777,8 @@ func recalc() -> void:
 	var rh := php / maxf(pmaxhp, 1.0)
 	var C: Dictionary = CLS.get(cls, CLS["warrior"])
 	var g := func(k: String) -> float: return float(t.get(k, 0.0))
-	var s_str: float = float(int(C["st"][0])) + g.call("str")
-	var s_dex: float = float(int(C["st"][1])) + g.call("dex")
+	var s_str: float = float(int(C["st"][0]) + bonus_str) + g.call("str")
+	var s_dex: float = float(int(C["st"][1]) + bonus_dex) + g.call("dex")
 	var s_vit: float = float(int(C["st"][2]) + bonus_vit) + g.call("vit")
 	var s_ene: float = float(int(C["st"][3]) + bonus_ene) + g.call("ene")
 	p_str = int(s_str)
@@ -835,7 +850,7 @@ func save_game(force_cloud: bool = false) -> void:
 	if testing or max_mode or mode != "":
 		return
 	var t := int(Time.get_unix_time_from_system())
-	var txt := var_to_str({"floor": floor_no, "diff": diff, "cls": cls, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills, "tk": tickets, "lvl": plvl, "xp": pxp, "gold": gold, "pots": pots, "bv": bonus_vit, "be": bonus_ene, "sp": stat_pts, "kp": skill_pts, "t": t})
+	var txt := var_to_str({"floor": floor_no, "diff": diff, "cls": cls, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills, "tk": tickets, "lvl": plvl, "xp": pxp, "gold": gold, "pots": pots, "bv": bonus_vit, "be": bonus_ene, "bs": bonus_str, "bd": bonus_dex, "skl": sk_lv, "sp": stat_pts, "kp": skill_pts, "t": t})
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
 		f.store_string(txt)
@@ -878,6 +893,9 @@ func apply_save(sv: Dictionary) -> void:
 	pots = sv.get("pots", pots)
 	pxp = float(sv.get("xp", 0.0))
 	bonus_vit = int(sv.get("bv", 0))
+	bonus_str = int(sv.get("bs", 0))
+	bonus_dex = int(sv.get("bd", 0))
+	sk_lv = sv.get("skl", {})
 	bonus_ene = int(sv.get("be", 0))
 	stat_pts = int(sv.get("sp", 0))
 	skill_pts = int(sv.get("kp", 0))
@@ -905,6 +923,10 @@ func set_class(c: String) -> void:
 	var d: Dictionary = Heroes.CLASSES[c]
 	skills = d["skills"]
 	sk_right = SkData.TREE[c]["right"] if SkData.TREE.has(c) else "power"
+	if eq_cls != "" and eq_cls != c:
+		sk_lv = {}
+	cls = c
+	_init_skills()
 	Items.cur_cls = c
 	_clean_items()
 	if not eq.has("weapon") or eq_cls != c:
@@ -1920,6 +1942,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 			use_ticket()
 		elif ev.keycode == KEY_ESCAPE:
 			quest_open = false
+			char_open = false
 		elif ev.keycode == KEY_E:
 			use_skill(2, inv_iso(get_global_mouse_position()))
 		elif ev.keycode == KEY_BRACKETRIGHT:
@@ -1942,6 +1965,11 @@ func _unhandled_input(ev: InputEvent) -> void:
 			set_class(Heroes.ORDER[(Heroes.ORDER.find(cls) + 1) % Heroes.ORDER.size()])
 		elif ev.keycode >= KEY_1 and ev.keycode <= KEY_4:
 			drink_pot(POT_T[ev.keycode - KEY_1])
+		elif ev.keycode == KEY_C or ev.keycode == KEY_S:
+			char_open = not char_open
+			if char_open:
+				inv_open = false
+				quest_open = false
 		elif ev.keycode == KEY_Q:
 			drink_pot("hp")
 		elif ev.keycode == KEY_W:
@@ -1988,7 +2016,7 @@ func _process(dt: float) -> void:
 		if hd < hbest:
 			hbest = hd
 			hover_e = hi
-	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and leap_t <= 0.0 and not (inv_open and inv_panel().has_point(hover_pos)) and not inv_button().has_point(hover_pos) and not (quest_open and quest_panel().has_point(hover_pos)):
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and leap_t <= 0.0 and not (inv_open and inv_panel().has_point(hover_pos)) and not inv_button().has_point(hover_pos) and not (quest_open and quest_panel().has_point(hover_pos)) and not char_open:
 		var g := inv_iso(get_global_mouse_position())
 		if atk_target >= 0 and e_alive[atk_target] == 1:
 			var ep := e_pos[atk_target]
@@ -2127,6 +2155,9 @@ func _inv_mouse(ev: InputEventMouseButton) -> bool:
 		return false
 	if cloud != null and cloud_button().has_point(p):
 		cloud.toggle()
+		return true
+	if char_open:
+		_char_mouse(p, ev.button_index == MOUSE_BUTTON_RIGHT)
 		return true
 	if quest_open:
 		_quest_mouse(p)
@@ -3096,16 +3127,77 @@ func sk_ids() -> Array:
 func sk_level(id: String) -> int:
 	if id == "attack":
 		return 1
-	if not SkData.SK.has(id) or plvl < int(SkData.SK[id]["req"]):
-		return 0
+	return int(sk_lv.get(id, 0))
+
+## その職の最初の技を1レベルで持つ（ブラウザ版 newPlayer）
+func _init_skills() -> void:
+	if not SkData.TREE.has(cls):
+		return
 	var rt: String = SkData.TREE[cls]["right"]
-	if id != rt:
-		return 1
-	var others := 0
-	for k in sk_ids():
-		if k != rt and plvl >= int(SkData.SK[k]["req"]):
-			others += 1
-	return 1 + maxi(0, plvl - 1 - others)
+	if int(sk_lv.get(rt, 0)) <= 0:
+		sk_lv[rt] = 1
+
+func add_stat(k: String) -> void:
+	if stat_pts <= 0:
+		return
+	stat_pts -= 1
+	match k:
+		"str":
+			bonus_str += 1
+		"dex":
+			bonus_dex += 1
+		"vit":
+			bonus_vit += 1
+		"ene":
+			bonus_ene += 1
+	recalc()
+	save_game()
+
+func add_skill(id: String) -> void:
+	if skill_pts <= 0 or not SkData.SK.has(id):
+		return
+	if plvl < int(SkData.SK[id]["req"]):
+		msg_text = "%s はレベル %d から覚えられる" % [SkData.SK[id]["n"], int(SkData.SK[id]["req"])]
+		msg_t = 2.0
+		return
+	if int(sk_lv.get(id, 0)) >= 20:
+		return
+	skill_pts -= 1
+	sk_lv[id] = int(sk_lv.get(id, 0)) + 1
+	recalc()
+	save_game()
+
+func char_panel() -> Rect2:
+	var vs := get_viewport().get_visible_rect().size
+	return Rect2(vs.x * 0.5 - 430.0, 92.0, 860.0, 480.0)
+
+func char_stat_btn(i: int) -> Rect2:
+	var pr := char_panel()
+	return Rect2(pr.position.x + 232.0, pr.position.y + 62.0 + float(i) * 34.0, 26.0, 24.0)
+
+func char_sk_row(i: int) -> Rect2:
+	var pr := char_panel()
+	return Rect2(pr.position.x + 300.0 + float(i / 12) * 276.0, pr.position.y + 58.0 + float(i % 12) * 32.0, 268.0, 29.0)
+
+func _char_mouse(p: Vector2, right: bool) -> void:
+	if not char_panel().has_point(p):
+		char_open = false
+		return
+	var keys := ["str", "dex", "vit", "ene"]
+	for i in 4:
+		if char_stat_btn(i).has_point(p):
+			add_stat(keys[i])
+			return
+	var ids := sk_ids()
+	for i in ids.size():
+		var r := char_sk_row(i)
+		if r.has_point(p):
+			if p.x > r.end.x - 30.0:
+				add_skill(ids[i])
+			elif sk_level(ids[i]) > 0:
+				sk_right = ids[i]
+				_class_skills()
+			return
 
 func sk_mana(id: String, l: int) -> float:
 	if id == "attack":
@@ -3154,6 +3246,7 @@ func _mk_sk(id: String) -> Dictionary:
 func _class_skills() -> void:
 	if not SkData.TREE.has(cls):
 		return
+	_init_skills()
 	if sk_level(sk_right) <= 0 or not sk_ids().has(sk_right):
 		sk_right = SkData.TREE[cls]["right"]
 	var e_id: String = sk_right
@@ -3492,15 +3585,11 @@ func gain_xp(v: float) -> void:
 		plvl += 1
 		stat_pts += 5
 		skill_pts += 1
-		bonus_vit += 3
-		bonus_ene += 2
-		p_vit += 3
-		p_ene += 2
 		recalc()
 		php = pmaxhp
 		pmp = pmaxmp
 		add_ring(ppos, 2.6, 0.8, Color(1.0, 0.9, 0.43))
-		msg_text = "レベル %d に上がった！" % plvl
+		msg_text = "レベル %d に上がった！（C: 能力と技にポイントを振る）" % plvl
 		msg_t = 3.5
 		flash = 0.0
 
@@ -3830,6 +3919,8 @@ class Hud extends Control:
 			_inventory(font)
 		if main.quest_open:
 			_quest(font)
+		if main.char_open:
+			_char(font)
 		var cn: String = Heroes.CLASSES[main.cls]["name"]
 		draw_string(font, Vector2(x0 + 310, y0 + 24), "職業: " + cn + "  (F1〜F7 / Tab)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.9, 0.85, 0.7))
 		draw_string(font, Vector2(14, 26), "金貨 %dG      FPS %d   敵 %d   倒した数 %d" % [main.gold, int(main.fps_avg), main._alive(), main.kills], HORIZONTAL_ALIGNMENT_LEFT, vs.x - 280.0, 16, Color(0.95, 0.85, 0.55))
@@ -3837,7 +3928,7 @@ class Hud extends Control:
 			draw_rect(Rect2(Vector2.ZERO, vs), Color(0.6, 0.0, 0.0, minf(0.5, main.flash * 1.4)))
 		var ar: Array = Areas.area(main.floor_no)
 		draw_string(font, Vector2(14, 70), "ACT%d %s ・ %s ・ 階層 %d/%d  ［ ］キーで階層移動" % [ar[0], ar[1], Areas.DIFF_N[main.diff], main.floor_no, Areas.FLOORS], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.85, 0.75, 0.5))
-		var panel_up: bool = main.inv_open or main.quest_open
+		var panel_up: bool = main.inv_open or main.quest_open or main.char_open
 		if main.banner_t > 0.0 and not panel_up:
 			var al: float = minf(1.0, main.banner_t)
 			var bt := "ACT%d　%s" % [ar[0], ar[1]]
@@ -3857,6 +3948,64 @@ class Hud extends Control:
 		if main.msg_t > 0.0:
 			draw_string(font, Vector2(vs.x * 0.5 - 330, vs.y - 96), main.msg_text, HORIZONTAL_ALIGNMENT_CENTER, 660, 20, Color(1.0, 0.9, 0.5, minf(1.0, main.msg_t)))
 		draw_string(font, Vector2(14, 48), "左クリック=移動/攻撃  右クリック=技  E=技2  1〜4/Q/W=ポーション  T=ポータル  G=切符  I=持ち物", HORIZONTAL_ALIGNMENT_LEFT, vs.x - 280.0, 14, Color(0.7, 0.65, 0.55))
+	## 能力と技の画面（C / S キー）：ブラウザ版と同じく、レベルアップで得たポイントを自分で振る
+	func _char(font: Font) -> void:
+		var pr: Rect2 = main.char_panel()
+		draw_rect(pr, Color(0.06, 0.045, 0.04, 0.97))
+		draw_rect(pr, Color(0.5, 0.38, 0.2), false, 3.0)
+		var o := pr.position
+		draw_string(font, o + Vector2(22, 34), "能力  Lv %d" % main.plvl, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.95, 0.8, 0.5))
+		draw_string(font, o + Vector2(160, 34), "残り %d" % main.stat_pts, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.9, 0.4) if main.stat_pts > 0 else Color(0.6, 0.55, 0.45))
+		var names := ["筋力", "敏捷", "体力", "知力"]
+		var vals := [main.p_str, main.p_dex, main.p_vit, main.p_ene]
+		for i in 4:
+			var y := o.y + 80.0 + float(i) * 34.0
+			draw_string(font, Vector2(o.x + 26, y), names[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.85, 0.8, 0.68))
+			draw_string(font, Vector2(o.x + 130, y), str(vals[i]), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 1))
+			var b: Rect2 = main.char_stat_btn(i)
+			var on: bool = main.stat_pts > 0
+			draw_rect(b, Color(0.3, 0.22, 0.1) if on else Color(0.12, 0.1, 0.08))
+			draw_rect(b, Color(0.9, 0.75, 0.4) if on else Color(0.3, 0.26, 0.2), false, 1.5)
+			draw_string(font, b.position + Vector2(7, 18), "+", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1.0, 0.9, 0.5) if on else Color(0.4, 0.36, 0.3))
+		var ps: Dictionary = main.pst
+		var rs: Array = ps.get("res", [0, 0, 0])
+		var info := [
+			"生命力  %d / %d" % [int(ceil(main.php)), int(main.pmaxhp)], "マナ  %d / %d" % [int(ceil(main.pmp)), int(main.pmaxmp)],
+			"ダメージ  %d–%d  (+%d%%)" % [int(ps["dMin"]), int(ps["dMax"]), int(ps["ed"])], "命中率  %d" % int(ps["ar"]),
+			"防御力  %d" % int(ps.get("def", 0)), "ブロック率  %d%%" % int(ps.get("block", 0)), "会心率  %d%%" % int(ps["crit"]),
+			"耐性  火%d 冷%d 雷%d" % [int(rs[0]), int(rs[1]), int(rs[2])], "金貨  %dG" % main.gold
+		]
+		for i in info.size():
+			draw_string(font, Vector2(o.x + 26, o.y + 232.0 + float(i) * 24.0), info[i], HORIZONTAL_ALIGNMENT_LEFT, 260, 14, Color(0.8, 0.76, 0.66))
+		draw_string(font, o + Vector2(300, 34), "技", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.95, 0.8, 0.5))
+		draw_string(font, o + Vector2(340, 34), "残り %d    行をクリック=右クリックの技にする　＋=レベルを上げる" % main.skill_pts, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.9, 0.4) if main.skill_pts > 0 else Color(0.6, 0.55, 0.45))
+		var ids: Array = main.sk_ids()
+		var tipid := ""
+		for i in ids.size():
+			var id: String = ids[i]
+			var r: Rect2 = main.char_sk_row(i)
+			var S: Dictionary = main.SkData.SK[id]
+			var l: int = main.sk_level(id)
+			var open: bool = main.plvl >= int(S["req"])
+			var c: Color = main.sk_color(id)
+			draw_rect(r, Color(0.1, 0.08, 0.06) if l > 0 else Color(0.06, 0.05, 0.045))
+			draw_rect(r, Color(0.9, 0.5, 0.35) if id == main.sk_right else Color(0.3, 0.25, 0.17), false, 1.5)
+			draw_circle(r.position + Vector2(14, 14.5), 8.0, Color(c.r, c.g, c.b, 0.9 if l > 0 else 0.25))
+			draw_string(font, r.position + Vector2(28, 19), String(S["n"]), HORIZONTAL_ALIGNMENT_LEFT, 150, 13, Color(0.95, 0.9, 0.8) if open else Color(0.45, 0.42, 0.38))
+			draw_string(font, r.position + Vector2(176, 19), ("Lv %d" % l) if open else ("要Lv%d" % int(S["req"])), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.9, 0.5) if l > 0 else Color(0.5, 0.46, 0.4))
+			var can: bool = open and main.skill_pts > 0 and l < 20
+			var pb := Rect2(r.end.x - 28.0, r.position.y + 3.0, 24.0, 23.0)
+			draw_rect(pb, Color(0.3, 0.22, 0.1) if can else Color(0.1, 0.09, 0.07))
+			draw_string(font, pb.position + Vector2(6, 17), "+", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(1.0, 0.9, 0.5) if can else Color(0.35, 0.32, 0.28))
+			if r.has_point(main.hover_pos):
+				tipid = id
+		if tipid != "":
+			var S2: Dictionary = main.SkData.SK[tipid]
+			var tl: int = maxi(1, main.sk_level(tipid))
+			draw_rect(Rect2(o.x + 300, pr.end.y - 44.0, 540, 36), Color(0.02, 0.02, 0.02, 0.95))
+			draw_string(font, Vector2(o.x + 308, pr.end.y - 28.0), "%s   マナ %.1f" % [String(S2["n"]), main.sk_mana(tipid, tl)], HORIZONTAL_ALIGNMENT_LEFT, 530, 13, Color(1.0, 0.85, 0.5))
+			draw_string(font, Vector2(o.x + 308, pr.end.y - 13.0), "Lv1: " + String(S2["d"]), HORIZONTAL_ALIGNMENT_LEFT, 530, 12, Color(0.8, 0.8, 0.85))
+
 	func _quest(font: Font) -> void:
 		var pr: Rect2 = main.quest_panel()
 		draw_rect(pr, Color(0.06, 0.045, 0.04, 0.97))
