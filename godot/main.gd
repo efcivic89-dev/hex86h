@@ -217,6 +217,18 @@ var cave_exit := Vector2.ZERO  # 洞窟の出口（入った場所）
 var cave_armed := false        # 出口から一度離れたら有効
 var cave_lock := false         # 洞窟から出た直後、入口から離れるまで再突入しない
 const HIDN := ["", "洞窟の主 ガルム", "洞窟の主 カーヌ", "毒牙の洞主 ヴェノ", "氷牙の洞主 ユキヒメ", "業炎の洞主 イグニス", "星喰いの洞主 ステラ"]
+# 天候（ブラウザ版 EV3.wx）：屋外だけ。雨・嵐(落雷)・濃霧・吹雪・砂嵐・灰燼の嵐
+var wx_k := "clear"
+var wx_a := 0.0
+var wx_nx := 20.0
+var wx_bt := 6.0
+var wx_flash := 0.0
+var wx_strikes: Array = []
+var wx_thun: Array = []
+var wx_bolt := {}
+var wx_key := ""
+var weather: Control
+const WX_MSG := {"rain": "雨が降り出した…", "storm": "空が裂け、嵐が来る！", "fog": "濃い霧が立ちこめてきた", "blizzard": "吹雪が吹き荒れる", "sandstorm": "砂嵐が視界を奪う", "emberstorm": "灰と火の粉が吹き荒れる", "clear": "空が、晴れていく"}
 var traps: Array = []     # 罠 {p, k(F=炎 S=棘 G=毒霧), s, st, fired}
 var decals: Array = []    # 血痕 {p, r, a, s}
 var maoes: Array = []  # 敵の範囲攻撃（隕石・毒液・地割れ）：予告のあと落ちる
@@ -498,6 +510,11 @@ func _ready() -> void:
 	var cl := CanvasLayer.new()
 	cl.layer = 2
 	add_child(cl)
+	weather = Weather.new()
+	weather.main = self
+	weather.set_anchors_preset(Control.PRESET_FULL_RECT)
+	weather.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cl.add_child(weather)
 	hud = Hud.new()
 	hud.main = self
 	hud.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -622,6 +639,17 @@ func _ready() -> void:
 		recalc()
 		php = pmaxhp
 		enter_special("cave")
+	elif test_ui.begins_with("wx_"):
+		ppos = boss_c + Vector2(0, 4)
+		wx_key = "%d:%s" % [floor_no, mode]
+		wx_k = test_ui.substr(3)
+		wx_a = 1.0
+		wx_nx = 999.0
+		wx_bt = 1.5
+		plvl = 40
+		bonus_vit = 200
+		recalc()
+		php = pmaxhp
 	elif test_ui == "allsk":
 		plvl = 50
 		for tid in sk_ids():
@@ -1687,6 +1715,95 @@ func _spawn_wobjs() -> void:
 	var rars := ["normal", "magic", "magic", "magic", "magic", "rare", "rare", "rare"]
 	for k in 10:
 		shop_stock.append(Items.gen(rng, area_lvl + 1, {"rar": rars[rng.randi() % rars.size()]}))
+
+func wx_pick() -> String:
+	var r := rng.randf()
+	if floor_no == 10 or floor_no == 11:
+		return "blizzard" if r < 0.5 else ("fog" if r < 0.62 else "clear")
+	if floor_no == 4:
+		return "sandstorm" if r < 0.4 else "clear"
+	if floor_no == 13:
+		return "emberstorm" if r < 0.5 else "clear"
+	return "rain" if r < 0.3 else ("storm" if r < 0.52 else ("fog" if r < 0.64 else "clear"))
+
+func wx_set(k: String) -> void:
+	if wx_k == k:
+		return
+	wx_k = k
+	msg_text = WX_MSG.get(k, "")
+	msg_t = 3.0
+	if k == "storm" or k == "blizzard" or k == "sandstorm" or k == "emberstorm":
+		tone("sine", 70.0, 48.0, 1.4, 0.07)
+
+func _update_weather(dt: float) -> void:
+	var key := "%d:%s" % [floor_no, mode]
+	if wx_key != key:
+		wx_key = key
+		wx_k = "clear"
+		wx_a = 0.0
+		wx_nx = rng.randf_range(8.0, 40.0)
+		wx_strikes.clear()
+		wx_thun.clear()
+		wx_bolt = {}
+	var tgt := 0.0
+	if OUT_FLOORS.has(floor_no) and mode == "":
+		wx_nx -= dt
+		if wx_nx <= 0.0:
+			var nk := wx_pick()
+			wx_nx = rng.randf_range(30.0, 70.0) if nk == "clear" else rng.randf_range(60.0, 130.0)
+			wx_set(nk)
+		tgt = 0.0 if wx_k == "clear" else 1.0
+	wx_a += (tgt - wx_a) * minf(1.0, dt * 0.5)
+	if wx_k == "clear" and wx_a < 0.02:
+		wx_a = 0.0
+	wx_flash = maxf(0.0, wx_flash - dt * 3.2)
+	if not wx_bolt.is_empty():
+		wx_bolt["t"] = float(wx_bolt["t"]) + dt
+		if float(wx_bolt["t"]) > 0.34:
+			wx_bolt = {}
+	if wx_k == "storm" and wx_a > 0.5:
+		wx_bt -= dt
+		if wx_bt <= 0.0:
+			wx_bt = rng.randf_range(3.5, 9.0)
+			var real := rng.randf() < 0.55
+			wx_flash = 0.95 if real else 0.55
+			wx_bolt = {"t": 0.0, "seed": rng.randi(), "world": false}
+			wx_thun.append(rng.randf_range(0.15, 0.5) if real else rng.randf_range(0.5, 1.8))
+			if real and not _in_village():
+				var q := ppos + Vector2(rng.randf_range(-6, 6), rng.randf_range(-6, 6))
+				if walkable(q.x, q.y) and q.distance_to(ppos) < 7.5:
+					wx_strikes.append({"p": q, "t": 0.0})
+	var ti := wx_thun.size() - 1
+	while ti >= 0:
+		wx_thun[ti] = float(wx_thun[ti]) - dt
+		if float(wx_thun[ti]) <= 0.0:
+			tone("sawtooth", rng.randf_range(70.0, 110.0), 26.0, 1.5, 0.085)
+			tone("sine", 48.0, 30.0, 1.8, 0.1)
+			shake = maxf(shake, 0.12)
+			wx_thun.remove_at(ti)
+		ti -= 1
+	var si := wx_strikes.size() - 1
+	while si >= 0:
+		var st: Dictionary = wx_strikes[si]
+		st["t"] = float(st["t"]) + dt
+		if float(st["t"]) >= 1.05:
+			# 落雷：近くの敵に最大体力の22%、自分は12%（電撃）
+			var sp: Vector2 = st["p"]
+			wx_flash = 1.0
+			tone("sawtooth", 1800.0, 120.0, 0.25, 0.1)
+			tone("sawtooth", 80.0, 28.0, 1.2, 0.12)
+			shake = maxf(shake, 0.4)
+			sparks(sp, Color(0.82, 0.9, 1.0), 22, 5.0)
+			add_ring(sp, 2.6, 0.5, Color(0.81, 0.88, 1.0))
+			wx_bolt = {"t": 0.0, "seed": rng.randi(), "world": true, "p": sp}
+			for m in query(sp, 2.1):
+				deal(m, maxf(30.0, round(e_max[m] * 0.22)), "light")
+			if ppos.distance_to(sp) < 1.9:
+				hurt_player(maxf(20.0, round(pmaxhp * 0.12)), "light")
+			wx_strikes.remove_at(si)
+		si -= 1
+	if weather:
+		weather.queue_redraw()
 
 func _update_traps() -> void:
 	var dm := 6.0 + float(area_lvl) * 2.2
@@ -3515,6 +3632,7 @@ func _process(dt: float) -> void:
 	_update_dark(dt)
 	_update_portal(dt)
 	_update_gate(dt)
+	_update_weather(dt)
 	_update_train(dt)
 	_update_events(dt)
 	_touch_update()
@@ -6211,6 +6329,138 @@ class Minimap extends Control:
 			mk.call(main.boss["p"], Color(1.0, 0.6, 0.2), 4.5)
 		draw_circle(ctr, 4.5, Color(1.0, 0.1, 0.05))
 		draw_arc(ctr, 4.5, 0.0, TAU, 16, Color(1, 1, 1), 1.5)
+
+## 天候の描画（画面全体に重ねる。ブラウザ版 drawWX）
+class Weather extends Control:
+	var main
+	var drops: Array = []
+	var spl: Array = []
+	var last_cam := Vector2.ZERO
+	func _bolt(a: Vector2, b: Vector2, sd: int, al: float) -> void:
+		var pts := PackedVector2Array([a, b])
+		var rough := absf(b.y - a.y) * 0.35
+		var r := RandomNumberGenerator.new()
+		r.seed = sd
+		for it in 6:
+			var np := PackedVector2Array()
+			for i in pts.size() - 1:
+				np.append(pts[i])
+				np.append((pts[i] + pts[i + 1]) * 0.5 + Vector2(r.randf_range(-0.5, 0.5) * rough, r.randf_range(-0.5, 0.5) * rough * 0.4))
+			np.append(pts[pts.size() - 1])
+			pts = np
+			rough *= 0.55
+		draw_polyline(pts, Color(0.47, 0.59, 1.0, 0.22 * al), 9.0)
+		draw_polyline(pts, Color(0.75, 0.82, 1.0, 0.5 * al), 4.0)
+		draw_polyline(pts, Color(1, 1, 1, al), 1.6)
+	func _draw() -> void:
+		var vs := get_viewport_rect().size
+		var a: float = main.wx_a
+		var k: String = main.wx_k
+		var dt := minf(0.05, get_process_delta_time())
+		var cp: Vector2 = main.cam.position * 1.3 if main.cam else Vector2.ZERO
+		var dc := cp - last_cam
+		last_cam = cp
+		if dc.length() > 400.0:
+			dc = Vector2.ZERO
+		var full := Rect2(Vector2(-20, -20), vs + Vector2(40, 40))
+		if a > 0.01:
+			if k == "rain" or k == "storm":
+				var n := int(round((230.0 if k == "storm" else 150.0) * a))
+				var wind := -340.0 if k == "storm" else -120.0
+				while drops.size() < n:
+					drops.append(Vector3(randf() * vs.x, randf() * vs.y, randf()))
+				if drops.size() > n:
+					drops.resize(n)
+				draw_rect(full, Color(0.03, 0.055, 0.12, (0.3 if k == "storm" else 0.18) * a))
+				for i in drops.size():
+					var d: Vector3 = drops[i]
+					d.y += (620.0 + 520.0 * d.z) * dt - dc.y * 0.5
+					d.x += (wind * (0.6 + 0.5 * d.z)) * dt - dc.x * 0.5
+					if d.y > vs.y + 30.0:
+						d.y = -30.0 - randf() * 60.0
+						d.x = randf() * (vs.x + 200.0) - 40.0
+						if randf() < 0.35 and spl.size() < 40:
+							spl.append(Vector3(randf() * vs.x, vs.y * 0.35 + randf() * vs.y * 0.6, 0.0))
+					if d.x < -60.0:
+						d.x += vs.x + 120.0
+					elif d.x > vs.x + 60.0:
+						d.x -= vs.x + 120.0
+					drops[i] = d
+					draw_line(Vector2(d.x, d.y), Vector2(d.x - wind * 0.018 * (0.6 + 0.5 * d.z), d.y - (10.0 + 16.0 * d.z)), Color(0.75, 0.84, 1.0, 0.32), 1.1)
+				var si := spl.size() - 1
+				while si >= 0:
+					var sq: Vector3 = spl[si]
+					sq.z += dt
+					if sq.z > 0.35:
+						spl.remove_at(si)
+					else:
+						spl[si] = sq
+						var u := sq.z / 0.35
+						draw_set_transform(Vector2(sq.x, sq.y), 0.0, Vector2(1.0, 0.38))
+						draw_arc(Vector2.ZERO, 2.0 + u * 9.0, 0.0, TAU, 14, Color(0.78, 0.88, 1.0, 0.4 * (1.0 - u)), 1.0)
+						draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+					si -= 1
+			elif k == "fog":
+				draw_rect(full, Color(0.67, 0.71, 0.75, 0.2 * a))
+				var t: float = main.t_total
+				for i in 7:
+					var fx := (fmod(float(i) * 0.173 + t * 0.012 * (1.0 + float(i % 3) * 0.4), 1.3) - 0.15) * vs.x
+					var fy := vs.y * (0.28 + fmod(float(i) * 0.37, 0.6)) + sin(t * 0.3 + float(i)) * 18.0
+					var fr := vs.x * (0.28 + float(i % 3) * 0.08)
+					for q in 5:
+						draw_circle(Vector2(fx, fy), fr * (1.0 - float(q) * 0.18), Color(0.75, 0.78, 0.82, 0.035 * a))
+				for q in 6:
+					draw_rect(Rect2(Vector2.ZERO, vs).grow(-float(q) * 26.0), Color(0.65, 0.69, 0.73, 0.09 * a), false, 28.0)
+			else:
+				var col := Color(0.92, 0.96, 1.0) if k == "blizzard" else (Color(0.88, 0.75, 0.47) if k == "sandstorm" else Color(1.0, 0.51, 0.24))
+				var tint := Color(0.78, 0.86, 0.96) if k == "blizzard" else (Color(0.78, 0.63, 0.35) if k == "sandstorm" else Color(0.47, 0.12, 0.04))
+				var n2 := int(round(130.0 * a))
+				while drops.size() < n2:
+					drops.append(Vector3(randf() * vs.x, randf() * vs.y, randf()))
+				if drops.size() > n2:
+					drops.resize(n2)
+				draw_rect(full, Color(tint.r, tint.g, tint.b, (0.2 if k == "blizzard" else 0.26) * a))
+				for i in drops.size():
+					var d2: Vector3 = drops[i]
+					d2.x += (520.0 + 420.0 * d2.z) * (0.8 if k == "emberstorm" else 1.0) * dt - dc.x * 0.6
+					d2.y += ((160.0 if k == "blizzard" else 40.0) * (0.4 + d2.z) + sin(main.t_total * 3.0 + d2.x * 0.01) * 30.0) * dt - dc.y * 0.6
+					if d2.x > vs.x + 60.0:
+						d2.x = -60.0 - randf() * 80.0
+						d2.y = randf() * vs.y
+					if d2.y > vs.y + 20.0:
+						d2.y = -20.0
+					if d2.y < -20.0:
+						d2.y = vs.y + 20.0
+					drops[i] = d2
+					draw_line(Vector2(d2.x, d2.y), Vector2(d2.x - (18.0 + 30.0 * d2.z), d2.y - (6.0 if k == "blizzard" else 1.0)), Color(col.r, col.g, col.b, (0.55 if k == "emberstorm" else 0.38) * (0.4 + 0.6 * d2.z)), 1.6 if k == "emberstorm" else 1.0 + d2.z)
+					if k == "emberstorm" and d2.z > 0.8:
+						draw_circle(Vector2(d2.x, d2.y), 3.0, Color(1.0, 0.6, 0.24, 0.5))
+				for q in 5:
+					draw_rect(Rect2(Vector2.ZERO, vs).grow(-float(q) * 26.0), Color(tint.r, tint.g, tint.b, 0.08 * a), false, 28.0)
+		elif drops.size() > 0:
+			drops.clear()
+		# 落雷の予告円と稲妻
+		var xf: Transform2D = main.get_viewport().get_canvas_transform()
+		for st in main.wx_strikes:
+			var sc: Vector2 = xf * main.iso(st["p"])
+			var u2: float = float(st["t"]) / 1.05
+			var pu := 0.6 + 0.4 * sin(main.t_total * 28.0)
+			draw_set_transform(sc, 0.0, Vector2(1.0, 0.5))
+			draw_arc(Vector2.ZERO, 1.9 * 41.6 * (1.05 - u2 * 0.2), 0.0, TAU, 40, Color(0.75, 0.84, 1.0, (0.35 + 0.5 * u2) * pu), 2.2)
+			draw_arc(Vector2.ZERO, 1.9 * 41.6 * u2, 0.0, TAU, 40, Color(0.75, 0.84, 1.0, (0.35 + 0.5 * u2) * pu), 2.2)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		if not main.wx_bolt.is_empty():
+			var b: Dictionary = main.wx_bolt
+			var al := 1.0 - float(b["t"]) / 0.34
+			var sd: int = b["seed"]
+			if b["world"]:
+				var e: Vector2 = xf * main.iso(b["p"])
+				_bolt(Vector2(e.x + float(sd % 140) - 70.0, -20.0), e, sd, al)
+			else:
+				var bx := vs.x * (0.15 + 0.7 * float(sd % 1000) / 1000.0)
+				_bolt(Vector2(bx, -20.0), Vector2(bx + float(sd % 100) - 50.0, vs.y * (0.35 + 0.27 * float(sd % 77) / 77.0)), sd, al)
+		if main.wx_flash > 0.01:
+			draw_rect(full, Color(0.84, 0.89, 1.0, minf(0.85, main.wx_flash * 0.85)))
 
 class Hud extends Control:
 	var main
