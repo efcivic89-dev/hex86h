@@ -13701,46 +13701,127 @@ OBJ2.house=(o,x,y)=>{
 /* ============ VIL2: 村の小物・悪魔の馬車 ============ */
 /* 骨の鎧をまとった悪魔の馬（左向き）。ph=脚の位相、flame=1で鬣・尾を炎に */
 function drawDemonHorse(g,ph,o){
-  o=o||{};const T=G.t,k=o.k==null?1:o.k;
+  o=o||{};const T=G.t,k=o.k==null?1:o.k,fp=o.fp||0;
   g.save();g.scale(k,k);g.lineCap='round';g.lineJoin='round';
-  const body=g.createLinearGradient(0,-70,0,-26);body.addColorStop(0,'#2a1c28');body.addColorStop(.5,'#120a14');body.addColorStop(1,'#07040a');
-  const rim='rgba(255,90,60,.75)',dark='#0a060c';
-  const leg=(hx,hy,a0,a1,front)=>{const kx=hx+Math.sin(a0)*18,ky=hy+Math.cos(a0)*18,fx=kx+Math.sin(a0+a1)*17,fy=ky+Math.cos(a0+a1)*17;
-    g.strokeStyle=dark;g.lineWidth=front?7:6;g.beginPath();g.moveTo(hx,hy);g.lineTo(kx,ky);g.stroke();g.lineWidth=front?5:4.4;g.beginPath();g.moveTo(kx,ky);g.lineTo(fx,fy);g.stroke();
-    g.strokeStyle='rgba(210,200,180,.55)';g.lineWidth=1;g.beginPath();g.moveTo(kx,ky);g.lineTo(fx,fy);g.stroke();
-    g.fillStyle='#2a1a14';g.beginPath();g.moveTo(fx-3.5,fy-1);g.lineTo(fx+3.5,fy-1);g.lineTo(fx+4.5,fy+3);g.lineTo(fx-4.5,fy+3);g.closePath();g.fill();
-    ADD();glow(fx,fy+3,9,'255,110,30',.75);NRM();};
+  const rim='rgba(255,100,60,.8)',dark='#080408',bone='#d8cdb4',boneD='#8a806c';
+  const nz=(i)=>vsNoise(i+(fp*13|0));
+  // 炎の舌（先端が上に流れる）
+  const tongue=(x,y,len,w,ang,seed,hot)=>{
+    const wv=Math.sin(T*11+seed*1.7+fp)*.25;const a=ang+wv;
+    const ex=x+Math.cos(a)*len,ey=y+Math.sin(a)*len;const nx=-Math.sin(a),ny=Math.cos(a);
+    const gr=g.createLinearGradient(x,y,ex,ey);gr.addColorStop(0,hot?'rgba(255,240,170,.9)':'rgba(255,170,60,.85)');gr.addColorStop(.45,'rgba(255,80,20,.6)');gr.addColorStop(1,'rgba(120,10,6,0)');
+    g.fillStyle=gr;g.beginPath();g.moveTo(x+nx*w,y+ny*w);g.quadraticCurveTo(x+Math.cos(a)*len*.55+nx*w*1.1,y+Math.sin(a)*len*.55+ny*w*1.1,ex,ey);
+    g.quadraticCurveTo(x+Math.cos(a)*len*.5-nx*w*.9,y+Math.sin(a)*len*.5-ny*w*.9,x-nx*w,y-ny*w);g.closePath();g.fill();};
+  // 脚（筋肉の太腿→細い骨の脛→蹄）
+  const leg=(hx,hy,a0,a1,front,far)=>{
+    const L1=front?19:21,L2=front?18:19;
+    const kx=hx+Math.sin(a0)*L1,ky=hy+Math.cos(a0)*L1,fx=kx+Math.sin(a0+a1)*L2,fy=ky+Math.cos(a0+a1)*L2;
+    const sh=far?.55:1;
+    // 太腿（テーパ）
+    g.fillStyle=far?'#0b060c':'#150b14';g.strokeStyle=far?'rgba(255,100,60,.4)':rim;g.lineWidth=1.1;
+    const nx=Math.cos(a0),ny=-Math.sin(a0);
+    g.beginPath();g.moveTo(hx-nx*(front?7:8),hy-ny*(front?7:8));g.lineTo(kx-nx*3.2,ky-ny*3.2);g.lineTo(kx+nx*3.2,ky+ny*3.2);g.lineTo(hx+nx*(front?7:8),hy+ny*(front?7:8));g.closePath();g.fill();g.stroke();
+    // 裂けた肉と骨の露出
+    g.strokeStyle='rgba(190,30,20,'+.55*sh+')';g.lineWidth=1;g.beginPath();g.moveTo(hx-nx*2,hy-ny*2+3);g.lineTo(kx-nx*1,ky-ny*1-2);g.stroke();
+    // 膝の骨塊
+    g.fillStyle=bone;g.strokeStyle='#000';g.lineWidth=.7;g.beginPath();g.arc(kx,ky,3.2,0,6.2832);g.fill();g.stroke();
+    // 脛（骨）
+    g.strokeStyle=boneD;g.lineWidth=front?3.6:3.2;g.beginPath();g.moveTo(kx,ky);g.lineTo(fx,fy-2);g.stroke();
+    g.strokeStyle=bone;g.lineWidth=1.6;g.beginPath();g.moveTo(kx+.6,ky);g.lineTo(fx+.6,fy-2);g.stroke();
+    g.fillStyle=bone;g.beginPath();g.arc(fx,fy-3,2.2,0,6.2832);g.fill();
+    // 蹄（鉄の蹄鉄＋余熱）
+    g.fillStyle='#1a0e0a';g.strokeStyle='rgba(255,120,50,.8)';g.lineWidth=.9;
+    g.beginPath();g.moveTo(fx-3.4,fy-2);g.lineTo(fx+3.6,fy-2);g.lineTo(fx+5.2,fy+3);g.lineTo(fx-5,fy+3);g.closePath();g.fill();g.stroke();
+    ADD();glow(fx,fy+3,12,'255,110,30',.85*(far?.6:1));glow(fx,fy+3,5,'255,230,150',.8*(far?.5:1));NRM();
+    g.fillStyle='rgba(255,140,40,.7)';for(let i=0;i<2;i++){g.fillRect(fx+(i?4:-5)+Math.sin(T*9+i+fx)*2,fy-3-((T*40+i*9+fx)%12),1.6,1.6);}
+  };
   const s1=Math.sin(ph),s2=Math.sin(ph+.8),s3=Math.sin(ph+3.3),s4=Math.sin(ph+2.5);
   // 奥側の脚
-  leg(-24,-34,.5-s1*.7,-.9+Math.max(0,Math.cos(ph))*.5,false);leg(26,-34,-.4-s3*.6,.4,false);
-  // 胴
-  g.fillStyle=body;g.strokeStyle=rim;g.lineWidth=1.4;
-  g.beginPath();g.moveTo(38,-52);g.bezierCurveTo(32,-68,6,-68,-14,-64);g.bezierCurveTo(-30,-62,-42,-56,-44,-44);g.bezierCurveTo(-44,-32,-30,-30,-12,-31);g.bezierCurveTo(8,-32,28,-30,38,-40);g.bezierCurveTo(42,-44,42,-48,38,-52);g.closePath();g.fill();g.stroke();
-  // あばら骨
-  g.strokeStyle='rgba(220,210,190,.5)';g.lineWidth=1.3;for(let i=0;i<6;i++){const x0=-20+i*7;g.beginPath();g.moveTo(x0,-55);g.quadraticCurveTo(x0+4,-46,x0-1,-34);g.stroke();}
-  // 背の棘
-  g.fillStyle='#d8cdb4';for(let i=0;i<7;i++){const x0=-34+i*10;g.beginPath();g.moveTo(x0-2.5,-62+Math.abs(i-3)*1.2);g.lineTo(x0,-70+Math.abs(i-3)*1.2-3);g.lineTo(x0+2.5,-62+Math.abs(i-3)*1.2);g.closePath();g.fill();}
-  // 鎧（馬鎧）
-  g.fillStyle='#1c1220';g.strokeStyle='rgba(255,120,60,.8)';g.lineWidth=1.2;g.beginPath();g.moveTo(34,-62);g.lineTo(46,-50);g.lineTo(40,-38);g.lineTo(26,-44);g.closePath();g.fill();g.stroke();
-  g.fillStyle='#d8cdb4';g.beginPath();g.moveTo(40,-60);g.lineTo(54,-62);g.lineTo(44,-52);g.closePath();g.fill();
-  // 首と頭
-  g.fillStyle=body;g.strokeStyle=rim;g.lineWidth=1.4;
-  g.beginPath();g.moveTo(30,-64);g.bezierCurveTo(42,-72,52,-86,60,-96);g.lineTo(72,-92);g.bezierCurveTo(68,-78,60,-62,48,-48);g.closePath();g.fill();g.stroke();
-  g.beginPath();g.moveTo(58,-98);g.bezierCurveTo(66,-106,78,-104,88,-94);g.bezierCurveTo(95,-86,95,-80,88,-79);g.bezierCurveTo(80,-79,72,-84,66,-88);g.closePath();g.fill();g.stroke();
-  // 角と牙
-  g.fillStyle='#e8dcc0';g.strokeStyle='#000';g.lineWidth=.8;
-  g.beginPath();g.moveTo(64,-102);g.quadraticCurveTo(62,-122,76,-134);g.quadraticCurveTo(70,-120,72,-103);g.closePath();g.fill();g.stroke();
-  g.beginPath();g.moveTo(70,-100);g.quadraticCurveTo(78,-116,94,-122);g.quadraticCurveTo(82,-112,78,-98);g.closePath();g.fill();g.stroke();
-  g.beginPath();g.moveTo(86,-82);g.lineTo(88,-72);g.lineTo(84,-80);g.closePath();g.fill();
-  // 目と口の炎
-  ADD();glow(80,-93,15,'255,40,20',1);glow(66,-92,10,'255,40,20',.9);NRM();g.fillStyle='#ffe0a0';g.beginPath();g.arc(80,-93,2.2,0,6.2832);g.fill();
-  // 鬣と尾（炎）
+  leg(-24,-34,.5-s1*.7,-.9+Math.max(0,Math.cos(ph))*.5,false,true);leg(26,-34,-.4-s3*.6,.4,false,true);
+  // 尾（炎の束）・奥
+  ADD();for(let i=0;i<9;i++){tongue(-42,-48+i*.8,38+nz(i)*26,5+nz(i+9)*3,Math.PI-.15+(i-4)*.13+.35,i,i<2);}NRM();
+  // 胴（筋肉のうねり）
+  const body=g.createLinearGradient(0,-72,0,-26);body.addColorStop(0,'#33202f');body.addColorStop(.35,'#1a0e1a');body.addColorStop(1,'#060308');
+  g.fillStyle=body;g.strokeStyle=rim;g.lineWidth=1.5;
+  g.beginPath();g.moveTo(38,-52);g.bezierCurveTo(34,-70,8,-70,-14,-66);g.bezierCurveTo(-32,-64,-45,-57,-46,-44);g.bezierCurveTo(-46,-32,-32,-29,-12,-30);g.bezierCurveTo(8,-31,28,-29,38,-40);g.bezierCurveTo(43,-44,43,-48,38,-52);g.closePath();g.fill();g.stroke();
+  g.save();g.clip();
+  // 筋肉の陰影
+  const mus=(cx,cy,rx,ry,a)=>{const rg=g.createRadialGradient(cx-rx*.3,cy-ry*.4,1,cx,cy,Math.max(rx,ry));rg.addColorStop(0,'rgba(120,70,90,.45)');rg.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=rg;g.beginPath();g.ellipse(cx,cy,rx,ry,a,0,6.2832);g.fill();};
+  mus(-32,-48,13,13,0);mus(24,-52,11,12,0);mus(-4,-62,18,5,.1);
+  // 胸腔の裂け目（暗い空洞＋肋骨）
+  g.fillStyle='#030103';g.beginPath();g.moveTo(-22,-58);g.bezierCurveTo(-8,-62,10,-60,16,-54);g.bezierCurveTo(18,-44,10,-35,-4,-34);g.bezierCurveTo(-16,-34,-24,-40,-22,-58);g.closePath();g.fill();
+  const ig=g.createRadialGradient(-2,-46,2,-2,-46,22);ig.addColorStop(0,'rgba(255,70,20,.55)');ig.addColorStop(1,'rgba(120,10,6,0)');g.fillStyle=ig;g.fillRect(-26,-62,46,30);
+  g.lineWidth=2;for(let i=0;i<6;i++){const x0=-20+i*6.4;g.strokeStyle=boneD;g.beginPath();g.moveTo(x0,-60+Math.abs(i-2.5)*.8);g.quadraticCurveTo(x0+5,-47,x0-1.5,-35);g.stroke();g.strokeStyle='rgba(235,225,200,.85)';g.lineWidth=1;g.beginPath();g.moveTo(x0-.5,-60+Math.abs(i-2.5)*.8);g.quadraticCurveTo(x0+4.5,-47,x0-2,-35);g.stroke();g.lineWidth=2;}
+  // 背骨
+  g.strokeStyle=boneD;g.lineWidth=2.2;g.beginPath();g.moveTo(-40,-60);g.quadraticCurveTo(-5,-69,30,-64);g.stroke();
+  // 傷跡と血
+  g.strokeStyle='rgba(170,20,16,.7)';g.lineWidth=1.1;for(let i=0;i<5;i++){const x0=-38+i*13+nz(i)*4;g.beginPath();g.moveTo(x0,-40-nz(i+20)*8);g.lineTo(x0+7,-34);g.stroke();}
+  g.fillStyle='rgba(110,10,10,.5)';g.fillRect(-38,-31,70,2);
+  g.restore();
+  g.strokeStyle=rim;g.lineWidth=1.5;g.beginPath();g.moveTo(38,-52);g.bezierCurveTo(34,-70,8,-70,-14,-66);g.bezierCurveTo(-32,-64,-45,-57,-46,-44);g.stroke();
+  // 背の棘（骨の背びれ）
+  g.fillStyle=bone;g.strokeStyle='#000';g.lineWidth=.7;for(let i=0;i<8;i++){const x0=-38+i*9,yb=-64+Math.abs(i-3.5)*1.1,hh=8+((i%3)*2.5);g.beginPath();g.moveTo(x0-2.6,yb);g.quadraticCurveTo(x0,yb-hh,x0+4,yb-hh-3);g.quadraticCurveTo(x0+2,yb-hh*.4,x0+2.6,yb);g.closePath();g.fill();g.stroke();}
+  // 腰の鎧板とリベット
+  g.fillStyle='#1c1220';g.strokeStyle='rgba(255,130,60,.8)';g.lineWidth=1.1;
+  g.beginPath();g.moveTo(-44,-56);g.lineTo(-30,-62);g.lineTo(-24,-46);g.lineTo(-40,-40);g.closePath();g.fill();g.stroke();
+  g.fillStyle='#b8a888';for(const p of [[-40,-54],[-32,-57],[-28,-48],[-38,-45]]){g.beginPath();g.arc(p[0],p[1],1,0,6.2832);g.fill();}
+  // 鎖
+  g.strokeStyle='#6a6e78';g.lineWidth=1.3;for(let i=0;i<7;i++){const cx=-10+i*5,cy=-31+Math.sin(i*.9+T*2)*1.5+Math.sin(i/6*Math.PI)*5;g.beginPath();g.ellipse(cx,cy,2.2,1.5,.4,0,6.2832);g.stroke();}
+  // 胸甲（大きな棘付き）
+  g.fillStyle='#1c1220';g.strokeStyle='rgba(255,130,60,.9)';g.lineWidth=1.3;g.beginPath();g.moveTo(34,-64);g.lineTo(48,-52);g.lineTo(42,-34);g.lineTo(24,-40);g.lineTo(22,-56);g.closePath();g.fill();g.stroke();
+  g.strokeStyle='rgba(220,200,160,.45)';g.lineWidth=.8;g.beginPath();g.moveTo(26,-54);g.lineTo(40,-48);g.moveTo(26,-46);g.lineTo(38,-40);g.stroke();
+  g.fillStyle=bone;g.strokeStyle='#000';g.lineWidth=.7;for(const p of [[44,-50,12,-.3],[41,-41,10,.1],[34,-62,10,-.9]]){g.beginPath();g.moveTo(p[0]-3,p[1]-2);g.lineTo(p[0]+Math.cos(p[3])*p[2],p[1]+Math.sin(p[3])*p[2]);g.lineTo(p[0]+1,p[1]+3);g.closePath();g.fill();g.stroke();}
+  // 首
+  const neck=g.createLinearGradient(30,-110,50,-50);neck.addColorStop(0,'#2a1828');neck.addColorStop(1,'#0e060e');
+  g.fillStyle=neck;g.strokeStyle=rim;g.lineWidth=1.5;
+  g.beginPath();g.moveTo(26,-62);g.bezierCurveTo(36,-78,46,-96,56,-106);g.lineTo(76,-98);g.bezierCurveTo(70,-84,62,-66,50,-48);g.closePath();g.fill();g.stroke();
+  // 首の骨
+  g.fillStyle=boneD;g.strokeStyle='#000';g.lineWidth=.5;for(let i=0;i<6;i++){const q=i/5;const x0=34+q*20,y0=-66-q*36;g.beginPath();g.ellipse(x0,y0,2.6,1.7,.9,0,6.2832);g.fill();g.stroke();}
+  // 鬣（首の後ろの炎）
+  ADD();for(let i=0;i<12;i++){const q=i/11;tongue(30+q*26,-68-q*36,26+nz(i+50)*18,4.5+nz(i)*2.5,-Math.PI/2-.35-q*.2+(nz(i+7)-.5)*.5,i+30,i<3);}NRM();
+  // 頭（馬の頭蓋骨＋腐肉）
+  const hd=g.createLinearGradient(60,-112,92,-76);hd.addColorStop(0,'#2e1c2c');hd.addColorStop(1,'#0e060e');
+  g.fillStyle=hd;g.strokeStyle=rim;g.lineWidth=1.5;
+  g.beginPath();g.moveTo(56,-104);g.bezierCurveTo(64,-114,80,-112,94,-98);g.bezierCurveTo(104,-90,104,-82,96,-79);g.bezierCurveTo(86,-77,74,-82,66,-88);g.closePath();g.fill();g.stroke();
+  // 骨の顔面（鼻筋）
+  g.fillStyle=bone;g.strokeStyle='#000';g.lineWidth=.7;g.beginPath();g.moveTo(74,-106);g.bezierCurveTo(86,-104,98,-96,101,-88);g.lineTo(96,-86);g.bezierCurveTo(90,-94,82,-99,70,-100);g.closePath();g.fill();g.stroke();
+  g.strokeStyle='rgba(40,20,10,.6)';g.lineWidth=.6;for(let i=0;i<4;i++){g.beginPath();g.moveTo(76+i*6,-103+i*2.4);g.lineTo(78+i*6,-97+i*2.6);g.stroke();}
+  // 下顎（開く）
+  const jaw=.18+.12*Math.sin(T*6+fp);
+  g.save();g.translate(70,-84);g.rotate(jaw);
+  g.fillStyle='#1a0c18';g.strokeStyle=rim;g.lineWidth=1.2;g.beginPath();g.moveTo(0,0);g.bezierCurveTo(10,6,22,8,32,2);g.lineTo(30,-2);g.bezierCurveTo(20,0,10,-1,0,-4);g.closePath();g.fill();g.stroke();
+  g.fillStyle=bone;for(let i=0;i<5;i++){g.beginPath();g.moveTo(8+i*5.4,-.5);g.lineTo(9.6+i*5.4,-6-(i%2)*2);g.lineTo(11.2+i*5.4,-.5);g.closePath();g.fill();}
+  g.restore();
+  // 口内の灼熱と上歯
+  ADD();glow(92,-81,13,'255,70,20',.9);glow(92,-81,6,'255,230,150',.9);NRM();
+  g.fillStyle=bone;for(let i=0;i<5;i++){const x0=78+i*4.6;g.beginPath();g.moveTo(x0,-81.5);g.lineTo(x0+1.4,-76.5-(i%2)*1.5);g.lineTo(x0+2.8,-81.5);g.closePath();g.fill();}
+  // 火炎放射（鼻と口）
   ADD();
-  for(let i=0;i<9;i++){const q=i/8,bx=30+q*28,by=-66-q*28,wv=Math.sin(T*9+i*.9+(o.fp||0))*5;const rg=g.createRadialGradient(bx-6,by-4+wv,1,bx-6,by-4+wv,15-q*3);rg.addColorStop(0,'rgba(255,230,140,.85)');rg.addColorStop(.5,'rgba(255,100,30,.5)');rg.addColorStop(1,'rgba(160,20,10,0)');g.fillStyle=rg;g.beginPath();g.arc(bx-6,by-4+wv,15-q*3,0,6.2832);g.fill();}
-  for(let i=0;i<10;i++){const q=i/9,wv=Math.sin(T*8+i*.7+(o.fp||0))*8;const bx=-44-q*40,by=-48+q*18+wv;const rg=g.createRadialGradient(bx,by,1,bx,by,17-q*5);rg.addColorStop(0,'rgba(255,200,110,.8)');rg.addColorStop(.5,'rgba(255,80,20,.45)');rg.addColorStop(1,'rgba(120,10,10,0)');g.fillStyle=rg;g.beginPath();g.arc(bx,by,17-q*5,0,6.2832);g.fill();}
+  for(let i=0;i<16;i++){const q=i/15,sp=(T*2.2+i*.173+fp)%1;const fx=96+sp*58+q*4,fy=-80-sp*8+Math.sin(T*14+i*1.9)*(3+sp*8)+sp*sp*14;const r=5+sp*17;
+    const rg=g.createRadialGradient(fx,fy,0,fx,fy,r);rg.addColorStop(0,'rgba(255,240,180,'+(.8*(1-sp))+')');rg.addColorStop(.4,'rgba(255,120,30,'+(.55*(1-sp))+')');rg.addColorStop(1,'rgba(150,20,8,0)');g.fillStyle=rg;g.beginPath();g.arc(fx,fy,r,0,6.2832);g.fill();}
+  for(let i=0;i<6;i++){const sp=(T*3.1+i*.31+fp)%1;const fx=100+sp*46,fy=-86+Math.sin(T*9+i)*4-sp*14;g.fillStyle='rgba(255,'+(160+i*10)+',60,'+(.9*(1-sp))+')';g.fillRect(fx,fy,1.8,1.8);}
+  // 鼻息
+  glow(99,-90,7,'255,90,30',.8);
   NRM();
+  // 目（燃える眼窩）
+  g.fillStyle='#000';g.beginPath();g.ellipse(76,-97,4.6,3.4,-.5,0,6.2832);g.fill();
+  ADD();glow(76,-97,18,'255,40,20',.95);glow(76,-97,7,'255,160,60',.95);NRM();
+  g.fillStyle='#fff0c0';g.beginPath();g.ellipse(76.5,-97.3,1.6,1.1,-.5,0,6.2832);g.fill();
+  // 角（二対）
+  g.fillStyle=bone;g.strokeStyle='#000';g.lineWidth=.8;
+  g.beginPath();g.moveTo(62,-106);g.quadraticCurveTo(54,-128,70,-142);g.quadraticCurveTo(66,-126,70,-107);g.closePath();g.fill();g.stroke();
+  g.beginPath();g.moveTo(70,-106);g.quadraticCurveTo(76,-126,96,-132);g.quadraticCurveTo(82,-122,78,-104);g.closePath();g.fill();g.stroke();
+  g.strokeStyle='rgba(60,40,20,.55)';g.lineWidth=.6;for(let i=0;i<4;i++){g.beginPath();g.moveTo(60.6-i*.8,-112-i*6.4);g.lineTo(66.4-i*.4,-112.6-i*6.4);g.stroke();}
+  // 裂けた耳
+  g.fillStyle='#1a0c18';g.strokeStyle=rim;g.lineWidth=1;g.beginPath();g.moveTo(58,-108);g.lineTo(52,-124);g.lineTo(53,-120);g.lineTo(49,-116);g.lineTo(62,-106);g.closePath();g.fill();g.stroke();
+  // くつわと手綱の鎖
+  g.strokeStyle='#8a8e98';g.lineWidth=1.4;g.beginPath();g.moveTo(78,-85);g.quadraticCurveTo(70,-78,60,-76);g.stroke();
   // 手前の脚
-  leg(-16,-34,-.2+s2*.75,-.7+Math.max(0,Math.cos(ph+.8))*.5,true);leg(18,-34,.2-s4*.7,.5,true);
+  leg(-16,-34,-.2+s2*.75,-.7+Math.max(0,Math.cos(ph+.8))*.5,true,false);leg(18,-34,.2-s4*.7,.5,true,false);
+  // 手前の尾炎
+  ADD();for(let i=0;i<7;i++){tongue(-44,-47+i,34+nz(i+70)*24,4+nz(i+80)*3,Math.PI+.25+(i-3)*.16,i+60,i<2);}NRM();
+  // 火の粉
+  ADD();for(let i=0;i<8;i++){const sp=(T*.9+i*.131+fp)%1;g.fillStyle='rgba(255,'+(140+i*12)+',50,'+(.8*(1-sp))+')';g.fillRect(-50-sp*30+Math.sin(T*5+i)*4,-60-sp*50,1.7,1.7);}NRM();
   g.restore();
 }
 /* 悪魔の馬車：原点=車体中央の接地点。モード live=時間で動く（回転する車輪・炎） */
@@ -13777,6 +13858,14 @@ function drawDemonCoach(g,o){
   // 金の縁取り
   g.strokeStyle='#c8a040';g.lineWidth=2.4;for(const h of [4,BH-4]){g.beginPath();g.moveTo(...up(A,h));g.lineTo(...up(B,h));g.lineTo(...up(C,h));g.stroke();}
   g.strokeStyle='rgba(200,160,64,.7)';g.lineWidth=1.2;for(const t of [0,.5,1]){const p=[B[0]+(C[0]-B[0])*t,B[1]+(C[1]-B[1])*t];g.beginPath();g.moveTo(p[0],p[1]-4);g.lineTo(p[0],p[1]-BH+4);g.stroke();}
+  // 板張り・リベット・血の染み・錆（質感）
+  {const face=(P,Q,seed,nb)=>{for(let i=1;i<nb;i++){const t=i/nb;const x0=P[0]+(Q[0]-P[0])*t,y0=P[1]+(Q[1]-P[1])*t;g.strokeStyle='rgba(0,0,0,.55)';g.lineWidth=1;g.beginPath();g.moveTo(x0,y0-2);g.lineTo(x0,y0-BH+2);g.stroke();g.strokeStyle='rgba(255,120,80,.12)';g.beginPath();g.moveTo(x0+1,y0-2);g.lineTo(x0+1,y0-BH+2);g.stroke();
+      for(const h of [8,BH-8]){g.fillStyle='#8a8e98';g.beginPath();g.arc(x0,y0-h,1.3,0,6.2832);g.fill();g.fillStyle='rgba(0,0,0,.6)';g.beginPath();g.arc(x0+.5,y0-h+.5,.8,0,6.2832);g.fill();}}
+    for(let i=0;i<5;i++){const t=.1+vsNoise(seed+i)*.8,L=8+vsNoise(seed+i+9)*20;const x0=P[0]+(Q[0]-P[0])*t,y0=P[1]+(Q[1]-P[1])*t-BH+4;const gg=g.createLinearGradient(0,y0,0,y0+L);gg.addColorStop(0,'rgba(120,10,10,.8)');gg.addColorStop(1,'rgba(70,0,0,0)');g.fillStyle=gg;g.fillRect(x0-1,y0,2,L);}
+    for(let i=0;i<8;i++){const t=vsNoise(seed+i+30),hh=vsNoise(seed+i+50)*BH*.8+4;const x0=P[0]+(Q[0]-P[0])*t,y0=P[1]+(Q[1]-P[1])*t-hh;g.fillStyle='rgba(140,60,20,.22)';g.beginPath();g.ellipse(x0,y0,3+vsNoise(seed+i)*5,1.5,0,0,6.2832);g.fill();}};
+   face(A,B,3,8);face(B,C,41,10);
+   // 引き裂かれた幕（窓の外側）と垂れ下がる鎖
+   g.strokeStyle='#6a6e78';g.lineWidth=1.4;for(const t of [.1,.9]){const p=[B[0]+(C[0]-B[0])*t,B[1]+(C[1]-B[1])*t-BH+2];for(let i=0;i<9;i++){g.beginPath();g.ellipse(p[0]+Math.sin(T*1.6+i*.5+t)*1.4,p[1]+i*3.4,1.5,2,0,0,6.2832);g.stroke();}}}
   // 側面の尖頭アーチ窓（赤い光）
   const SF=(t,h)=>[B[0]+(C[0]-B[0])*t,B[1]+(C[1]-B[1])*t-h];
   for(const t of [.2,.5,.8]){const w=.1,a=SF(t-w,16),b=SF(t+w,16),c=SF(t+w,44),d=SF(t-w,44),m=SF(t,58);
@@ -14117,8 +14206,8 @@ OBJ2.banner=(o,x,y)=>{
 };
 /* ----- 悪魔の馬車（村の乗り場）----- */
 OBJ2.coach=(o,x,y)=>{
-  const sp=vSprite('coach',560,380,g=>{g.save();g.translate(330,250);drawDemonCoach(g,{ph:.4,wr:0,gal:0,still:1});g.restore();});
-  ctx.drawImage(sp.c,0,0,sp.c.width,sp.c.height,x-330,y-250,sp.w,sp.h);
+  const sp=vSprite('coach',700,380,g=>{g.save();g.translate(460,250);drawDemonCoach(g,{ph:.4,wr:0,gal:0,still:1});g.restore();});
+  ctx.drawImage(sp.c,0,0,sp.c.width,sp.c.height,x-460,y-250,sp.w,sp.h);
   const t=G.t;ADD();
   // 動く炎・目・窓の灯（ライブ）
   for(let i=0;i<2;i++){const hp=[[-168,52],[-212,72]][i];glow(x+hp[0]-72*.82,y+hp[1]-93*.82,12,'255,40,20',.8);}
