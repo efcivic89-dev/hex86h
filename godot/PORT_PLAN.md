@@ -15,6 +15,8 @@
 - HUD: 石パネル・体力玉・魔力玉(assets/hud)
 - 戦闘(戦士): レベル/経験値、職の体力魔力式、命中・会心・武器ダメージ(playerStrike)、技 power/whirl/leap/warcry/quake(F1〜F5で右クリック技を選ぶ)、ダメージ数字、朦朧、ポーション、金貨、死亡時の処理
 - 技: 全147技のデータ(skdata.gd 自動生成)と共通エンジン(_cast)。対応済みの種類: melee/proj/meteor/nova/beam/cone/chain/cry/quake/leap/tele/heal/arrow/smite/divine と gx の volley/nova/cleave/aoe。7職すべて通常攻撃(近接/矢/魔力弾)＋F1〜F7で技選択
+- アイテム: ブラウザ版のデータ(itemdata.gd: 土台179・接辞136・ユニーク814・セット)と生成規則(items.gd: mkItem/pickBase/affixPool/rollRarity/genItem/scaleHi)、初期装備、recalc(全mods・セット効果・命中/防御/ブロック/会心/吸収/再生/詠唱・攻撃速度)、必要レベル/筋力、ツールチップ
+- 敵→自分: monRoll(命中/回避/ブロック)、物理軽減
 - 幽霊列車、牛の牧場、幽冥の線路、タウンポータル、村長クエスト(簡易)
 
 ## 残り(上から順に)
@@ -23,7 +25,7 @@
    - recalc(装備の全mods)、dealMon(命中・会心・耐性)、hurtPlayer、敵の makeMon の式(hp/dmg/ar/def/xp)
    - いまの Godot 独自の数値(base_hp 1000 など)とスキル3個は廃止
 2. 技の残り: passive(24)・buff(21)・aura(4)・zone・raise/skelwar/cexp/curse/drain/chaos(死霊術師)・gx の rush/field/heal/summon/sac/pull/beam/vortex、技ポイントの手動割り振り画面(S)、技の演出(wfx)、属性耐性
-3. アイテム: BASES/接辞/UNIQ/SETS/クラス専用、genItem、ツールチップ、持ち物250枠、商人、倉庫、ポーション(ベルト)、ゴールド
+3. アイテムの残り: クラス専用(classItem)・究極装備(ult)、指輪2枠・予備武器(X)、持ち物250枠とブラウザ版の持ち物画面の見た目、商人(売買・買い戻し)、倉庫、属性耐性の適用(敵の属性攻撃)、移動速度(mspd)
 4. 敵: champ(CHM/CHN)、特性(applyTraits)、ai(charge 等)、自爆・分裂・召喚、ボスの技(sp)
 5. 村の柵と門・行商人の絵、宝箱・祭壇・ワープポイント・洞窟・馬車の機能
 6. 画面: 能力(C)・技(S)・クエスト・ワープ・一時停止・設定、落ちている物のラベル、ダメージ数字、メッセージ欄

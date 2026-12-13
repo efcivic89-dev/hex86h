@@ -244,6 +244,7 @@ var texts: Array = []
 var e_stun := PackedFloat32Array()
 var pst := {"dMin": 3.0, "dMax": 7.0, "ed": 15.0, "ar": 84.0, "crit": 0.0, "atkT": 0.82}
 var sk_right := "power"
+var eq_cls := ""
 var sk_cache: Array = []
 var sk_cache_cls := ""
 var aoes: Array = []
@@ -256,9 +257,6 @@ const EL_OVR := {"fire": "fire", "meteor": "fire", "inferno": "fire", "frost": "
 const EL_COL := {"phys": Color(1, 1, 1), "fire": Color(1.0, 0.6, 0.24), "cold": Color(0.56, 0.84, 1.0), "light": Color(1.0, 0.93, 0.4), "psn": Color(0.56, 0.88, 0.35), "arcane": Color(0.85, 0.66, 1.0)}
 var leap_wm := 0.0
 # 職ごとの初期武器のダメージ（ブラウザ版の初期装備）
-# 職ごとの初期装備での [防御力, ブロック率%]（ブラウザ版 recalc の結果）
-const START_DEF := {"warrior": [14.0, 10.0], "mage": [12.75, 0.0], "healer": [19.75, 10.0], "archer": [14.75, 0.0], "assassin": [13.0, 0.0], "necromancer": [12.75, 0.0], "warlock": [12.5, 0.0]}
-const START_DMG := {"warrior": [3, 7], "mage": [2, 5], "healer": [2, 5], "archer": [3, 7], "assassin": [2, 5], "necromancer": [1, 4], "warlock": [1, 4]}
 var plvl := 1
 var bonus_vit := 0
 var bonus_ene := 0
@@ -754,33 +752,66 @@ func _update_boss(dt: float) -> void:
 	banner_t = maxf(0.0, banner_t - dt)
 	msg_t = maxf(0.0, msg_t - dt)
 
+## 能力の再計算（ブラウザ版 recalc と同じ式。装備の全効果・セット効果を合算）
 func recalc() -> void:
+	Items.cur_cls = cls
 	var t: Dictionary = Items.totals(eq)
 	var rh := php / maxf(pmaxhp, 1.0)
-	dmg_mult = 1.0 + float(t["dmg"]) / 60.0 + float(t["dpct"]) / 100.0
-	def_k = 100.0 / (100.0 + float(t["def"]))
-	# 体力・魔力はブラウザ版の式（装備の加算は暫定で 1/10。アイテム移植時に本来の値へ）
 	var C: Dictionary = CLS.get(cls, CLS["warrior"])
-	p_vit = int(C["st"][2]) + bonus_vit
-	p_ene = int(C["st"][3]) + bonus_ene
-	base_hp = float(C["hp0"]) + float(p_vit) * float(C["hpV"]) + float(plvl - 1) * float(C["hpL"])
-	base_mp = float(C["mp0"]) + float(p_ene) * float(C["mpE"]) + float(plvl - 1) * float(C["mpL"])
-	var sd: Array = START_DMG.get(cls, [2, 5])
-	var add: float = round(float(t["dmg"]) * 0.1)
-	pst["dMin"] = float(sd[0]) + add
-	pst["dMax"] = float(sd[1]) + add
-	pst["ed"] = float(p_dex if cls == "archer" else p_str) * 0.5 + float(t["dpct"])
-	pst["ar"] = float(p_dex) * 4.0 + float(plvl) * 4.0
+	var g := func(k: String) -> float: return float(t.get(k, 0.0))
+	var s_str: float = float(int(C["st"][0])) + g.call("str")
+	var s_dex: float = float(int(C["st"][1])) + g.call("dex")
+	var s_vit: float = float(int(C["st"][2]) + bonus_vit) + g.call("vit")
+	var s_ene: float = float(int(C["st"][3]) + bonus_ene) + g.call("ene")
+	p_str = int(s_str)
+	p_dex = int(s_dex)
+	p_vit = int(s_vit)
+	p_ene = int(s_ene)
+	var wt: String = t["wt"]
+	var ranged: bool = wt == "bow" or wt == "xbow"
+	pst["wt"] = wt
+	pst["dMin"] = float(t["wMin"]) + g.call("addDmg")
+	pst["dMax"] = float(t["wMax"]) + g.call("addDmg")
+	pst["ed"] = g.call("ed") + (s_dex if ranged else s_str) * 0.5 + (g.call("bowP") if ranged else g.call("meleeP"))
+	pst["ar"] = s_dex * 4.0 + float(plvl) * 4.0 + g.call("ar")
+	pst["def"] = (s_dex * 0.25 + float(t["armor"]) + g.call("def")) * (1.0 + g.call("defP") / 100.0)
+	var blk: float = float(t["blk"])
+	pst["block"] = minf(75.0, blk + g.call("block")) if (blk > 0.0 or g.call("block") > 0.0) else 0.0
+	pst["crit"] = g.call("crit")
+	pst["critDmg"] = g.call("critDmg")
+	pst["atkT"] = 0.82 / (1.0 + g.call("aspd") / 100.0)
+	pst["castT"] = 0.68 / (1.0 + g.call("fcr") / 100.0)
+	pst["mspd"] = g.call("mspd")
+	pst["fireDmg"] = g.call("fireDmg")
+	pst["ls"] = g.call("ls")
+	pst["ms"] = g.call("ms")
+	pst["regen"] = g.call("regen")
+	pst["mregen"] = g.call("mregen")
+	pst["spellP"] = g.call("spellP")
+	pst["mf"] = g.call("mf")
+	pst["gf"] = g.call("gf")
+	pst["xpP"] = g.call("xpP")
+	pst["dmgRed"] = g.call("dmgRed")
+	pst["dodge"] = g.call("dodge")
+	pst["res"] = [g.call("fres") + g.call("allres"), g.call("cres") + g.call("allres"), g.call("lres") + g.call("allres")]
 	dmg_mult = 1.0
-	var sdf: Array = START_DEF.get(cls, [12.0, 0.0])
-	pst["def"] = float(sdf[0]) + float(t["def"]) * 0.1
-	pst["block"] = float(sdf[1])
 	def_k = 1.0
+	base_hp = float(C["hp0"]) + s_vit * float(C["hpV"]) + float(plvl - 1) * float(C["hpL"])
+	base_mp = float(C["mp0"]) + s_ene * float(C["mpE"]) + float(plvl - 1) * float(C["mpL"])
+	pmaxhp = round(base_hp + g.call("hp"))
+	pmaxmp = round(base_mp + g.call("mp"))
 	_class_skills()
-	pmaxhp = round(base_hp + float(t["life"]) * 0.1)
-	pmaxmp = round(base_mp + float(t["mp"]) * 0.1)
 	php = clampf(rh, 0.0, 1.0) * pmaxhp
 	pmp = minf(pmp, pmaxmp)
+
+## 旧形式(移植前)のアイテムを取り除く
+func _clean_items() -> void:
+	for k in eq.keys():
+		if not (eq[k] is Dictionary) or not eq[k].has("mods") or not Items.SLOTS.has(k):
+			eq.erase(k)
+	for i in bag.size():
+		if bag[i] != null and (not (bag[i] is Dictionary) or not bag[i].has("mods")):
+			bag[i] = null
 
 func _test_setup() -> void:
 	if test_eq != "":
@@ -871,11 +902,16 @@ func set_class(c: String) -> void:
 	var d: Dictionary = Heroes.CLASSES[c]
 	skills = d["skills"]
 	sk_right = SkData.TREE[c]["right"] if SkData.TREE.has(c) else "power"
-	var C: Dictionary = CLS.get(c, CLS["warrior"])
-	p_str = int(C["st"][0]) + (plvl - 1) * 0
-	p_dex = int(C["st"][1])
-	p_vit = int(C["st"][2]) + bonus_vit
-	p_ene = int(C["st"][3]) + bonus_ene
+	Items.cur_cls = c
+	_clean_items()
+	if not eq.has("weapon") or eq_cls != c:
+		if eq_cls != "" and eq_cls != c:
+			eq.clear()
+		var se: Dictionary = Items.start_eq(rng, c)
+		for k in se:
+			if not eq.has(k):
+				eq[k] = se[k]
+	eq_cls = c
 	recalc()
 	php = pmaxhp
 	pmp = pmaxmp
@@ -1600,8 +1636,8 @@ func hurt(i: int, dmg: float) -> void:
 			return
 		if rng.randf() < 0.025 and ground.size() < 60:
 			ground.append({"p": e_pos[i] + Vector2(0.3, 0.2), "item": Items.make_scroll()})
-		if rng.randf() < drop_chance and ground.size() < 60:
-			ground.append({"p": e_pos[i], "item": Items.make(rng, area_lvl, Items.pick_rarity(rng, drop_bonus))})
+		if rng.randf() < 0.07 and ground.size() < 60:
+			ground.append({"p": e_pos[i], "item": Items.gen(rng, area_lvl, {"mf": float(pst.get("mf", 0.0))})})
 
 func hit_circle(c: Vector2, r: float, dmg: float, slow: float = 0.0, pull: float = 0.0, dt: float = 0.0) -> int:
 	var n := 0
@@ -1906,7 +1942,9 @@ func _process(dt: float) -> void:
 	for k in 3:
 		cds[k] = maxf(0.0, cds[k] - dt)
 	swing_t = maxf(0.0, swing_t - dt)
-	pmp = minf(pmaxmp, pmp + (0.6 + pmaxmp * 0.012) * dt)
+	pmp = minf(pmaxmp, pmp + (0.6 + pmaxmp * 0.012 + float(pst.get("mregen", 0.0))) * dt)
+	if float(pst.get("regen", 0.0)) > 0.0:
+		php = minf(pmaxhp, php + float(pst["regen"]) * dt)
 	_rebuild_grid()
 	_run_script()
 	hover_pos = get_viewport().get_mouse_position()
@@ -2001,9 +2039,9 @@ func inv_panel() -> Rect2:
 func eq_rect(slot: String) -> Rect2:
 	var o := inv_panel().position + Vector2(22.0, 58.0)
 	var pos := {"helm": Vector2(150, 0), "amulet": Vector2(226, 24), "weapon": Vector2(40, 84), "armor": Vector2(150, 84),
-		"offhand": Vector2(260, 84), "gloves": Vector2(40, 170), "belt": Vector2(150, 170), "ring": Vector2(260, 170), "boots": Vector2(150, 256)}
+		"shield": Vector2(260, 84), "gloves": Vector2(40, 170), "belt": Vector2(150, 170), "ring": Vector2(260, 170), "boots": Vector2(150, 256)}
 	var p: Vector2 = pos[slot]
-	var big := slot == "armor" or slot == "weapon" or slot == "offhand"
+	var big := slot == "armor" or slot == "weapon" or slot == "shield"
 	return Rect2(o + p, Vector2(60.0, 76.0) if big else Vector2(60.0, 60.0))
 
 func bag_rect(i: int) -> Rect2:
@@ -2025,6 +2063,16 @@ func equip_from_bag(i: int) -> void:
 		use_portal()
 		return
 	var slot: String = it["slot"]
+	if not Items.SLOTS.has(slot):
+		return
+	if plvl < int(it.get("reqLv", 1)):
+		msg_text = "レベルが足りない（必要レベル %d）" % int(it["reqLv"])
+		msg_t = 2.0
+		return
+	if p_str < int(it.get("reqStr", 0)):
+		msg_text = "筋力が足りない（必要筋力 %d）" % int(it["reqStr"])
+		msg_t = 2.0
+		return
 	var old = eq.get(slot, null)
 	eq[slot] = it
 	bag[i] = old
@@ -2939,7 +2987,7 @@ func drink_pot(t: String) -> void:
 ## 金貨とポーションのドロップ（ブラウザ版 dropLoot と同じ確率）
 func _drop_misc(at: Vector2, is_boss: bool, champ: bool) -> void:
 	if rng.randf() < (1.0 if is_boss else (0.9 if champ else 0.25)):
-		var g := int(round(rng.randf_range(3.0, 9.0) * (1.0 + float(area_lvl) * 0.5) * (4.0 if is_boss else 2.0)))
+		var g := int(round(rng.randf_range(3.0, 9.0) * (1.0 + float(area_lvl) * 0.5) * (1.0 + float(pst.get("gf", 0.0)) / 100.0) * (4.0 if is_boss else 2.0)))
 		loot.append({"p": at + Vector2(rng.randf_range(-0.4, 0.4), rng.randf_range(-0.4, 0.4)), "kind": "gold", "amt": g})
 	if rng.randf() < (1.0 if is_boss else 0.05):
 		var rp := rng.randf()
@@ -3047,7 +3095,7 @@ func sk_color(id: String) -> Color:
 	return Color(float(c[0]), float(c[1]), float(c[2]))
 
 func smult() -> float:
-	return 1.0 + float(p_ene) * 0.6 / 100.0
+	return 1.0 + (float(p_ene) * 0.6 + float(pst.get("spellP", 0.0))) / 100.0
 
 func _sk_melee(id: String) -> bool:
 	if id == "attack":
@@ -3065,7 +3113,7 @@ func _mk_sk(id: String) -> Dictionary:
 		cast = float(SkData.SK[id]["cast"])
 		nm = SkData.SK[id]["n"]
 	var l := maxi(1, sk_level(id))
-	return {"id": id, "n": nm, "kind": "w", "mp": sk_mana(id, l), "cd": cast * (float(pst["atkT"]) if _sk_melee(id) else 0.68), "col": sk_color(id), "lv": l}
+	return {"id": id, "n": nm, "kind": "w", "mp": sk_mana(id, l), "cd": cast * (float(pst["atkT"]) if _sk_melee(id) else float(pst.get("castT", 0.68))), "col": sk_color(id), "lv": l}
 
 ## 技の割当：左=通常攻撃、右=選んだ技(F1〜F7で選ぶ)、E=次に使える技
 func _class_skills() -> void:
@@ -3095,12 +3143,18 @@ func strike(i: int, mult: float, ar_m: float) -> bool:
 	var d: float = rng.randf_range(float(pst["dMin"]), float(pst["dMax"])) * mult * (1.0 + float(pst["ed"]) / 100.0)
 	var crit: bool = rng.randf() < float(pst["crit"]) / 100.0
 	if crit:
-		d *= 2.0
+		d *= 2.0 + float(pst.get("critDmg", 0.0)) / 100.0
 	d = maxf(1.0, round(d))
 	ftext(e_pos[i], ("会心 " if crit else "") + str(int(d)), Color(1, 1, 1), 18 if crit else 13)
 	if d >= e_max[i] * 0.1:
 		e_stun[i] = maxf(e_stun[i], 0.25)
+	if float(pst.get("ls", 0.0)) > 0.0:
+		php = minf(pmaxhp, php + d * float(pst["ls"]) / 100.0)
+	if float(pst.get("ms", 0.0)) > 0.0:
+		pmp = minf(pmaxmp, pmp + d * float(pst["ms"]) / 100.0)
 	hurt(i, d)
+	if float(pst.get("fireDmg", 0.0)) > 0.0 and e_alive[i] == 1:
+		deal(i, float(pst["fireDmg"]) * rng.randf_range(0.8, 1.2), "fire")
 	return true
 
 ## 魔法など、必ず当たるダメージ（ブラウザ版 dealMon。属性ごとに数字の色が変わる）
@@ -3159,9 +3213,10 @@ func _cast(sk: Dictionary, target: Vector2, dir: Vector2, ang: float) -> void:
 	var l: int = sk["lv"]
 	var col: Color = sk["col"]
 	if id == "attack":
-		if cls == "archer":
+		var awt: String = pst.get("wt", "fist")
+		if awt == "bow" or awt == "xbow":
 			_shoot(ang, 16.0, _wroll(1.0), "phys", Color(0.92, 0.88, 0.75), 0, {"pm": 1.0, "arM": 1.0})
-		elif not MELEE_CLS.has(cls):
+		elif awt == "staff" or awt == "wand":
 			_shoot(ang, 17.0, maxf(1.0, _wroll(1.0) * smult()), "arcane", Color(0.78, 0.6, 1.0), 0)
 		else:
 			_melee_one(1.0, 1.0, ang, dir, col, 1.6)
@@ -3368,6 +3423,8 @@ func _melee_one(mult: float, ar_m: float, ang: float, dir: Vector2, col: Color, 
 ## 敵の攻撃が当たるか（ブラウザ版 monRoll：命中→ブロックの順に判定）
 func mon_roll(ar: float, lvl: int) -> String:
 	var ch := clampf(1.2 * ar / (ar + float(pst.get("def", 12.0))) * 2.0 * float(lvl) / float(lvl + plvl), 0.05, 0.95)
+	if float(pst.get("dodge", 0.0)) > 0.0 and rng.randf() * 100.0 < minf(60.0, float(pst["dodge"])):
+		return "miss"
 	if rng.randf() > ch:
 		return "miss"
 	if rng.randf() * 100.0 < float(pst.get("block", 0.0)):
@@ -3382,7 +3439,7 @@ func _enemy_hit(i_type: int, dmg: float) -> void:
 	elif r == "block":
 		ftext(ppos, "ブロック", Color(0.6, 0.8, 1.0), 13)
 	else:
-		var d := maxf(1.0, round(dmg * rng.randf_range(0.7, 1.3)))
+		var d := maxf(1.0, round(dmg * rng.randf_range(0.7, 1.3) * (1.0 - minf(60.0, float(pst.get("dmgRed", 0.0))) / 100.0)))
 		php = maxf(0.0, php - d)
 		ftext(ppos, "-%d" % int(d), Color(1.0, 0.35, 0.29), 16)
 		flash = maxf(flash, 0.06)
@@ -3394,7 +3451,7 @@ func xp_need(l: int) -> float:
 func gain_xp(v: float) -> void:
 	if plvl >= LVMAX:
 		return
-	pxp += v
+	pxp += v * (1.0 + float(pst.get("xpP", 0.0)) / 100.0)
 	while pxp >= xp_need(plvl) and plvl < LVMAX:
 		pxp -= xp_need(plvl)
 		plvl += 1
@@ -3818,8 +3875,8 @@ class Hud extends Control:
 				draw_string(font, br.position + Vector2(2, 24), bi["base"], HORIZONTAL_ALIGNMENT_LEFT, 40, 10, bc)
 				if br.has_point(main.hover_pos):
 					tip = bi
-		var t: Dictionary = Items.totals(main.eq)
-		draw_string(font, pr.position + Vector2(22, 470), "攻撃+%d  防御+%d  生命+%d  魔力+%d  ダメージ+%d%%" % [t["dmg"], t["def"], t["life"], t["mp"], t["dpct"]], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.85, 0.8, 0.65))
+		var ps: Dictionary = main.pst
+		draw_string(font, pr.position + Vector2(22, 470), "ダメージ %d–%d (+%d%%)  命中 %d  防御 %d  ブロック %d%%  会心 %d%%" % [int(ps["dMin"]), int(ps["dMax"]), int(ps["ed"]), int(ps["ar"]), int(ps.get("def", 0)), int(ps.get("block", 0)), int(ps["crit"])], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.85, 0.8, 0.65))
 		if tip != null:
 			_tip(font, tip)
 	func _tip(font: Font, it: Dictionary) -> void:
