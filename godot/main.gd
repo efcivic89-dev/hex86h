@@ -119,6 +119,9 @@ var last_cell := -1
 var mm_dirty := false
 var mm_t := 0.0
 var e_max := PackedFloat32Array()
+var e_mod := PackedByteArray()  # 精鋭の種類 1=俊足 2=頑強 3=吸血 4=爆裂
+const CHN := ["", "俊足の", "頑強な", "吸血の", "爆裂の"]
+const AURC := [Color(1, 1, 1), Color(0.35, 0.88, 1.0), Color(1.0, 0.59, 0.16), Color(0.92, 0.16, 0.39), Color(1.0, 0.9, 0.31)]
 var e_cd := PackedFloat32Array()
 var e_rng := PackedFloat32Array()
 var e_dmg := PackedFloat32Array()
@@ -1493,7 +1496,7 @@ func _enemy_texture() -> Texture2D:
 func _build_enemies() -> void:
 	if mmi:
 		mmi.queue_free()
-	e_count = BASE_ENEMIES * mult
+	e_count = 700 if not testing else maxi(BASE_ENEMIES * mult, 260)
 	if mode == "cow":
 		e_count = 420
 	elif mode == "ghost":
@@ -1527,41 +1530,57 @@ func _build_enemies() -> void:
 	e_slow.fill(0.0)
 	g_next.resize(e_count)
 	g_head.resize(g_w * g_w)
+	e_mod.resize(e_count)
+	e_mod.fill(0)
 	var placed := 0
 	var tries := 0
-	while placed < e_count and tries < e_count * 40:
+	# ブラウザ版と同じ「群れ」：同じ種類が3〜7体ずつ固まり、2割の群れに精鋭(俊足/頑強/吸血/爆裂)が1体つく
+	while placed < e_count and tries < e_count * 12:
 		tries += 1
-		var x := rng.randf_range(2, MW - 2)
-		var y := rng.randf_range(2, MH - 2)
-		if not walkable(x, y):
+		var cx := rng.randf_range(2, MW - 2)
+		var cy := rng.randf_range(2, MH - 2)
+		if not walkable(cx, cy):
 			continue
-		if Rect2(vrect).grow(6.0).has_point(Vector2(x, y)):
+		if Rect2(vrect).grow(7.0).has_point(Vector2(cx, cy)):
 			continue
-		if mode != "" and Vector2(x, y).distance_to(ppos) < 12.0:
+		if mode != "" and Vector2(cx, cy).distance_to(ppos) < 12.0:
 			continue
-		e_pos[placed] = Vector2(x, y)
-		# 同じ区画には同じ種類の敵が群れる（ブラウザ版の「群れ」と同じ見え方）
-		var ti: int = posmod(hash(Vector3i(int(x / 7.0), int(y / 7.0), floor_no)), mon_types.size())
-		var mt: Dictionary = MonData.MT[mon_types[ti]]
-		e_type[placed] = ti
-		e_face[placed] = rng.randf() * TAU
-		e_ph[placed] = rng.randf() * 6.0
-		e_spd[placed] = float(mt["spd"]) * 1.2
-		e_rng[placed] = float(mt["rng"])
-		e_acd[placed] = float(mt["cd"])
-		e_cd[placed] = rng.randf_range(0.2, 1.0)
-		e_dmg[placed] = (float(mt["dmg"][0]) + float(mt["dmg"][1])) * 0.5 * 0.65 * (1.0 + 0.07 * float(area_lvl - 1)) * Areas.DDMG[diff] * (2.2 if mode == "ghost" else 1.0)
-		e_hp[placed] = float(mt["hp"]) * (1.0 + 0.16 * float(area_lvl - 1)) * Areas.DHP[diff]
-		if mode == "cow":
-			e_hp[placed] *= 1.2
-		elif mode == "ghost":
-			e_hp[placed] *= 3.0
-		if mode != "" and rng.randf() < 0.08:
-			e_el[placed] = 1
-			e_hp[placed] *= 6.0
-		e_max[placed] = e_hp[placed]
-		e_alive[placed] = 1
-		placed += 1
+		var ti: int = rng.randi() % mon_types.size()
+		var cnt := rng.randi_range(3, 7) + (2 if floor_no > 3 else 0)
+		var champ_mod := (1 + rng.randi() % 4) if rng.randf() < 0.2 else 0
+		for q in cnt + (1 if champ_mod > 0 else 0):
+			if placed >= e_count:
+				break
+			var is_ch: bool = champ_mod > 0 and q == cnt
+			var x := cx if is_ch else cx + rng.randf_range(-1.8, 1.8)
+			var y := cy if is_ch else cy + rng.randf_range(-1.8, 1.8)
+			if not walkable(x, y):
+				x = cx
+				y = cy
+			var mt: Dictionary = MonData.MT[mon_types[ti]]
+			var ml := area_lvl + (1 if is_ch else 0)
+			e_pos[placed] = Vector2(x, y)
+			e_type[placed] = ti
+			e_face[placed] = rng.randf() * TAU
+			e_ph[placed] = rng.randf() * 6.0
+			e_spd[placed] = float(mt["spd"]) * 1.2 * (1.35 if (is_ch and champ_mod == 1) else 1.0)
+			e_rng[placed] = float(mt["rng"])
+			e_acd[placed] = float(mt["cd"])
+			e_cd[placed] = rng.randf_range(0.2, 1.0)
+			# makeMon の式：通常の敵はダメージ 0.65 倍、精鋭は等倍×1.3
+			e_dmg[placed] = (float(mt["dmg"][0]) + float(mt["dmg"][1])) * 0.5 * (1.3 if is_ch else 0.65) * (1.0 + 0.07 * float(ml - 1)) * Areas.DDMG[diff] * (2.2 if mode == "ghost" else 1.0)
+			e_hp[placed] = float(mt["hp"]) * (1.0 + 0.16 * float(ml - 1)) * Areas.DHP[diff]
+			if mode == "cow":
+				e_hp[placed] *= 1.2
+			elif mode == "ghost":
+				e_hp[placed] *= 3.0
+			if is_ch:
+				e_el[placed] = 1
+				e_mod[placed] = champ_mod
+				e_hp[placed] *= 4.0 if champ_mod == 2 else 2.5
+			e_max[placed] = e_hp[placed]
+			e_alive[placed] = 1
+			placed += 1
 	e_count = placed
 	mm = MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_2D
@@ -1629,7 +1648,20 @@ func hurt(i: int, dmg: float) -> void:
 	if e_hp[i] <= 0.0:
 		e_alive[i] = 0
 		kills += 1
-		gain_xp(round((8.0 + float(area_lvl) * 4.0) * float(MonData.EXT.get(mon_types[e_type[i]], [0, 0, 1.0])[2]) * 0.3 * (3.0 if (e_el.size() > i and e_el[i] == 1) else 1.0)))
+		var was_ch: bool = e_el.size() > i and e_el[i] == 1
+		gain_xp(round((8.0 + float(area_lvl) * 4.0) * float(MonData.EXT.get(mon_types[e_type[i]], [0, 0, 1.0])[2]) * (3.0 if was_ch else 0.3)))
+		if (e_mod.size() > i and e_mod[i] == 4) or mon_types[e_type[i]] == "bomber":
+			# 爆裂：倒すと爆発する（近くにいると巻き込まれる）
+			add_ring(e_pos[i], 2.4, 0.45, Color(1.0, 0.75, 0.25))
+			shake = maxf(shake, 0.2)
+			if e_pos[i].distance_to(ppos) < 2.4 and not _in_village():
+				var bd2 := maxf(1.0, round(e_dmg[i] * 2.0))
+				php = maxf(0.0, php - bd2)
+				ftext(ppos, "-%d" % int(bd2), Color(1.0, 0.35, 0.29), 16)
+		if was_ch and mode == "":
+			for q in rng.randi_range(1, 2):
+				if ground.size() < 60:
+					ground.append({"p": e_pos[i] + Vector2(rng.randf_range(-0.5, 0.5), rng.randf_range(-0.5, 0.5)), "item": Items.gen(rng, area_lvl + 1, {"mf": float(pst.get("mf", 0.0)), "champ": true})})
 		_drop_misc(e_pos[i], false, e_el.size() > i and e_el[i] == 1)
 		if mode != "":
 			_special_drop(i)
@@ -2304,7 +2336,10 @@ func _update_enemies(dt: float) -> void:
 				e_mv[i] = 2 if e_cd[i] > e_acd[i] - 0.3 else 0
 				if e_cd[i] <= 0.0:
 					e_cd[i] = e_acd[i]
+					var hp0 := php
 					_enemy_hit(e_type[i], e_dmg[i])
+					if e_mod[i] == 3 and php < hp0:
+						e_hp[i] = minf(e_max[i], e_hp[i] + (hp0 - php) * 0.5)
 		i += ENEMY_SLICES
 	slice = (slice + 1) % ENEMY_SLICES
 	# 敵の弾
@@ -3509,9 +3544,18 @@ func _draw_enemies(n: Node2D, behind: bool) -> void:
 		elif e_mv[i] == 2:
 			f = 7 if fposmod(t_total + e_ph[i], 0.9) < 0.3 else 6
 		var el: bool = e_el.size() > i and e_el[i] == 1
-		var sc := (1.4 if el else 1.0) * 0.77  # ブラウザ版と同じ画面上の大きさ
+		var sc := 0.77  # ブラウザ版と同じ画面上の大きさ
+		if el:
+			# 精鋭の足元のオーラ（種類ごとの色の破線の輪）
+			var ac2: Color = AURC[e_mod[i]] if e_mod.size() > i else AURC[2]
+			n.draw_set_transform(s + Vector2(0, -1), 0.0, Vector2(1.0, 0.47))
+			for q in 12:
+				var a0 := float(q) / 12.0 * TAU + t_total * 1.6
+				n.draw_arc(Vector2.ZERO, 17.0, a0, a0 + 0.3, 4, Color(ac2.r, ac2.g, ac2.b, 0.85), 2.0)
+			n.draw_circle(Vector2.ZERO, 30.0, Color(ac2.r, ac2.g, ac2.b, 0.10 + 0.04 * sin(t_total * 4.0)))
+			n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		var dst := Rect2(s + Vector2(-80.0 * sc, -124.8 * sc), Vector2(160.0, 160.0) * sc)
-		var col := Color(1.0, 0.85, 0.45) if el else Color.WHITE
+		var col := Color.WHITE
 		n.draw_texture_rect_region(tx, dst, Rect2(float(f) * 160.0, float(d) * 160.0, 160.0, 160.0), col)
 		# 体力バー：傷ついた敵・指している敵・精鋭だけ（ブラウザ版と同じ）
 		var hov: bool = i == hover_e
@@ -3524,7 +3568,7 @@ func _draw_enemies(n: Node2D, behind: bool) -> void:
 			var fnt := ThemeDB.fallback_font
 			var nm: String = MonData.MT[mon_types[e_type[i]]]["n"]
 			if el:
-				nm = "精鋭 " + nm
+				nm = CHN[e_mod[i]] + nm if (e_mod.size() > i and e_mod[i] > 0) else "精鋭 " + nm
 			var nw := fnt.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 			n.draw_string_outline(fnt, Vector2(s.x - nw * 0.5, s.y - 62.0 * sc - 12.0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 3, Color(0, 0, 0, 0.85))
 			n.draw_string(fnt, Vector2(s.x - nw * 0.5, s.y - 62.0 * sc - 12.0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.8, 0.35) if el else Color(0.95, 0.9, 0.8))
