@@ -242,6 +242,8 @@ const CLS_DESC := {"warrior": "近接戦のスペシャリスト。高い生命�
 	"healer": "癒しと聖なる光の使い手。笏と盾で戦いながら自らを回復し、聖域や裁きの光で敵を浄化する。", "archer": "弓・弩で遠くから敵を射抜く狩人。連射と爆裂矢、矢の雨で群れを殲滅し、後方跳躍で距離を保つ。",
 	"assassin": "短剣と素早さで急所を突く暗殺者。会心と毒、影渡りの瞬間移動と手裏剣で敵を翻弄する。", "necromancer": "死者を従える闇の術士。倒した敵の死体を蘇らせて従者にし、骨の槍と呪いで戦う。死体が多いほど強くなる。",
 	"warlock": "禁断の魔術に手を染めた術士。地獄の業火・悪魔との契約・虚無の呪詛の三系統を操り、血と引き換えに圧倒的な力を得る。"}
+var ev4 := {}             # 恐怖イベント（弔いの鐘・這い出る手・影の壁・無数の瞳・棺・時の停止・泣く少女）
+const EV4_KINDS := ["bell", "hands", "shadowwall", "whisper", "coffin", "clock", "girl"]
 var ev5 := {}             # 不意のできごと（小鬼・賞金首・泉・流星・黄金の雨・太古の呪い・旅人）
 const EV5_KINDS := ["goblin", "bounty", "spring", "meteor", "goldrain", "blessing", "stampede", "lostgift", "wanderer", "curse"]
 var traps: Array = []     # 罠 {p, k(F=炎 S=棘 G=毒霧), s, st, fired}
@@ -759,6 +761,7 @@ func enter_floor(f: int) -> void:
 	decals.clear()
 	ills.clear()
 	ev5 = {}
+	ev4 = {}
 	dread_t = 0.0
 	shop_open = false
 	wp_open = false
@@ -1067,6 +1070,334 @@ func _item_at(at: Vector2, bonus_lv: int, mf: float, minr: String) -> void:
 func _glow_at(at: Vector2, col: Color, r: float = 1.6) -> void:
 	add_ring(at, r, 0.8, col)
 	sparks(at, col, 14, 4.0)
+
+func ev_pack(n: int, lo: float, hi: float, name: String, spd_m: float, champ: bool = false, hp_m: float = 1.0, dmg_m: float = 1.0) -> int:
+	var c := 0
+	for q in n:
+		var i := ev_spawn(rng.randf_range(lo, hi), rng.randf() * TAU, spd_m)
+		if i >= 0:
+			e_name[i] = name
+			if champ:
+				e_el[i] = 1
+				e_hp[i] *= 2.5 * hp_m
+				e_max[i] = e_hp[i]
+				e_dmg[i] *= 2.0 * dmg_m
+			c += 1
+	return c
+
+## 恐怖イベント（ブラウザ版 ev4Fire）
+func ev4_fire(kind: String) -> bool:
+	if mode == "cave" or _in_village():
+		return false
+	match kind:
+		"bell":
+			if ev4.has("bell"):
+				return false
+			ev4["bell"] = {"t": 0.0, "n": 0, "next": 1.8}
+			msg_text = "どこからか、弔いの鐘の音が聞こえてくる…"
+			tone("sine", 90.0, 45.0, 2.2, 0.14)
+		"hands":
+			if ev4.has("hands"):
+				return false
+			ev4["hands"] = {"t": 0.0, "spots": [], "nx": 0.0}
+			msg_text = "足元の土が、ざわざわと蠢いている…動き続けろ。"
+			tone("sawtooth", 70.0, 40.0, 1.6, 0.1)
+			shake = maxf(shake, 0.3)
+		"shadowwall":
+			if ev4.has("wall"):
+				return false
+			ev4["wall"] = {"t": 0.0, "d": Vector2.from_angle(rng.randf() * TAU), "c": ppos, "s": -24.0, "tick": 0.0, "pass": false, "in": false}
+			msg_text = "地平の向こうから、影の壁が迫ってくる…！"
+			tone("sine", 55.0, 35.0, 2.4, 0.16)
+		"whisper":
+			if ev4.has("eyes"):
+				return false
+			var eyes: Array = []
+			for q in 44:
+				eyes.append({"p": ppos + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(3.2, 12.0), "ph": rng.randf() * TAU, "o": rng.randf_range(0.6, 3.2), "s": rng.randf_range(0.7, 1.5), "gold": rng.randf() < 0.2})
+			ev4["eyes"] = {"t": 0.0, "eyes": eyes}
+			msg_text = "闇の中に、無数の瞳が開いていく…"
+			tone("sine", 620.0, 180.0, 1.2, 0.03)
+		"coffin":
+			if ev4.has("coffin"):
+				return false
+			var f := ev_near(6.0, 9.0)
+			if f.x < 0.0:
+				return false
+			ev4["coffin"] = {"p": f}
+			msg_text = "近くに、鎖で縛られた古い棺が置かれている…"
+			tone("sine", 140.0, 70.0, 1.0, 0.1)
+			_glow_at(f, Color(0.47, 1.0, 0.67))
+		"clock":
+			if ev4.has("clock"):
+				return false
+			ev4["clock"] = {"t": 0.0, "n": 0, "done": false}
+			msg_text = "時計の針の音だけが響く…世界が、止まった。"
+			tone("square", 1800.0, 1500.0, 0.05, 0.06)
+		"girl":
+			if ev4.has("girl"):
+				return false
+			var f2 := ev_near(9.0, 12.0)
+			if f2.x < 0.0:
+				return false
+			ev4["girl"] = {"p": f2, "t": 0.0, "st": 0, "tt": 0.0, "sob": 0.0}
+			msg_text = "どこかで、少女のすすり泣きが聞こえる…近づかない方がいい。"
+		_:
+			return false
+	msg_t = 3.5
+	return true
+
+func _update_ev4(dt: float) -> void:
+	if _in_village():
+		return
+	if ev4.has("bell"):
+		var b: Dictionary = ev4["bell"]
+		b["t"] = float(b["t"]) + dt
+		if float(b["t"]) >= float(b["next"]):
+			b["n"] = int(b["n"]) + 1
+			b["next"] = float(b["next"]) + 2.5
+			tone("sine", 110.0, 55.0, 1.8, 0.22)
+			tone("sine", 221.0, 100.0, 1.3, 0.1)
+			shake = maxf(shake, 0.55)
+			flash = maxf(flash, 0.15)
+			add_ring(ppos, 7.0, 0.9, Color(0.6, 0.5, 0.88))
+			if int(b["n"]) < 5:
+				ev_pack(2, 6.0, 9.0, "弔いの亡者", 1.05)
+			else:
+				msg_text = "最後の鐘が鳴り響いた…死神が降り立つ。"
+				msg_t = 3.5
+				ev_pack(1, 8.0, 8.0, "鐘守の死神", 1.1, true, 4.0, 1.3)
+				ev4.erase("bell")
+	if ev4.has("hands"):
+		var h: Dictionary = ev4["hands"]
+		h["t"] = float(h["t"]) + dt
+		h["nx"] = float(h["nx"]) - dt
+		var spots: Array = h["spots"]
+		if float(h["nx"]) <= 0.0 and float(h["t"]) < 10.0:
+			h["nx"] = 0.55
+			var q := ppos + Vector2.from_angle(last_dir.angle() + rng.randf_range(-0.9, 0.9)) * rng.randf_range(0.4, 3.4)
+			if walkable(q.x, q.y) and spots.size() < 16:
+				spots.append({"p": q, "t": 0.0, "tick": 0.0, "seed": rng.randf() * 9.0, "on": false})
+		var si := spots.size() - 1
+		while si >= 0:
+			var sp: Dictionary = spots[si]
+			sp["t"] = float(sp["t"]) + dt
+			if float(sp["t"]) > 1.1 and float(sp["t"]) < 4.4 and ppos.distance_to(sp["p"]) < 1.05:
+				if not sp["on"]:
+					sp["on"] = true
+					tone("sawtooth", 200.0, 90.0, 0.3, 0.1)
+				p_slow = maxf(p_slow, 0.5)
+				sp["tick"] = float(sp["tick"]) - dt
+				if float(sp["tick"]) <= 0.0:
+					sp["tick"] = 0.45
+					hurt_player(maxf(1.0, pmaxhp * 0.022), "phys")
+			if float(sp["t"]) >= 5.0:
+				spots.remove_at(si)
+			si -= 1
+		if float(h["t"]) >= 13.0 and spots.is_empty():
+			ev4.erase("hands")
+			msg_text = "手は土の中へ還っていった…"
+			msg_t = 2.5
+	if ev4.has("wall"):
+		var w: Dictionary = ev4["wall"]
+		w["t"] = float(w["t"]) + dt
+		w["s"] = float(w["s"]) + 5.2 * dt
+		var pr := (ppos - Vector2(w["c"])).dot(w["d"])
+		if pr < float(w["s"]) and pr > float(w["s"]) - 6.5:
+			w["in"] = true
+			p_slow = maxf(p_slow, 0.5)
+			w["tick"] = float(w["tick"]) - dt
+			if float(w["tick"]) <= 0.0:
+				w["tick"] = 0.4
+				hurt_player(maxf(1.0, pmaxhp * 0.05), "arcane")
+		if float(w["s"]) - 6.5 > pr and not w["pass"]:
+			w["pass"] = true
+			if w["in"]:
+				msg_text = "影の壁が通り過ぎ、闇の中から何かが這い出した…"
+				ev_pack(5, 4.0, 7.0, "影の残滓", 1.1)
+			else:
+				msg_text = "影の壁は、静かに通り過ぎていった。"
+			msg_t = 3.0
+		if float(w["s"]) > 36.5:
+			ev4.erase("wall")
+	if ev4.has("eyes"):
+		var e: Dictionary = ev4["eyes"]
+		e["t"] = float(e["t"]) + dt
+		if float(e["t"]) > 10.0:
+			msg_text = "闇の中から、何かが一斉に飛び出した！"
+			msg_t = 3.0
+			flash = maxf(flash, 0.3)
+			tone("sawtooth", 95.0, 45.0, 0.7, 0.09)
+			var ey: Array = e["eyes"]
+			for k in 6:
+				var ed: Vector2 = Vector2(ey[k * 7]["p"]) - ppos
+				var i2 := ev_spawn(minf(11.0, ed.length()), ed.angle(), 1.15)
+				if i2 >= 0:
+					e_name[i2] = "闇の眼"
+			ev4.erase("eyes")
+	if ev4.has("coffin"):
+		var cp: Vector2 = ev4["coffin"]["p"]
+		if ppos.distance_to(cp) < 1.2:
+			ev4.erase("coffin")
+			tone("sawtooth", 120.0, 60.0, 0.9, 0.12)
+			shake = maxf(shake, 0.5)
+			var r := rng.randf()
+			if r < 0.45:
+				msg_text = "棺の中には、古の宝が眠っていた！"
+				_item_at(cp, 2, 80.0, "rare")
+				_item_at(cp, 2, 80.0, "")
+				_item_at(cp, 2, 80.0, "")
+				_gold_at(cp, 80.0, 160.0, 0.6)
+				_glow_at(cp, Color(1.0, 0.86, 0.47), 2.0)
+			elif r < 0.78:
+				msg_text = "棺から、眠っていた亡者たちが這い出してきた！"
+				flash = maxf(flash, 0.3)
+				ev_pack(8, 3.0, 5.0, "棺の亡者", 1.1, true)
+			else:
+				msg_text = "棺から立ちのぼる瘴気が、あなたを包み込む…"
+				tone("sawtooth", 90.0, 30.0, 1.6, 0.12)
+				p_slow = maxf(p_slow, 4.0)
+				p_amp = maxf(p_amp, 6.0)
+			msg_t = 3.5
+	if ev4.has("clock"):
+		var c: Dictionary = ev4["clock"]
+		c["t"] = float(c["t"]) + dt
+		# 世界が止まる：主以外の敵は動かない
+		var left := maxf(0.0, 13.0 - float(c["t"]))
+		for i3 in query(ppos, AGGRO + 4.0):
+			e_stun[i3] = maxf(e_stun[i3], left)
+		var n := int(float(c["t"]))
+		if n > int(c["n"]) and n <= 12:
+			c["n"] = n
+			tone("square", 1800.0, 1500.0, 0.05, 0.07)
+		if float(c["t"]) >= 12.2 and not c["done"]:
+			c["done"] = true
+			tone("sine", 130.0, 50.0, 2.0, 0.22)
+			flash = maxf(flash, 0.5)
+			shake = maxf(shake, 0.8)
+			ev_pack(1, 6.0, 6.0, "時の死神", 1.1, true, 3.5, 1.25)
+			msg_text = "十二の鐘が鳴った…時の死神が現れる！"
+			msg_t = 3.5
+		if float(c["t"]) > 13.0:
+			ev4.erase("clock")
+	if ev4.has("girl"):
+		var g: Dictionary = ev4["girl"]
+		g["t"] = float(g["t"]) + dt
+		var gd := ppos.distance_to(g["p"])
+		if int(g["st"]) == 0:
+			g["sob"] = float(g["sob"]) - dt
+			if float(g["sob"]) <= 0.0:
+				g["sob"] = 2.3
+				tone("sine", 640.0 if rng.randf() < 0.5 else 560.0, 420.0, 0.9, minf(0.14, 0.03 + (14.0 - minf(14.0, gd)) * 0.008))
+			if gd < 3.4:
+				g["st"] = 1
+				g["tt"] = 0.0
+				tone("sawtooth", 90.0, 60.0, 1.2, 0.1)
+			elif float(g["t"]) > 60.0:
+				ev4.erase("girl")
+				msg_text = "少女のすすり泣きは、いつしか聞こえなくなった。"
+				msg_t = 2.5
+		elif int(g["st"]) == 1:
+			g["tt"] = float(g["tt"]) + dt
+			if float(g["tt"]) > 1.5:
+				g["st"] = 2
+				g["tt"] = 0.0
+				tone("sawtooth", 1500.0, 200.0, 1.2, 0.2)
+				tone("square", 90.0, 40.0, 0.8, 0.12)
+				flash = maxf(flash, 0.5)
+				shake = maxf(shake, 1.0)
+				hurt_player(maxf(1.0, pmaxhp * 0.12), "phys")
+				p_slow = maxf(p_slow, 2.0)
+				msg_text = "少女が振り向いた——口が、耳まで裂けている！"
+				msg_t = 3.5
+				ev_pack(5, 3.0, 5.0, "少女の怨念", 1.15, true)
+		else:
+			g["tt"] = float(g["tt"]) + dt
+			if float(g["tt"]) > 0.9:
+				ev4.erase("girl")
+
+func _eyes(n: Node2D, c: Vector2, sc: float, gold: bool, al: float) -> void:
+	var col := Color(1.0, 0.9, 0.63, al) if gold else Color(1.0, 0.24, 0.2, al)
+	n.draw_circle(c, 8.0 * sc, Color(col.r, col.g, col.b, 0.12 * al))
+	for k in [-1.0, 1.0]:
+		n.draw_set_transform(c + Vector2(k * 3.4 * sc, 0), 0.0, Vector2(1.0, 0.55))
+		n.draw_circle(Vector2.ZERO, 2.2 * sc, col)
+		n.draw_set_transform(c + Vector2(k * 3.4 * sc, 0), 0.0, Vector2(0.55, 1.0))
+		n.draw_circle(Vector2.ZERO, 1.1 * sc, Color(0.08, 0, 0, al))
+	n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+func _draw_ev4(n: Node2D) -> void:
+	if ev4.has("hands"):
+		for sp in ev4["hands"]["spots"]:
+			var c := iso(sp["p"])
+			var t: float = sp["t"]
+			var warn := minf(1.0, t / 1.1)
+			var rise := 0.0 if t < 1.1 else minf(1.0, (t - 1.1) / 0.35) * (maxf(0.0, (4.4 - t) / 0.5) if t > 3.9 else 1.0)
+			n.draw_set_transform(c, 0.0, Vector2(1.0, 0.5))
+			n.draw_circle(Vector2.ZERO, 8.0 + warn * 14.0, Color(0.03, 0.016, 0.024, 0.55 * warn))
+			n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			if rise > 0.0:
+				for i in 5:
+					var b := c + Vector2(cos(float(i) * 1.26 + float(sp["seed"])) * 9.0, sin(float(i) * 1.26 + float(sp["seed"])) * 4.2)
+					var hh := rise * 23.0 * (0.8 + float(i % 3) * 0.15)
+					var ph := t_total * 3.0 + float(i) * 1.9
+					var tip := b + Vector2(sin(ph * 1.3 + 1.0) * 3.0, -hh)
+					n.draw_line(b, tip, Color(0.04, 0.024, 0.03, 0.95), 3.5)
+					n.draw_line(b, tip, Color(0.73, 0.69, 0.63), 2.4)
+					for f in range(-2, 3):
+						var a := -PI / 2.0 + float(f) * 0.34 + sin(ph * 1.7 + float(f)) * 0.12
+						n.draw_line(tip, tip + Vector2.from_angle(a) * 4.5, Color(0.8, 0.76, 0.69), 1.0)
+	if ev4.has("wall"):
+		var w: Dictionary = ev4["wall"]
+		var d: Vector2 = w["d"]
+		var nn := Vector2(-d.y, d.x)
+		var c0: Vector2 = w["c"]
+		var s0: float = w["s"]
+		var pts := PackedVector2Array([iso(c0 + d * s0 + nn * 34.0), iso(c0 + d * s0 - nn * 34.0), iso(c0 + d * (s0 - 6.5) - nn * 34.0), iso(c0 + d * (s0 - 6.5) + nn * 34.0)])
+		n.draw_colored_polygon(pts, Color(0.024, 0.0, 0.055, 0.9))
+		for i in 26:
+			var u := fmod(float(i) * 0.381 + float(w["t"]) * 0.03, 1.0)
+			var v := fmod(float(i) * 0.713, 1.0) * 5.2 + 0.65
+			var ep := iso(c0 + d * (s0 - v) + nn * ((u - 0.5) * 2.0 * 34.0 * 0.55))
+			if sin(t_total * 2.4 + float(i) * 1.7) > -0.55:
+				_eyes(n, ep + Vector2(0, -8), 1.1, i % 5 == 0, 0.8)
+	if ev4.has("eyes"):
+		var e: Dictionary = ev4["eyes"]
+		var et: float = e["t"]
+		var k := minf(1.0, et / 2.5) * minf(1.0, (10.0 - et) / 1.2 + 0.2)
+		for ey in e["eyes"]:
+			if et < float(ey["o"]):
+				continue
+			var bl := sin(t_total * (1.2 + float(ey["s"])) + float(ey["ph"]))
+			var al := minf(1.0, (et - float(ey["o"])) * 1.5) * (1.0 if bl > -0.7 else 0.1) * k
+			if al > 0.05:
+				_eyes(n, iso(ey["p"]) + Vector2(0, -14), float(ey["s"]), ey["gold"], al)
+	if ev4.has("coffin"):
+		var cc := iso(ev4["coffin"]["p"])
+		n.draw_set_transform(cc, 0.0, Vector2(1.0, 0.5))
+		n.draw_circle(Vector2.ZERO, 26.0, Color(0, 0, 0, 0.4))
+		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		var cp2 := PackedVector2Array([cc + Vector2(-26, -4), cc + Vector2(-8, -20), cc + Vector2(26, -6), cc + Vector2(30, 4), cc + Vector2(8, 16), cc + Vector2(-24, 6)])
+		n.draw_colored_polygon(cp2, Color(0.2, 0.14, 0.1))
+		n.draw_colored_polygon(PackedVector2Array([cc + Vector2(-26, -12), cc + Vector2(-8, -28), cc + Vector2(26, -14), cc + Vector2(30, -4), cc + Vector2(8, 8), cc + Vector2(-24, -2)]), Color(0.3, 0.21, 0.14))
+		n.draw_line(cc + Vector2(-16, -20), cc + Vector2(18, 2), Color(0.55, 0.55, 0.6), 2.0)
+		n.draw_line(cc + Vector2(2, -24), cc + Vector2(-12, 2), Color(0.55, 0.55, 0.6), 2.0)
+		n.draw_circle(cc + Vector2(0, -10), 26.0, Color(0.47, 1.0, 0.67, 0.06 + 0.03 * sin(t_total * 3.0)))
+	if ev4.has("girl"):
+		var g: Dictionary = ev4["girl"]
+		var gc := iso(g["p"])
+		var st: int = g["st"]
+		n.draw_set_transform(gc, 0.0, Vector2(1.0, 0.45))
+		n.draw_circle(Vector2.ZERO, 10.0, Color(0, 0, 0, 0.35))
+		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		var sh := sin(t_total * 9.0) * (0.8 if st == 0 else 2.5)
+		n.draw_colored_polygon(PackedVector2Array([gc + Vector2(-9, 0), gc + Vector2(-6 + sh, -22), gc + Vector2(6 + sh, -22), gc + Vector2(9, 0)]), Color(0.85, 0.85, 0.9))
+		n.draw_circle(gc + Vector2(sh, -28), 6.0, Color(0.92, 0.88, 0.85) if st == 2 else Color(0.06, 0.05, 0.07))
+		n.draw_colored_polygon(PackedVector2Array([gc + Vector2(-7 + sh, -30), gc + Vector2(sh, -36), gc + Vector2(7 + sh, -30), gc + Vector2(8 + sh, -12), gc + Vector2(-8 + sh, -12)]), Color(0.06, 0.05, 0.07, 1.0 if st < 2 else 0.0))
+		if st == 2:
+			n.draw_line(gc + Vector2(-5 + sh, -26), gc + Vector2(5 + sh, -26), Color(0.7, 0.0, 0.0), 2.5)
+			n.draw_circle(gc + Vector2(-2.5 + sh, -30), 1.2, Color(0, 0, 0))
+			n.draw_circle(gc + Vector2(2.5 + sh, -30), 1.2, Color(0, 0, 0))
 
 ## 不意のできごと（ブラウザ版 ev5Fire）。起こせなかったら false
 func ev5_fire(kind: String) -> bool:
@@ -1392,6 +1723,9 @@ func fire_event(kind: String) -> void:
 	if EV5_KINDS.has(kind):
 		ev5_fire(kind)
 		return
+	if EV4_KINDS.has(kind):
+		ev4_fire(kind)
+		return
 	var back_a := last_dir.angle() + PI
 	if kind == "ambush":
 		# 背後からの奇襲
@@ -1493,9 +1827,12 @@ func _update_events(dt: float) -> void:
 		ev_t -= dt
 		if ev_t <= 0.0:
 			ev_t = rng.randf_range(20.0, 45.0)
-			var pool := ["train", "train", "train", "ambush", "ambush", "dash", "dash", "behind", "behind", "blackout", "hunter", "shriek", "goblin", "goblin", "bounty", "spring", "spring", "meteor", "goldrain", "goldrain", "blessing", "stampede", "lostgift", "lostgift", "wanderer", "wanderer", "curse", "curse"]
+			var pool := ["train", "train", "train", "ambush", "ambush", "dash", "dash", "behind", "behind", "blackout", "hunter", "shriek", "goblin", "goblin", "bounty", "spring", "spring", "meteor", "goldrain", "goldrain", "blessing", "stampede", "lostgift", "lostgift", "wanderer", "wanderer", "curse", "curse", "bell", "hands", "shadowwall", "whisper", "coffin", "clock", "girl"]
 			var pick: String = pool[rng.randi() % pool.size()]
-			if EV5_KINDS.has(pick):
+			if EV4_KINDS.has(pick):
+				if not ev4_fire(pick):
+					fire_event("ambush")
+			elif EV5_KINDS.has(pick):
 				for tryk in 8:
 					if ev5_fire(pick):
 						break
@@ -2189,7 +2526,7 @@ func _update_music(dt: float) -> void:
 		return
 	mus_t = 0.5
 	var m := "dungeon"
-	if blackout_t > 0.0 or not specials.is_empty():
+	if blackout_t > 0.0 or not specials.is_empty() or not ev4.is_empty() or dread_t > 0.0:
 		m = "horror"
 	else:
 		var bossn: bool = not boss.is_empty() and boss["alive"] and boss["p"].distance_to(ppos) < 14.0 and not _in_village()
@@ -2288,6 +2625,7 @@ func _update_traps() -> void:
 func _draw_ground_fx(n: Node2D) -> void:
 	_draw_ills(n)
 	_draw_ev5(n)
+	_draw_ev4(n)
 	if mode == "cave":
 		_draw_portal(n, cave_exit, Color(0.7, 0.6, 1.0))
 	for dc in decals:
@@ -4204,6 +4542,7 @@ func _process(dt: float) -> void:
 	_update_weather(dt)
 	_update_ills(dt)
 	_update_ev5(dt)
+	_update_ev4(dt)
 	_update_music(dt)
 	_update_train(dt)
 	_update_events(dt)
@@ -7032,6 +7371,27 @@ class Weather extends Control:
 					draw_rect(Rect2(Vector2.ZERO, vs).grow(-float(q) * 26.0), Color(tint.r, tint.g, tint.b, 0.08 * a), false, 28.0)
 		elif drops.size() > 0:
 			drops.clear()
+		if main.ev4.has("eyes"):
+			var et: float = main.ev4["eyes"]["t"]
+			var ek := minf(1.0, et / 2.5) * minf(1.0, (10.0 - et) / 1.2 + 0.2)
+			for q in 7:
+				draw_rect(Rect2(Vector2.ZERO, vs).grow(-float(q) * 30.0), Color(0, 0, 0, 0.11 * ek), false, 32.0)
+		if main.ev4.has("clock"):
+			var ct: float = main.ev4["clock"]["t"]
+			var ck := minf(1.0, ct / 1.2) * minf(1.0, (13.0 - ct) / 0.8)
+			draw_rect(full, Color(0.24, 0.31, 0.47, 0.2 * ck))
+			var cr := minf(vs.x, vs.y) * 0.2
+			var cc := Vector2(vs.x * 0.5, vs.y * 0.3)
+			var ccol := Color(0.78, 0.83, 0.94, 0.55 * ck)
+			draw_arc(cc, cr, 0.0, TAU, 64, ccol, 3.0)
+			draw_arc(cc, cr * 0.92, 0.0, TAU, 64, ccol, 1.0)
+			var rm := ["XII", "I", "II", "III", "IIII", "V", "VI", "VII", "VIII", "IX", "X", "XI"]
+			var cf := ThemeDB.fallback_font
+			for i in 12:
+				var ca := float(i) * 0.5236 - PI / 2.0
+				draw_string(cf, cc + Vector2.from_angle(ca) * cr * 0.76 + Vector2(-20, 7), rm[i], HORIZONTAL_ALIGNMENT_CENTER, 40, int(cr * 0.2), ccol)
+			draw_line(cc, cc + Vector2.from_angle(fmod(ct, 12.0) / 12.0 * TAU - PI / 2.0) * cr * 0.5, ccol, 4.0)
+			draw_line(cc, cc + Vector2.from_angle(ct * TAU - PI / 2.0) * cr * 0.82, ccol, 2.2)
 		# 落雷の予告円と稲妻
 		var xf: Transform2D = main.get_viewport().get_canvas_transform()
 		for st in main.wx_strikes:
