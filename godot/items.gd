@@ -163,6 +163,10 @@ static func gen(rng: RandomNumberGenerator, ilvl: int, o: Dictionary = {}) -> Di
 static func _gen0(rng: RandomNumberGenerator, ilvl: int, o: Dictionary) -> Dictionary:
 	var rar: String = o.get("rar", "")
 	var want_slot: String = o.get("slot", "")
+	if rar == "class":
+		return class_item(rng, ilvl)
+	if rar == "" and not o.get("noCls", false) and rng.randf() < (0.1 if o.get("boss", false) else (0.05 if o.get("champ", false) else 0.014)) * (1.0 + float(o.get("mf", 0.0)) / 250.0):
+		return class_item(rng, ilvl)
 	if rar == "":
 		rar = roll_rarity(rng, float(o.get("mf", 0.0)), bool(o.get("boss", false)), bool(o.get("champ", false)), String(o.get("minRar", "")))
 	var bm := bmap()
@@ -257,6 +261,43 @@ static func _gen0(rng: RandomNumberGenerator, ilvl: int, o: Dictionary) -> Dicti
 		it3["name"] = String(D.RW1[rng.randi() % D.RW1.size()]) + "の" + String(rw[rng.randi() % rw.size()])
 	return it3
 
+## クラス専用装備（ブラウザ版 classItem）：65%で自分の職、いちばん上か一つ下の階級から選ぶ
+static func class_item(rng: RandomNumberGenerator, ilvl: int) -> Dictionary:
+	var CI = load("res://clsitems.gd")
+	var keys := ["warrior", "mage", "healer", "archer", "assassin", "necromancer", "warlock"]
+	var c: String = cur_cls if (keys.has(cur_cls) and rng.randf() < 0.65) else keys[rng.randi() % keys.size()]
+	var bm := bmap()
+	var lst: Array = []
+	for x in CI.L:
+		if x["c"] == c and int(x["lv"]) <= ilvl + 4 and bm.has(x["b"]):
+			lst.append(x)
+	if lst.is_empty():
+		for x in CI.L:
+			if x["c"] == c and int(x["ti"]) == 0 and bm.has(x["b"]):
+				lst.append(x)
+	if lst.is_empty():
+		return _gen0(rng, ilvl, {"rar": "rare"})
+	var mx := 0
+	for x in lst:
+		mx = maxi(mx, int(x["ti"]))
+	var l2: Array = []
+	for x in lst:
+		if int(x["ti"]) >= mx - 1:
+			l2.append(x)
+	var d: Dictionary = l2[rng.randi() % l2.size()]
+	var it := mk(rng, bm[d["b"]], "class", ilvl, d["n"])
+	it["cls"] = c
+	for k in d["mods"]:
+		it["mods"][k] = rv(rng, float(d["mods"][k][0]), float(d["mods"][k][1]))
+	var ex: Array = []
+	for a in affix_pool(String(d["s"]), "p" if rng.randf() < 0.5 else "s", ilvl, String(bm[d["b"]]["t"])):
+		if not it["mods"].has(a[3]):
+			ex.append(a)
+	if not ex.is_empty():
+		apply_affix(rng, it, ex[rng.randi() % ex.size()], "")
+	it["reqLv"] = maxi(int(d["lv"]), 1)
+	return it
+
 static func sid_of(v) -> String:
 	return String(v)
 
@@ -264,6 +305,8 @@ static func sid_of(v) -> String:
 static func make(rng: RandomNumberGenerator, ilvl: int, rar: String, slot: String = "") -> Dictionary:
 	if slot == "offhand":
 		slot = "shield"
+	if slot == "" and (rar == "normal" or rar == "magic" or rar == "rare") and rng.randf() < 0.014:
+		return scale_hi(class_item(rng, ilvl), ilvl)
 	return gen(rng, ilvl, {"rar": rar, "slot": slot})
 
 ## 既存コード用：ドロップのレア度（bonus が大きいほど良い物が出やすい）
@@ -311,6 +354,8 @@ static func lines(it: Dictionary) -> Array:
 	if it.has("blk"):
 		out.append("ブロック率: %d%%" % int(it["blk"]))
 	out.append("必要レベル: %d" % int(it["reqLv"]))
+	if String(it.get("cls", "")) != "":
+		out.append("【%s 専用】" % String({"warrior": "戦士", "mage": "魔導士", "healer": "聖職者", "archer": "弓使い", "assassin": "暗殺者", "necromancer": "死霊術師", "warlock": "呪術師"}.get(it["cls"], it["cls"])))
 	if int(it.get("reqStr", 0)) > 0:
 		out.append("必要筋力: %d" % int(it["reqStr"]))
 	if it.has("imp"):

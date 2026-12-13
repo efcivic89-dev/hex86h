@@ -352,8 +352,23 @@ var hover_pos := Vector2.ZERO
 var test_eq := ""
 var test_inv := false
 var test_drops := 0
-const BAG_N := 40
-const BAG_COLS := 8
+const BAG_N := 250   # 持ち物は 50個×5ページ（ブラウザ版と同じ）
+const BAG_PG := 50
+const BAG_COLS := 10
+const DOLL_L := ["helm", "armor", "gloves", "ring", "weapon"]
+const DOLL_R := ["amulet", "belt", "boots", "ring2", "shield"]
+const EQ_ALL := ["weapon", "shield", "helm", "armor", "gloves", "belt", "boots", "amulet", "ring", "ring2"]
+const EQN := {"helm": "兜", "amulet": "首飾り", "weapon": "武器", "armor": "鎧", "shield": "盾", "gloves": "手袋", "belt": "帯", "boots": "靴", "ring": "指輪", "ring2": "指輪", "altw": "予備武器", "alts": "予備盾"}
+const MODR := {"ed": [50, 90], "addDmg": [6, 14], "fireDmg": [8, 20], "ar": [40, 90], "ls": [3, 7], "ms": [3, 7], "aspd": [10, 25], "crit": [6, 14], "critDmg": [25, 60], "meleeP": [10, 30], "bowP": [10, 30], "spellP": [15, 40], "fireP": [12, 28], "coldP": [12, 28], "lightP": [12, 28], "healP": [12, 30], "defP": [40, 90], "def": [8, 24], "hp": [20, 50], "mp": [20, 50], "str": [6, 14], "dex": [6, 14], "vit": [6, 14], "ene": [6, 14], "fres": [15, 35], "cres": [15, 35], "lres": [15, 35], "allres": [8, 18], "regen": [2, 6], "mspd": [10, 30], "dodge": [4, 10], "thorns": [6, 16], "dmgRed": [4, 10], "potP": [20, 50], "mregen": [1, 2.5], "block": [8, 16], "gf": [30, 80], "mf": [15, 40], "fcr": [8, 22], "xpP": [6, 16], "allSk": [1, 2]}
+const CLSP := {"warrior": ["str", "vit", "ed", "meleeP", "ls", "hp", "defP", "dmgRed", "regen", "addDmg"], "mage": ["ene", "spellP", "fcr", "mp", "mregen", "fireP", "coldP", "lightP", "allSk", "ms"], "healer": ["healP", "spellP", "ene", "vit", "hp", "regen", "mregen", "allres", "mp", "dmgRed"], "archer": ["dex", "bowP", "aspd", "crit", "critDmg", "ed", "ar", "mspd", "dodge", "mf"], "assassin": ["dex", "crit", "critDmg", "aspd", "ls", "dodge", "mspd", "ed", "addDmg", "ar"], "necromancer": ["ene", "spellP", "mp", "ms", "hp", "allSk", "mregen", "fcr", "ls", "thorns"], "warlock": ["ene", "spellP", "fireP", "mp", "ms", "allSk", "fcr", "ls", "hp", "thorns"]}
+var bag_page := 0
+var alt := {}            # 予備の武器セット {"weapon":…, "shield":…}（X で切替）
+var sw := 0              # いまの武器セット 0=Ⅰ 1=Ⅱ
+var stash: Array = []    # 倉庫 250個
+var stash_open := false
+var st_page := 0
+var sold: Array = []     # 買い戻し（売った品 最大30個・48時間）[{it, p, t}]
+var shop_bb := false     # 店の一覧を買い戻しに切替
 
 func iso(p: Vector2) -> Vector2:
 	return Vector2((p.x - p.y) * TW * 0.5, (p.x + p.y) * TH * 0.5)
@@ -478,6 +493,7 @@ func _ready() -> void:
 	minimap.offset_bottom = 172.0
 	cl.add_child(minimap)
 	bag.resize(BAG_N)
+	stash.resize(BAG_N)
 	if not testing or test_ui == "cloud":
 		cloud = Cloud.new()
 		cloud.main = self
@@ -505,6 +521,11 @@ func _ready() -> void:
 		skill_pts = int(sv.get("kp", 0))
 		bag = sv.get("bag", bag)
 		bag.resize(BAG_N)
+		alt = sv.get("alt", {})
+		sw = int(sv.get("sw", 0))
+		stash = sv.get("stash", [])
+		stash.resize(BAG_N)
+		sold = sv.get("sold", [])
 		recalc()
 		php = pmaxhp
 		pmp = pmaxmp
@@ -546,6 +567,28 @@ func _ready() -> void:
 		gold = 900
 		shop_open = true
 		inv_open = true
+	elif test_ui == "stash":
+		ppos = npcs[3]["p"] + Vector2(1.5, 1.5)
+		stash_open = true
+		inv_open = true
+		for k in 23:
+			stash[k] = Items.make(rng, 20, Items.RAR_ORDER[k % 6])
+		for k in 60:
+			bag[k + 2] = Items.make(rng, 12, Items.RAR_ORDER[k % 6])
+		for k in 12:
+			bag[70 + k] = Items.make(rng, 10 + k * 5, "class")
+		plvl = 30
+		bonus_str = 80
+		recalc()
+		auto_best()
+		for k in bag.size():
+			if bag[k] != null and String(bag[k]["slot"]) == "weapon":
+				equip_from_bag(k, true)
+				break
+		swap_weapons()
+		sell_bag(10)
+		bag_sort(bag)
+		stash_open = false
 	elif test_ui == "allsk":
 		plvl = 50
 		for tid in sk_ids():
@@ -1052,8 +1095,16 @@ func recalc() -> void:
 ## 旧形式(移植前)のアイテムを取り除く
 func _clean_items() -> void:
 	for k in eq.keys():
-		if not (eq[k] is Dictionary) or not eq[k].has("mods") or not Items.SLOTS.has(k):
+		if not (eq[k] is Dictionary) or not eq[k].has("mods") or not EQ_ALL.has(k):
 			eq.erase(k)
+	for k in alt.keys():
+		if not (alt[k] is Dictionary) or not alt[k].has("mods") or not (k == "weapon" or k == "shield"):
+			alt.erase(k)
+	stash.resize(BAG_N)
+	for i in stash.size():
+		if stash[i] != null and (not (stash[i] is Dictionary) or not stash[i].has("mods")):
+			stash[i] = null
+	_bb_prune()
 	for i in bag.size():
 		if bag[i] != null and (not (bag[i] is Dictionary) or not bag[i].has("mods")):
 			bag[i] = null
@@ -1077,7 +1128,7 @@ func save_game(force_cloud: bool = false) -> void:
 	if testing or max_mode or mode != "":
 		return
 	var t := int(Time.get_unix_time_from_system())
-	var txt := var_to_str({"floor": floor_no, "diff": diff, "cls": cls, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills, "tk": tickets, "lvl": plvl, "xp": pxp, "gold": gold, "pots": pots, "bv": bonus_vit, "be": bonus_ene, "bs": bonus_str, "bd": bonus_dex, "skl": sk_lv, "wps": wps, "sp": stat_pts, "kp": skill_pts, "t": t})
+	var txt := var_to_str({"floor": floor_no, "diff": diff, "cls": cls, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills, "tk": tickets, "lvl": plvl, "xp": pxp, "gold": gold, "pots": pots, "bv": bonus_vit, "be": bonus_ene, "bs": bonus_str, "bd": bonus_dex, "skl": sk_lv, "wps": wps, "sp": stat_pts, "kp": skill_pts, "alt": alt, "sw": sw, "stash": stash, "sold": sold, "t": t})
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
 		f.store_string(txt)
@@ -1109,6 +1160,11 @@ func apply_save(sv: Dictionary) -> void:
 	var nb: Array = sv.get("bag", [])
 	bag = nb
 	bag.resize(BAG_N)
+	alt = sv.get("alt", {})
+	sw = int(sv.get("sw", 0))
+	stash = sv.get("stash", [])
+	stash.resize(BAG_N)
+	sold = sv.get("sold", [])
 	qs = sv.get("qs", {})
 	picks = int(sv.get("picks", 0))
 	sp_kills = int(sv.get("spk", 0))
@@ -1490,9 +1546,14 @@ func shop_pot(i: int) -> Rect2:
 func _shop_mouse(p: Vector2) -> bool:
 	if not shop_panel().has_point(p):
 		return false
-	for i in shop_stock.size():
-		if shop_stock[i] != null and shop_row(i).has_point(p):
-			var pr := sell_price(shop_stock[i]) * 4
+	if bb_button().has_point(p):
+		_bb_prune()
+		shop_bb = not shop_bb
+		return true
+	var lst := shop_list()
+	for i in lst.size():
+		if lst[i] != null and shop_row(i).has_point(p):
+			var pr := shop_price(i)
 			var slot := bag.find(null)
 			if gold < pr:
 				msg_text = "金貨が足りない"
@@ -1502,8 +1563,12 @@ func _shop_mouse(p: Vector2) -> bool:
 				msg_t = 1.5
 			else:
 				gold -= pr
-				bag[slot] = shop_stock[i]
-				shop_stock[i] = null
+				bag[slot] = lst[i]
+				if shop_bb:
+					sold.remove_at(i)
+				else:
+					shop_stock[i] = null
+				sfx("gold")
 			return true
 	for i in 4:
 		if shop_pot(i).has_point(p):
@@ -1579,8 +1644,11 @@ func _npc_click(g: Vector2) -> bool:
 					quest_open = false
 					char_open = false
 				_:
-					msg_text = "倉庫：準備中（持ち物は40個まで）"
-					msg_t = 3.0
+					stash_open = true
+					inv_open = true
+					quest_open = false
+					char_open = false
+					shop_open = false
 			return true
 	return false
 
@@ -2913,7 +2981,9 @@ func _unhandled_input(ev: InputEvent) -> void:
 		elif ev.button_index == MOUSE_BUTTON_RIGHT:
 			use_skill(1, g)
 	elif ev is InputEventKey and ev.pressed and not ev.echo:
-		if ev.keycode == KEY_I:
+		if ev.keycode == KEY_X:
+			swap_weapons()
+		elif ev.keycode == KEY_I:
 			inv_open = not inv_open
 			if inv_open:
 				quest_open = false
@@ -3032,6 +3102,8 @@ func _process(dt: float) -> void:
 	_reveal()
 	_update_loot(dt)
 	_update_wobjs()
+	if stash_open and (not inv_open or npcs.size() < 4 or ppos.distance_to(npcs[3]["p"]) > 10.0):
+		stash_open = false
 	if shop_open and (not inv_open or npcs.size() < 2 or ppos.distance_to(npcs[1]["p"]) > 10.0):
 		shop_open = false
 	mm_t -= dt
@@ -3107,32 +3179,99 @@ func inv_panel() -> Rect2:
 	return Rect2(vs.x * 0.5 - 390.0, 92.0, 780.0, 500.0)
 
 func eq_rect(slot: String) -> Rect2:
-	var o := inv_panel().position + Vector2(22.0, 58.0)
-	var pos := {"helm": Vector2(150, 0), "amulet": Vector2(226, 24), "weapon": Vector2(40, 84), "armor": Vector2(150, 84),
-		"shield": Vector2(260, 84), "gloves": Vector2(40, 170), "belt": Vector2(150, 170), "ring": Vector2(260, 170), "boots": Vector2(150, 256)}
-	var p: Vector2 = pos[slot]
-	var big := slot == "armor" or slot == "weapon" or slot == "shield"
-	return Rect2(o + p, Vector2(60.0, 76.0) if big else Vector2(60.0, 60.0))
+	var o := inv_panel().position
+	if slot == "altw":
+		return Rect2(o.x + 150.0, o.y + 398.0, 40.0, 40.0)
+	if slot == "alts":
+		return Rect2(o.x + 196.0, o.y + 398.0, 40.0, 40.0)
+	var li := DOLL_L.find(slot)
+	if li >= 0:
+		return Rect2(o.x + 16.0, o.y + 76.0 + float(li) * 62.0, 50.0, 50.0)
+	return Rect2(o.x + 320.0, o.y + 76.0 + float(maxi(0, DOLL_R.find(slot))) * 62.0, 50.0, 50.0)
 
-func bag_rect(i: int) -> Rect2:
-	var o := inv_panel().position + Vector2(396.0, 58.0)
-	return Rect2(o + Vector2(float(i % BAG_COLS) * 46.0, float(i / BAG_COLS) * 46.0), Vector2(42.0, 42.0))
+## 持ち物の欄（いまのページの k 番目）
+func bag_rect(k: int) -> Rect2:
+	var o := inv_panel().position + Vector2(398.0, 96.0)
+	return Rect2(o + Vector2(float(k % BAG_COLS) * 37.0, float(k / BAG_COLS) * 37.0), Vector2(34.0, 34.0))
 
-func cloud_button() -> Rect2:
-	return Rect2(14.0, 78.0, 96.0, 30.0)
+func bag_tab(k: int) -> Rect2:
+	var o := inv_panel().position
+	return Rect2(o.x + 470.0 + float(k) * 34.0, o.y + 62.0, 30.0, 24.0)
 
-func inv_button() -> Rect2:
-	return Rect2(14.0, 44.0, 96.0, 30.0)
+func bag_sort_btn() -> Rect2:
+	var o := inv_panel().position
+	return Rect2(o.x + 650.0, o.y + 62.0, 54.0, 24.0)
 
-func equip_from_bag(i: int) -> void:
+func stash_rect(k: int) -> Rect2:
+	var o := inv_panel().position + Vector2(12.0, 96.0)
+	return Rect2(o + Vector2(float(k % 10) * 37.0, float(k / 10) * 37.0), Vector2(34.0, 34.0))
+
+func stash_tab(k: int) -> Rect2:
+	var o := inv_panel().position
+	return Rect2(o.x + 150.0 + float(k) * 34.0, o.y + 62.0, 30.0, 24.0)
+
+func best_btn() -> Rect2:
+	var o := inv_panel().position
+	return Rect2(o.x + 130.0, o.y + 14.0, 110.0, 26.0)
+
+func eq_get(slot: String):
+	if slot == "altw":
+		return alt.get("weapon", null)
+	if slot == "alts":
+		return alt.get("shield", null)
+	return eq.get(slot, null)
+
+func eq_set(slot: String, v) -> void:
+	var d: Dictionary = alt if (slot == "altw" or slot == "alts") else eq
+	var k := "weapon" if slot == "altw" else ("shield" if slot == "alts" else slot)
+	if v == null:
+		d.erase(k)
+	else:
+		d[k] = v
+
+func can_equip(it: Dictionary) -> bool:
+	return plvl >= int(it.get("reqLv", 1)) and p_str >= int(it.get("reqStr", 0)) and (String(it.get("cls", "")) == "" or String(it.get("cls", "")) == cls)
+
+func slot_for(it: Dictionary, to_alt: bool) -> String:
+	var sl: String = it["slot"]
+	if to_alt and sl == "weapon":
+		return "altw"
+	if to_alt and sl == "shield":
+		return "alts"
+	if sl == "ring":
+		return "ring" if not eq.has("ring") else ("ring2" if not eq.has("ring2") else "ring")
+	return sl
+
+## 装備の強さの点数（ブラウザ版 itScore：職に合う効果は1.7倍、武器ダメージと防御は1.4倍）
+func it_score(it) -> float:
+	if it == null:
+		return 0.0
+	var st := {}
+	if String(it.get("slot", "")) == "weapon" and it.has("min"):
+		st["dmg"] = (float(it["min"]) + float(it["max"])) / 2.0
+	if it.has("def"):
+		st["def"] = float(it["def"])
+	if it.has("blk"):
+		st["blk"] = float(it["blk"])
+	for src in [it.get("imp", {}), it.get("mods", {})]:
+		for k in src:
+			st[k] = float(st.get(k, 0.0)) + float(src[k])
+	var cp: Array = CLSP.get(cls, [])
+	var t := 0.0
+	for k in st:
+		var ref := 30.0 if k == "dmg" else (20.0 if (k == "def" or k == "blk") else ((float(MODR[k][0]) + float(MODR[k][1])) / 2.0 if MODR.has(k) else 10.0))
+		var w := 1.4 if (k == "dmg" or k == "def") else (1.7 if cp.has(k) else 1.0)
+		t += w * float(st[k]) / ref
+	return t
+
+func equip_from_bag(i: int, to_alt: bool = false) -> void:
 	var it = bag[i]
 	if it == null:
 		return
 	if it.get("tp", false):
 		use_portal()
 		return
-	var slot: String = it["slot"]
-	if not Items.SLOTS.has(slot):
+	if not Items.SLOTS.has(String(it["slot"])):
 		return
 	if plvl < int(it.get("reqLv", 1)):
 		msg_text = "レベルが足りない（必要レベル %d）" % int(it["reqLv"])
@@ -3142,21 +3281,202 @@ func equip_from_bag(i: int) -> void:
 		msg_text = "筋力が足りない（必要筋力 %d）" % int(it["reqStr"])
 		msg_t = 2.0
 		return
-	var old = eq.get(slot, null)
-	eq[slot] = it
+	if not can_equip(it):
+		msg_text = "この職業では装備できない"
+		msg_t = 2.0
+		return
+	var slot := slot_for(it, to_alt)
+	var old = eq_get(slot)
+	eq_set(slot, it)
 	bag[i] = old
 	sfx("equip")
 	recalc()
 
 func unequip(slot: String) -> void:
-	if not eq.has(slot):
+	var it = eq_get(slot)
+	if it == null:
 		return
 	var k := bag.find(null)
 	if k < 0:
+		msg_text = "持ち物がいっぱいだ"
+		msg_t = 1.5
 		return
-	bag[k] = eq[slot]
-	eq.erase(slot)
+	bag[k] = it
+	eq_set(slot, null)
 	recalc()
+
+## 武器セットの切替（X）：武器と盾を予備と入れ替える
+func swap_weapons() -> void:
+	if not alt.has("weapon") and not alt.has("shield"):
+		msg_text = "予備の武器がない（持ち物で Shift+クリックで予備に装備）"
+		msg_t = 2.5
+		return
+	var w = eq.get("weapon", null)
+	var sh = eq.get("shield", null)
+	eq_set("weapon", alt.get("weapon", null))
+	eq_set("shield", alt.get("shield", null))
+	eq_set("altw", w)
+	eq_set("alts", sh)
+	sw ^= 1
+	recalc()
+	_class_skills()
+	cds[0] = maxf(cds[0], 0.25)
+	msg_text = "武器セット %s に切替%s" % ["II" if sw == 1 else "I", ("：" + String(eq["weapon"]["name"])) if eq.has("weapon") else "：素手"]
+	msg_t = 2.0
+	sfx("equip")
+	add_ring(ppos, 1.2, 0.25, Color(1.0, 0.92, 0.75))
+
+## 最強装備：装備中・持ち物・倉庫から、点数のいちばん高い組み合わせに着替える
+func auto_best() -> void:
+	var pref: Array = Items.D.CLS[cls]["pref"] if Items.D.CLS.has(cls) else []
+	var cand: Array = []
+	for sl in EQ_ALL:
+		if eq.has(sl):
+			cand.append(eq[sl])
+	for it in bag:
+		if it != null and not it.get("tp", false):
+			cand.append(it)
+	for it in stash:
+		if it != null:
+			cand.append(it)
+	var worn: Array = []
+	for sl in EQ_ALL:
+		if eq.has(sl):
+			worn.append(eq[sl])
+	var pick := func(slot: String, n: int, want: String) -> Array:
+		var arr: Array = []
+		for it in cand:
+			if String(it["slot"]) != slot or not (can_equip(it) or worn.has(it)):
+				continue
+			if want != "" and String(it.get("t", "")) != want:
+				continue
+			var v := it_score(it)
+			if (slot == "weapon" or slot == "shield") and pref.size() > 0 and not pref.has(String(it.get("t", ""))):
+				v *= 0.3
+			arr.append([v, it])
+		arr.sort_custom(func(a, b): return a[0] > b[0])
+		var out: Array = []
+		for q in mini(n, arr.size()):
+			out.append(arr[q][1])
+		return out
+	var tgt := {}
+	var bw: Array = pick.call("weapon", 1, "")
+	tgt["weapon"] = bw[0] if bw.size() > 0 else null
+	var wt := String(tgt["weapon"].get("t", "")) if tgt["weapon"] != null else ""
+	var want := "quiver" if Items.D.RANGED_T.has(wt) else ("orb" if Items.D.MAGIC_T.has(wt) else "shield")
+	var bs: Array = pick.call("shield", 1, want)
+	if bs.is_empty():
+		bs = pick.call("shield", 1, "")
+	tgt["shield"] = bs[0] if bs.size() > 0 else null
+	for sl in ["helm", "armor", "gloves", "belt", "boots", "amulet"]:
+		var b1: Array = pick.call(sl, 1, "")
+		tgt[sl] = b1[0] if b1.size() > 0 else null
+	var rg: Array = pick.call("ring", 2, "")
+	tgt["ring"] = rg[0] if rg.size() > 0 else null
+	tgt["ring2"] = rg[1] if rg.size() > 1 else null
+	var limbo: Array = []
+	var n := 0
+	for sl in EQ_ALL:
+		var cur = eq.get(sl, null)
+		if cur != null and not is_same(cur, tgt[sl]):
+			limbo.append(cur)
+			eq.erase(sl)
+	for sl in EQ_ALL:
+		var nw = tgt[sl]
+		if nw == null or (eq.has(sl) and is_same(eq[sl], nw)):
+			continue
+		var found := false
+		for bi in bag.size():
+			if bag[bi] != null and is_same(bag[bi], nw):
+				bag[bi] = null
+				found = true
+				break
+		if not found:
+			for si in stash.size():
+				if stash[si] != null and is_same(stash[si], nw):
+					stash[si] = null
+					found = true
+					break
+		if not found:
+			for li in limbo.size():
+				if is_same(limbo[li], nw):
+					limbo.remove_at(li)
+					break
+		eq[sl] = nw
+		n += 1
+	for it in limbo:
+		var k := bag.find(null)
+		if k >= 0:
+			bag[k] = it
+		elif stash.find(null) >= 0:
+			stash[stash.find(null)] = it
+		else:
+			ground.append({"p": ppos, "item": it})
+	recalc()
+	_class_skills()
+	sfx("equip")
+	msg_text = ("最強装備に変更した（%dか所）" % n) if n > 0 else "すでに最強の組み合わせです"
+	msg_t = 2.5
+
+## 整理：レア度の高い順（同じなら点数順）に詰める
+func bag_sort(arr: Array) -> void:
+	var its: Array = []
+	for it in arr:
+		if it != null:
+			its.append(it)
+	var ord := ["elite", "unique", "set", "class", "rare", "magic", "normal"]
+	its.sort_custom(func(a, b):
+		var ra := ord.find(String(a.get("rar", "normal")))
+		var rb := ord.find(String(b.get("rar", "normal")))
+		if a.get("tp", false) != b.get("tp", false):
+			return a.get("tp", false)
+		return ra < rb if ra != rb else it_score(a) > it_score(b))
+	for k in arr.size():
+		arr[k] = its[k] if k < its.size() else null
+
+## 売る：金貨を受け取り、買い戻しの一覧に載せる（最大30個・48時間）
+func sell_bag(i: int) -> void:
+	var it = bag[i]
+	if it == null or it.get("tp", false):
+		return
+	var pr := sell_price(it)
+	gold += pr
+	bag[i] = null
+	sold.push_front({"it": it, "p": pr, "t": int(Time.get_unix_time_from_system())})
+	if sold.size() > 30:
+		sold.resize(30)
+	sfx("gold")
+
+func _bb_prune() -> void:
+	var now := int(Time.get_unix_time_from_system())
+	var keep: Array = []
+	for r in sold:
+		if r is Dictionary and r.has("it") and now - int(r.get("t", 0)) < 48 * 3600:
+			keep.append(r)
+	sold = keep
+
+func shop_list() -> Array:
+	if not shop_bb:
+		return shop_stock
+	var out: Array = []
+	for k in mini(10, sold.size()):
+		out.append(sold[k]["it"])
+	return out
+
+func shop_price(i: int) -> int:
+	if shop_bb:
+		return int(sold[i]["p"])
+	return sell_price(shop_stock[i]) * 4
+
+func bb_button() -> Rect2:
+	var pr := shop_panel()
+	return Rect2(pr.position.x + 8.0, pr.position.y + 306.0, 110.0, 22.0)
+
+func cloud_button() -> Rect2:
+	return Rect2(14.0, 78.0, 96.0, 30.0)
+
+func inv_button() -> Rect2:
+	return Rect2(14.0, 44.0, 96.0, 30.0)
 
 func _inv_mouse(ev: InputEventMouseButton) -> bool:
 	# true を返したらクリックは持ち物画面が処理した
@@ -3197,19 +3517,64 @@ func _inv_mouse(ev: InputEventMouseButton) -> bool:
 		return true
 	if not inv_open:
 		return false
-	for k in BAG_N:
+	var left: bool = ev.button_index == MOUSE_BUTTON_LEFT
+	for t in 5:
+		if bag_tab(t).has_point(p):
+			bag_page = t
+			return true
+		if stash_open and stash_tab(t).has_point(p):
+			st_page = t
+			return true
+	if bag_sort_btn().has_point(p):
+		bag_sort(bag)
+		sfx("equip")
+		return true
+	for k in BAG_PG:
 		if bag_rect(k).has_point(p):
-			if ev.button_index == MOUSE_BUTTON_LEFT and not (shop_open and sell_mode):
-				equip_from_bag(k)
-			elif ev.button_index == MOUSE_BUTTON_RIGHT or (shop_open and sell_mode):
-				if shop_open and bag[k] != null and not bag[k].get("tp", false):
-					gold += sell_price(bag[k])
-				bag[k] = null
+			var bi := bag_page * BAG_PG + k
+			if bag[bi] == null:
+				return true
+			if stash_open:
+				var si := stash.find(null)
+				if si < 0:
+					msg_text = "倉庫がいっぱいだ"
+					msg_t = 1.5
+				elif not bag[bi].get("tp", false):
+					stash[si] = bag[bi]
+					bag[bi] = null
+					sfx("equip")
+			elif shop_open and (sell_mode or not left):
+				sell_bag(bi)
+			elif left:
+				equip_from_bag(bi, Input.is_key_pressed(KEY_SHIFT))
+			else:
+				# 捨てる：足元に落とす
+				if not bag[bi].get("tp", false):
+					ground.append({"p": ppos + Vector2(rng.randf_range(-0.5, 0.5), rng.randf_range(0.3, 0.8)), "item": bag[bi]})
+				bag[bi] = null
 			return true
-	for s in Items.SLOTS:
-		if eq_rect(s).has_point(p):
-			unequip(s)
+	if stash_open:
+		for k in BAG_PG:
+			if stash_rect(k).has_point(p):
+				var si2 := st_page * BAG_PG + k
+				if stash[si2] != null:
+					var bk := bag.find(null)
+					if bk < 0:
+						msg_text = "持ち物がいっぱいだ"
+						msg_t = 1.5
+					else:
+						bag[bk] = stash[si2]
+						stash[si2] = null
+						sfx("equip")
+				return true
+	else:
+		if best_btn().has_point(p):
+			auto_best()
 			return true
+		for s in EQ_ALL + ["altw", "alts"]:
+			if eq_rect(s).has_point(p):
+				unequip(s)
+				return true
 	return inv_panel().has_point(p)
 
 func _alive() -> int:
@@ -5640,14 +6005,21 @@ class Hud extends Control:
 		draw_rect(sb, Color(1.0, 0.6, 0.4) if main.sell_mode else Color(0.4, 0.32, 0.2), false, 1.5)
 		draw_string(font, sb.position + Vector2(0, 17), "売却中" if main.sell_mode else "売却モード", HORIZONTAL_ALIGNMENT_CENTER, sb.size.x, 12, Color(1.0, 0.85, 0.7))
 		var tip = null
-		for i in main.shop_stock.size():
-			var it = main.shop_stock[i]
+		var lst: Array = main.shop_list()
+		var bbb: Rect2 = main.bb_button()
+		draw_rect(bbb, Color(0.12, 0.16, 0.22) if main.shop_bb else Color(0.12, 0.1, 0.08))
+		draw_rect(bbb, Color(0.5, 0.75, 1.0) if main.shop_bb else Color(0.4, 0.32, 0.2), false, 1.5)
+		draw_string(font, bbb.position + Vector2(0, 16), ("← 品物に戻る" if main.shop_bb else "買い戻し（%d）" % main.sold.size()), HORIZONTAL_ALIGNMENT_CENTER, bbb.size.x, 12, Color(0.85, 0.92, 1.0))
+		if main.shop_bb and lst.is_empty():
+			draw_string(font, pr.position + Vector2(10, 60), "売った品はここに48時間残る", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.6, 0.56, 0.5))
+		for i in lst.size():
+			var it = lst[i]
 			var r: Rect2 = main.shop_row(i)
 			draw_rect(r, Color(0.1, 0.08, 0.06))
 			if it == null:
 				draw_string(font, r.position + Vector2(6, 17), "（売り切れ）", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.4, 0.37, 0.32))
 				continue
-			var price: int = main.sell_price(it) * 4
+			var price: int = main.shop_price(i)
 			var ic: Color = Items.color_of(it)
 			var has_ic := _itico(Rect2(r.position, Vector2(r.size.y, r.size.y)), it)
 			draw_string(font, r.position + Vector2((r.size.y + 4.0) if has_ic else 6.0, 17), String(it["name"]), HORIZONTAL_ALIGNMENT_LEFT, 118 if has_ic else 140, 12, ic if main.gold >= price else ic.darkened(0.5))
@@ -5709,43 +6081,128 @@ class Hud extends Control:
 			draw_rect(br, Color(0.16, 0.11, 0.07))
 			draw_rect(br, Color(0.6, 0.45, 0.22), false, 2.0)
 			draw_string(font, br.position + Vector2(0, 26), names[k], HORIZONTAL_ALIGNMENT_CENTER, br.size.x, 16, Color(0.95, 0.88, 0.7))
+	func _cell(font: Font, r: Rect2, it, ph: String) -> void:
+		draw_rect(r, Color(0.09, 0.07, 0.055))
+		if it != null:
+			var ic: Color = Items.color_of(it)
+			draw_rect(r.grow(-1), Color(ic.r * 0.22, ic.g * 0.22, ic.b * 0.22, 0.95))
+			if not _itico(r, it):
+				draw_string(font, r.position + Vector2(2, r.size.y * 0.5 + 4), String(it["base"]), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 3, 10, ic)
+			draw_rect(r, ic, false, 1.6)
+			if not it.get("tp", false) and not main.can_equip(it):
+				draw_rect(r.grow(-1), Color(0.7, 0.05, 0.05, 0.3))
+		else:
+			draw_rect(r, Color(0.3, 0.24, 0.14), false, 1.0)
+			if ph != "":
+				draw_string(font, r.position + Vector2(0, r.size.y * 0.5 + 4), ph, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 10, Color(0.42, 0.37, 0.3))
+	func _tabs(font: Font, arr: Array, cur: int, stash_side: bool) -> void:
+		var marks := ["①", "②", "③", "④", "⑤"]
+		for t in 5:
+			var tr: Rect2 = main.stash_tab(t) if stash_side else main.bag_tab(t)
+			var cnt := 0
+			for q in range(t * main.BAG_PG, mini((t + 1) * main.BAG_PG, arr.size())):
+				if arr[q] != null:
+					cnt += 1
+			draw_rect(tr, Color(0.3, 0.22, 0.1) if t == cur else Color(0.1, 0.08, 0.06))
+			draw_rect(tr, Color(0.9, 0.75, 0.4) if t == cur else Color(0.35, 0.28, 0.18), false, 1.2)
+			draw_string(font, tr.position + Vector2(0, 17), "%d" % (t + 1), HORIZONTAL_ALIGNMENT_CENTER, tr.size.x - 10.0, 13, Color(1.0, 0.92, 0.7) if t == cur else Color(0.7, 0.64, 0.5))
+			draw_string(font, tr.position + Vector2(0, 20), str(cnt), HORIZONTAL_ALIGNMENT_RIGHT, tr.size.x - 2.0, 9, Color(0.75, 0.7, 0.55))
+	## 持ち物画面（ブラウザ版と同じ並び：左右5枠ずつの装備・予備セット・50個×5ページのバッグ・能力の要約）
 	func _inventory(font: Font) -> void:
 		var pr: Rect2 = main.inv_panel()
+		var o := pr.position
 		draw_rect(pr, Color(0.06, 0.045, 0.04, 0.97))
 		draw_rect(pr, Color(0.5, 0.38, 0.2), false, 3.0)
-		draw_string(font, pr.position + Vector2(22, 34), "装備", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.9, 0.78, 0.5))
-		draw_string(font, pr.position + Vector2(396, 34), "持ち物（クリックで装備／右クリックで捨てる）", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.9, 0.78, 0.5))
+		draw_line(o + Vector2(386, 50), o + Vector2(386, pr.size.y - 14), Color(0.3, 0.24, 0.14), 1.0)
 		var tip = null
-		for s in Items.SLOTS:
-			var r: Rect2 = main.eq_rect(s)
-			draw_rect(r, Color(0.12, 0.09, 0.07))
-			var it = main.eq.get(s, null)
-			if it != null:
-				var ic: Color = Items.color_of(it)
-				draw_rect(r.grow(-2), Color(ic.r * 0.28, ic.g * 0.28, ic.b * 0.28, 0.95))
-				draw_rect(r, ic, false, 2.0)
-				if not _itico(r, it):
-					draw_string(font, r.position + Vector2(3, r.size.y * 0.5 + 4), it["base"], HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 4, 11, ic)
-				if r.has_point(main.hover_pos):
-					tip = it
-			else:
-				draw_rect(r, Color(0.35, 0.28, 0.16), false, 1.5)
-				draw_string(font, r.position + Vector2(3, r.size.y * 0.5 + 4), Items.SLOT_NAME[s], HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 4, 11, Color(0.5, 0.45, 0.38))
-		for k in main.BAG_N:
+		if main.stash_open:
+			var tot := 0
+			for q in main.stash:
+				if q != null:
+					tot += 1
+			draw_string(font, o + Vector2(16, 34), "倉庫", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.9, 0.78, 0.5))
+			draw_string(font, o + Vector2(70, 34), "預かり %d/250" % tot, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.62, 0.56, 0.44))
+			_tabs(font, main.stash, main.st_page, true)
+			for k in main.BAG_PG:
+				var sr: Rect2 = main.stash_rect(k)
+				var sit = main.stash[main.st_page * main.BAG_PG + k]
+				_cell(font, sr, sit, "")
+				if sit != null and sr.has_point(main.hover_pos):
+					tip = sit
+			draw_string(font, o + Vector2(16, 300), "持ち物をクリックで預ける", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.75, 0.7, 0.6))
+			draw_string(font, o + Vector2(16, 320), "倉庫の品をクリックで取り出す", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.75, 0.7, 0.6))
+		else:
+			draw_string(font, o + Vector2(16, 34), "装備", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.9, 0.78, 0.5))
+			var bb: Rect2 = main.best_btn()
+			draw_rect(bb, Color(0.3, 0.2, 0.08))
+			draw_rect(bb, Color(0.95, 0.78, 0.4), false, 1.5)
+			draw_string(font, bb.position + Vector2(0, 18), "最強装備", HORIZONTAL_ALIGNMENT_CENTER, bb.size.x, 13, Color(1.0, 0.9, 0.6))
+			draw_string(font, o + Vector2(250, 32), "金貨 %dG" % main.gold, HORIZONTAL_ALIGNMENT_RIGHT, 122, 13, Color(0.91, 0.75, 0.42))
+			for side in 2:
+				var arr: Array = main.DOLL_L if side == 0 else main.DOLL_R
+				for s in arr:
+					var r: Rect2 = main.eq_rect(s)
+					var it = main.eq.get(s, null)
+					var nm0: String = main.EQN[s]
+					if s == "shield" and main.eq.has("weapon") and Items.D.RANGED_T.has(String(main.eq["weapon"].get("t", ""))):
+						nm0 = "矢筒"
+					_cell(font, r, it, nm0)
+					var tx := r.end.x + 6.0 if side == 0 else r.position.x - 6.0 - 112.0
+					var al := HORIZONTAL_ALIGNMENT_LEFT if side == 0 else HORIZONTAL_ALIGNMENT_RIGHT
+					if it != null:
+						var ms := "付与 %d" % int(it.get("mods", {}).size())
+						if s == "weapon" and it.has("min"):
+							ms = "ダメージ %d–%d" % [int(it["min"]), int(it["max"])]
+						elif it.has("def"):
+							ms = "防御 %d" % int(it["def"]) + ("　ブロック %d%%" % int(it["blk"]) if it.has("blk") else "")
+						draw_string(font, Vector2(tx, r.position.y + 21), String(it["name"]), al, 112, 12, Items.color_of(it))
+						draw_string(font, Vector2(tx, r.position.y + 38), ms, al, 112, 11, Color(0.66, 0.6, 0.5))
+						if r.has_point(main.hover_pos):
+							tip = it
+					else:
+						draw_string(font, Vector2(tx, r.position.y + 21), nm0, al, 112, 12, Color(0.42, 0.36, 0.28))
+						draw_string(font, Vector2(tx, r.position.y + 38), "未装備", al, 112, 11, Color(0.36, 0.32, 0.26))
+			# 中央：職業・レベルと予備セット
+			draw_string(font, o + Vector2(16, 412), "%s　Lv %d" % [String(Heroes.CLASSES[main.cls]["name"]), main.plvl], HORIZONTAL_ALIGNMENT_LEFT, 130, 13, Color(0.9, 0.82, 0.62))
+			draw_string(font, o + Vector2(244, 422), "予備セット (X)", HORIZONTAL_ALIGNMENT_LEFT, 120, 11, Color(0.6, 0.54, 0.44))
+			for s in ["altw", "alts"]:
+				var ar2: Rect2 = main.eq_rect(s)
+				var ait = main.eq_get(s)
+				_cell(font, ar2, ait, "武" if s == "altw" else "盾")
+				if ait != null and ar2.has_point(main.hover_pos):
+					tip = ait
+			draw_string(font, o + Vector2(16, 462), "武器セット: %s（Xで切替）　枠をクリックで外す" % ("Ⅱ" if main.sw == 1 else "Ⅰ"), HORIZONTAL_ALIGNMENT_LEFT, 360, 12, Color(0.7, 0.64, 0.52))
+		# 右：バッグ
+		draw_string(font, o + Vector2(398, 80), "バッグ", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.9, 0.78, 0.5))
+		_tabs(font, main.bag, main.bag_page, false)
+		var sb: Rect2 = main.bag_sort_btn()
+		draw_rect(sb, Color(0.12, 0.1, 0.08))
+		draw_rect(sb, Color(0.42, 0.32, 0.18), false, 1.2)
+		draw_string(font, sb.position + Vector2(0, 17), "整理", HORIZONTAL_ALIGNMENT_CENTER, sb.size.x, 12, Color(0.9, 0.85, 0.7))
+		for k in main.BAG_PG:
 			var br: Rect2 = main.bag_rect(k)
-			draw_rect(br, Color(0.12, 0.09, 0.07))
-			draw_rect(br, Color(0.3, 0.24, 0.14), false, 1.0)
-			var bi = main.bag[k]
-			if bi != null:
-				var bc: Color = Items.color_of(bi)
-				draw_rect(br.grow(-2), Color(bc.r * 0.3, bc.g * 0.3, bc.b * 0.3, 0.95))
-				draw_rect(br, bc, false, 2.0)
-				if not _itico(br, bi):
-					draw_string(font, br.position + Vector2(2, 24), bi["base"], HORIZONTAL_ALIGNMENT_LEFT, 40, 10, bc)
-				if br.has_point(main.hover_pos):
-					tip = bi
+			var bi = main.bag[main.bag_page * main.BAG_PG + k]
+			_cell(font, br, bi, "")
+			if bi != null and br.has_point(main.hover_pos):
+				tip = bi
+		var hint := "クリック:装備 ／ Shift+クリック:予備 ／ 右クリック:捨てる"
+		if main.stash_open:
+			hint = "クリックで倉庫に預ける"
+		elif main.shop_open:
+			hint = "タップで売却" if main.sell_mode else "クリック:装備 ／ 右クリック:売却"
+		draw_string(font, o + Vector2(398, 296), hint, HORIZONTAL_ALIGNMENT_LEFT, 370, 12, Color(0.7, 0.65, 0.55))
+		# 能力の要約（ブラウザ版の下段の札）
 		var ps: Dictionary = main.pst
-		draw_string(font, pr.position + Vector2(22, 470), "ダメージ %d–%d (+%d%%)  命中 %d  防御 %d  ブロック %d%%  会心 %d%%" % [int(ps["dMin"]), int(ps["dMax"]), int(ps["ed"]), int(ps["ar"]), int(ps.get("def", 0)), int(ps.get("block", 0)), int(ps["crit"])], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.85, 0.8, 0.65))
+		var edm := 1.0 + float(ps["ed"]) / 100.0
+		var chips := [["生命力", "%d" % int(main.pmaxhp), Color(1.0, 0.48, 0.41)], ["マナ", "%d" % int(main.pmaxmp), Color(0.48, 0.69, 1.0)], ["防御力", "%d" % int(ps.get("def", 0)), Color(0.92, 0.88, 0.78)], ["ダメージ", "%d–%d" % [int(round(float(ps["dMin"]) * edm)), int(round(float(ps["dMax"]) * edm))], Color(1.0, 0.85, 0.56)],
+			["火耐性", "%d%%" % int(main.eff_res("fire")), Color(1.0, 0.54, 0.29)], ["冷耐性", "%d%%" % int(main.eff_res("cold")), Color(0.5, 0.81, 1.0)], ["雷耐性", "%d%%" % int(main.eff_res("light")), Color(1.0, 0.88, 0.4)], ["会心率", "%d%%" % int(ps["crit"]), Color(0.92, 0.88, 0.78)]]
+		for ci in chips.size():
+			var cr := Rect2(o.x + 398.0 + float(ci % 4) * 93.0, o.y + 316.0 + float(ci / 4) * 50.0, 88.0, 44.0)
+			draw_rect(cr, Color(0.1, 0.08, 0.06))
+			draw_rect(cr, Color(0.3, 0.24, 0.14), false, 1.0)
+			draw_string(font, cr.position + Vector2(0, 16), String(chips[ci][0]), HORIZONTAL_ALIGNMENT_CENTER, cr.size.x, 11, Color(0.62, 0.56, 0.46))
+			draw_string(font, cr.position + Vector2(0, 36), String(chips[ci][1]), HORIZONTAL_ALIGNMENT_CENTER, cr.size.x, 15, chips[ci][2])
+		draw_string(font, o + Vector2(398, 440), "命中 %d　ブロック %d%%　攻撃 %.2f秒　移動 +%d%%" % [int(ps["ar"]), int(ps.get("block", 0)), float(ps["atkT"]), int(ps.get("mspd", 0))], HORIZONTAL_ALIGNMENT_LEFT, 370, 12, Color(0.75, 0.7, 0.6))
 		if tip != null:
 			_tip(font, tip)
 	func _tip(font: Font, it: Dictionary) -> void:
