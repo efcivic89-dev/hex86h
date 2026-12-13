@@ -5755,7 +5755,17 @@ func _shot_check() -> void:
 
 # 自動テスト用: --do="0.5:skill1:5,0;1.0:skill2:-4,3" のように時刻つきで技を撃つ
 var _script_done := {}
+var mdbg_t := 0.0
+
 func _run_script() -> void:
+	if testing and not mact.is_empty():
+		mdbg_t -= get_process_delta_time()
+		if mdbg_t <= 0.0:
+			mdbg_t = 1.0
+			var ds := []
+			for m in mact:
+				ds.append("%.1f" % Vector2(m["p"]).distance_to(ppos))
+			print("MDBG t=%.0f p=(%.1f,%.1f) d=%s" % [t_total, ppos.x, ppos.y, ",".join(ds)])
 	if script_actions == "":
 		return
 	for part in script_actions.split(";"):
@@ -5768,6 +5778,10 @@ func _run_script() -> void:
 		var xy := f[2].split(",")
 		var tgt := ppos + (Vector2(float(xy[0]), float(xy[1])) if xy.size() > 1 else Vector2(1, 0))
 		match f[1]:
+			"move":
+				ptarget = tgt
+				moving = true
+				atk_target = -1
 			"skill0": use_skill(0, tgt)
 			"right":
 				sk_right = String(xy[0]) if xy.size() > 0 else sk_right
@@ -8720,21 +8734,82 @@ func _merc_hurt(a: Dictionary, din: float) -> void:
 		sfx("die")
 
 ## 傭兵の歩行：障害物を避けて斜めにも進み、詰まったら一定時間後に主人の近くへ戻る
+## 傭兵が歩ける場所か（村の中に主人公がいるときは村の中も歩ける）
+func _merc_ok(p: Vector2) -> bool:
+	return walkable(p.x, p.y) and (_in_village() or not in_vr(p))
+
+func _pspd() -> float:
+	return 5.5 * (1.0 + float(pst.get("mspd", 0.0)) / 100.0) * (1.4 if float(ev3t["horse"]) > 0.0 else 1.0)
+
+## 壁や建物をよける道を探す（幅優先探索）。次に向かう中継点を返す。道がなければ ZERO
+func _merc_route(from: Vector2, to: Vector2) -> Vector2:
+	var R := 22
+	var cx0 := int(floor(from.x)) - R
+	var cy0 := int(floor(from.y)) - R
+	var W := R * 2 + 1
+	var sx := int(floor(from.x)) - cx0
+	var sy := int(floor(from.y)) - cy0
+	var gx := clampi(int(floor(to.x)) - cx0, 0, W - 1)
+	var gy := clampi(int(floor(to.y)) - cy0, 0, W - 1)
+	var prev := PackedInt32Array()
+	prev.resize(W * W)
+	prev.fill(-2)
+	var q := PackedInt32Array([sy * W + sx])
+	prev[sy * W + sx] = -1
+	var qi := 0
+	var found := false
+	while qi < q.size():
+		var cur := q[qi]
+		qi += 1
+		var cx := cur % W
+		var cy := cur / W
+		if cx == gx and cy == gy:
+			found = true
+			break
+		for d in [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]:
+			var nx: int = cx + int(d[0])
+			var ny: int = cy + int(d[1])
+			if nx < 0 or ny < 0 or nx >= W or ny >= W or prev[ny * W + nx] != -2:
+				continue
+			if not _merc_ok(Vector2(float(cx0 + nx) + 0.5, float(cy0 + ny) + 0.5)):
+				continue
+			if int(d[0]) != 0 and int(d[1]) != 0:
+				if not _merc_ok(Vector2(float(cx0 + cx + int(d[0])) + 0.5, float(cy0 + cy) + 0.5)) or not _merc_ok(Vector2(float(cx0 + cx) + 0.5, float(cy0 + cy + int(d[1])) + 0.5)):
+					continue
+			prev[ny * W + nx] = cur
+			q.append(ny * W + nx)
+	if not found:
+		return Vector2.ZERO
+	var path: Array = []
+	var c := gy * W + gx
+	while c >= 0:
+		path.append(Vector2(float(cx0 + c % W) + 0.5, float(cy0 + c / W) + 0.5))
+		c = prev[c]
+	path.reverse()
+	# 見通せる限り先の点を選ぶ（角を無駄に回らない）
+	var best: Vector2 = path[mini(1, path.size() - 1)]
+	for k in range(1, mini(path.size(), 14)):
+		if _los(from, path[k]):
+			best = path[k]
+		else:
+			break
+	return best
+
 func _merc_step(a: Dictionary, dir: Vector2, spd: float, dt: float) -> void:
 	var ap: Vector2 = a["p"]
 	var moved := false
 	for ang in [0.0, 0.7, -0.7, 1.4, -1.4, 2.2, -2.2]:
 		var v: Vector2 = dir.rotated(ang) * spd * dt
 		var np: Vector2 = ap + v
-		if walkable(np.x, np.y) and not in_vr(np):
+		if _merc_ok(np):
 			ap = np
 			moved = true
 			break
-		if absf(v.x) > 0.0001 and walkable(np.x, ap.y) and not in_vr(Vector2(np.x, ap.y)):
+		if absf(v.x) > 0.0001 and _merc_ok(Vector2(np.x, ap.y)):
 			ap.x = np.x
 			moved = true
 			break
-		if absf(v.y) > 0.0001 and walkable(ap.x, np.y) and not in_vr(Vector2(ap.x, np.y)):
+		if absf(v.y) > 0.0001 and _merc_ok(Vector2(ap.x, np.y)):
 			ap.y = np.y
 			moved = true
 			break
@@ -8744,7 +8819,8 @@ func _merc_step(a: Dictionary, dir: Vector2, spd: float, dt: float) -> void:
 		a["stk"] = maxf(0.0, float(a.get("stk", 0.0)) - dt * 2.0)
 	else:
 		a["stk"] = float(a.get("stk", 0.0)) + dt
-	if float(a.get("stk", 0.0)) > 1.6 and ap.distance_to(ppos) > 3.5:
+	# 最後の手段：6秒以上どうしても進めず、遠く離れたときだけ呼び寄せる
+	if float(a.get("stk", 0.0)) > 6.0 and ap.distance_to(ppos) > 8.0:
 		a["stk"] = 0.0
 		a["p"] = _safe_pos(ppos + Vector2(1.5, 1.0))
 		add_ring(a["p"], 1.4, 0.4, Color(0.7, 0.9, 1.0))
@@ -9032,12 +9108,26 @@ func _update_mercs(dt: float) -> void:
 			var sang := 0.9 + float(mi) * 2.1
 			var srad := 2.3 + 0.55 * float(mi % 3)
 			var slot: Vector2 = ppos + Vector2(cos(sang), sin(sang)) * srad
+			if not _merc_ok(slot) or not _los(ppos, slot):
+				slot = ppos
 			var dp: Vector2 = slot - ap
 			var dl := dp.length()
 			var far := ap.distance_to(ppos)
 			if dl > 0.9 or far > 6.0:
-				a["face"] = (iso(ap + dp.normalized()) - iso(ap)).angle()
-				_merc_step(a, dp.normalized(), 5.6 if far < 7.0 else 8.0, dt)
+				var wdir := dp.normalized()
+				if not _los(ap, slot):
+					# 建物や壁に遮られているときは道を探して歩く
+					a["wpt"] = float(a.get("wpt", 0.0)) - dt
+					if float(a["wpt"]) <= 0.0 or not a.has("wp") or Vector2(a["wp"]).distance_to(ap) < 0.5:
+						a["wpt"] = 0.45
+						a["wp"] = _merc_route(ap, slot)
+					var wv: Vector2 = a["wp"]
+					if wv != Vector2.ZERO:
+						wdir = (wv - ap).normalized()
+				var ps := _pspd()
+				var wspd := ps * 1.05 if far < 4.0 else minf(13.0, ps * 1.25 + (far - 4.0) * 0.6)
+				a["face"] = (iso(ap + wdir) - iso(ap)).angle()
+				_merc_step(a, wdir, maxf(wspd, 5.0), dt)
 				ap = a["p"]
 			else:
 				a["stk"] = 0.0
