@@ -8797,8 +8797,11 @@ class Hud extends Control:
 				continue
 			var price: int = main.shop_price(i)
 			var ic: Color = Items.color_of(it)
-			var has_ic := _itico(Rect2(r.position, Vector2(r.size.y, r.size.y)), it)
-			draw_string(font, r.position + Vector2((r.size.y + 4.0) if has_ic else 6.0, 17), String(it["name"]), HORIZONTAL_ALIGNMENT_LEFT, 118 if has_ic else 140, 12, ic if main.gold >= price else ic.darkened(0.5))
+			draw_rect(r, Color(ic.r * 0.12 + 0.05, ic.g * 0.12 + 0.04, ic.b * 0.12 + 0.035, 1.0))
+			draw_rect(r, Color(ic.r, ic.g, ic.b, 0.55 if r.has_point(main.hover_pos) else 0.28), false, 1.0)
+			draw_rect(Rect2(r.position, Vector2(3, r.size.y)), ic)
+			var has_ic := _itico(Rect2(r.position + Vector2(3, 0), Vector2(r.size.y, r.size.y)), it)
+			draw_string(font, r.position + Vector2((r.size.y + 8.0) if has_ic else 8.0, 17), String(it["name"]), HORIZONTAL_ALIGNMENT_LEFT, 118 if has_ic else 140, 12, ic if main.gold >= price else ic.darkened(0.5))
 			draw_string(font, r.position + Vector2(0, 17), "%dG" % price, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 6.0, 12, Color(1.0, 0.89, 0.43) if main.gold >= price else Color(0.6, 0.3, 0.25))
 			if r.has_point(main.hover_pos):
 				tip = it
