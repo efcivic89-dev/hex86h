@@ -6,7 +6,7 @@ export_presets.cfg::TextFile/TextFile::-1::1797117519::0::1::::<><><>0<>0<><>::
 heroes.gd::GDScript/GDScript::1724063142781649634::1797116846::0::1::::<>RefCounted<><>0<>0<><>::
 icon.svg::CompressedTexture2D/CompressedTexture2D::412618696099345154::1797116846::1797116846::1::::<><><>0<>0<>c101a9d33cc3ac96f3547887433545c6<>res://.godot/imported/icon.svg-218a8f2b3041327d8a5756f3a245f83b.ctex::
 items.gd::GDScript/GDScript::8924123807420201209::1797116846::0::1::::<>RefCounted<><>0<>0<><>::
-main.gd::GDScript/GDScript::3536786101008836962::1797119967::0::1::::<>Node2D<><>0<>0<><>::
+main.gd::GDScript::3536786101008836962::1797120069::0::1::::<>Node2D<><>0<>0<><>::
 main.tscn::PackedScene/PackedScene::-1::1797116846::0::1::::<><><>0<>0<><>::res://main.gd
 mondata.gd::GDScript/GDScript::4300953320537362991::1797118062::0::1::::<>RefCounted<><>0<>0<><>::
 PORT_PLAN.md::TextFile/TextFile::-1::1797117660::0::1::::<><><>0<>0<><>::
