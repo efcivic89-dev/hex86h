@@ -8377,7 +8377,7 @@ func _draw_allies(n: Node2D) -> void:
 		n.draw_set_transform(s + Vector2(0, -1), 0.0, Vector2(1.0, 0.47))
 		n.draw_arc(Vector2.ZERO, 15.0, 0.0, TAU, 20, Color(0.47, 1.0, 0.75, 0.7), 1.5)
 		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		n.draw_texture_rect_region(tx, Rect2(s + Vector2(-80.0, -124.8) * 0.77, Vector2(160.0, 160.0) * 0.77), Rect2(float(f) * 160.0, float(d) * 160.0, 160.0, 160.0), Color(0.75, 1.0, 0.9))
+		n.draw_texture_rect_region(tx, Rect2(s + Vector2(-80.0, -124.8) * 0.77, Vector2(160.0, 160.0) * 0.77), _msrc(tx, f, d), Color(0.75, 1.0, 0.9))
 		var nm: String = a["name"]
 		var nw := fnt.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 		n.draw_string(fnt, s + Vector2(-nw * 0.5, -62.0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.55, 1.0, 0.8))
@@ -8455,6 +8455,13 @@ func _mon_tex(t: String) -> Texture2D:
 	mon_tex[t] = tx
 	return tx
 
+const ROBED := ["mage", "necro", "hexer", "hooker", "blinker", "mummy", "wraith", "banshee", "faceless", "plaguedoc", "keeper", "priest", "barriermage", "necrolord", "voidwalker", "sunpriest", "reaper2", "frostwraith", "soulleech", "twinsoul", "phantomblade", "manaeater", "doll"]
+
+## 敵の絵の切り出し（1コマの大きさは絵の幅の1/8）
+func _msrc(tx: Texture2D, f: int, d: int) -> Rect2:
+	var c := float(tx.get_width()) / 8.0
+	return Rect2(float(f) * c, float(d) * c, c, c)
+
 ## 敵：ブラウザ版の絵（8方向×歩行6コマ＋待機＋攻撃）を、主人公との前後関係を守って描く
 func _draw_enemies(n: Node2D, behind: bool) -> void:
 	var ids := query(ppos, 19.0)
@@ -8480,6 +8487,9 @@ func _draw_enemies(n: Node2D, behind: bool) -> void:
 			f = int(fposmod((t_total + e_ph[i]) * 6.7, 6.0))
 		elif e_mv[i] == 2:
 			f = 7 if fposmod(t_total + e_ph[i], 0.9) < 0.3 else 6
+		if f == 6 and ROBED.has(mon_types[e_type[i]]):
+			# ローブ・外套は立ち止まっていても裾がゆらぐ
+			f = int(fposmod((t_total + e_ph[i]) * 2.6, 6.0))
 		var el: bool = e_el.size() > i and e_el[i] == 1
 		var sc := 0.77  # ブラウザ版と同じ画面上の大きさ
 		if el:
@@ -8499,7 +8509,7 @@ func _draw_enemies(n: Node2D, behind: bool) -> void:
 		n.draw_circle(Vector2.ZERO, 12.0, Color(0, 0, 0, 0.18))
 		n.draw_circle(Vector2.ZERO, 7.0, Color(0, 0, 0, 0.22))
 		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		n.draw_texture_rect_region(tx, dst, Rect2(float(f) * 160.0, float(d) * 160.0, 160.0, 160.0), col)
+		n.draw_texture_rect_region(tx, dst, _msrc(tx, f, d), col)
 		# 体力バー：傷ついた敵・指している敵・精鋭だけ（ブラウザ版と同じ）
 		var hov: bool = i == hover_e
 		if e_hp[i] < e_max[i] or hov or el:
@@ -8651,7 +8661,7 @@ func _draw_boss(n: Node2D, font: Font) -> void:
 			var sdd: int = posmod(int(round(sd.angle() / (PI / 4.0))), 8)
 			var sf := 7 if boss["tele"] > 0.0 else int(fposmod(t_total * 6.7, 6.0))
 			var bs := 2.4 * 0.77
-			n.draw_texture_rect_region(stx, Rect2(bc + Vector2(-80.0, -124.8) * bs, Vector2(160.0, 160.0) * bs), Rect2(float(sf) * 160.0, float(sdd) * 160.0, 160.0, 160.0), Color(1.0, 0.85, 0.5) if mode == "cow" else Color(0.7, 1.0, 0.9))
+			n.draw_texture_rect_region(stx, Rect2(bc + Vector2(-80.0, -124.8) * bs, Vector2(160.0, 160.0) * bs), _msrc(stx, sf, sdd), Color(1.0, 0.85, 0.5) if mode == "cow" else Color(0.7, 1.0, 0.9))
 			n.draw_rect(Rect2(bc + Vector2(-60.0, -190.0), Vector2(120.0, 7.0)), Color(0.05, 0.03, 0.03))
 			n.draw_rect(Rect2(bc + Vector2(-60.0, -190.0), Vector2(120.0 * clampf(boss["hp"] / boss["max"], 0.0, 1.0), 7.0)), Color(0.82, 0.14, 0.1))
 			var nm3: String = boss["name"]

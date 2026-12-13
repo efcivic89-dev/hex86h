@@ -7293,6 +7293,56 @@ function msKey(m){
   const dur=m.rng>0?.45:.32,wq=m.wind>0?Math.min(3,Math.floor((1-m.wind/dur)*3)+1):0;
   return {dq,ph,dur,wq,key:m.type+'|'+(m.hv==null?'':m.hv+'/'+m.vl)+'|'+Math.round(sc*20)+'|'+dq+'|'+(m.moving?1:0)+'|'+ph+'|'+wq+'|'+(m.flash>0?1:0)+'|'+(m.chill>0?1:0)+'|'+(m.cs||'')+'|'+msSD()+'|'+(m.fuse>0?1:0)};
 }
+/* 敵スプライトの仕上げ：布のゆらぎ・縁の光・陰影・織り目（焼き込み時に1回だけ） */
+const ROBED=new Set(['mage','necro','hexer','hooker','blinker','mummy','wraith','banshee','faceless','plaguedoc','keeper','priest','barriermage','necrolord','voidwalker','sunpriest','reaper2','frostwraith','soulleech','twinsoul','phantomblade','manaeater','doll']);
+function monFinish(cv,type,phase,SD){
+  try{
+    const w=cv.width,h=cv.height,g=cv.getContext('2d');
+    const id=g.getImageData(0,0,w,h),d=id.data;let x0=w,x1=-1,y0=h,y1=-1;
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){if(d[(y*w+x)*4+3]>24){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}}
+    if(x1<=x0||y1<=y0)return;
+    const bw=x1-x0,bh=y1-y0,robe=ROBED.has(type);
+    const tmp=mkcv(w,h),t=tmp.getContext('2d');
+    t.drawImage(cv,0,0);
+    t.globalCompositeOperation='source-atop';
+    let gr=t.createLinearGradient(0,y0,0,y1);gr.addColorStop(0,'rgba(255,244,228,.12)');gr.addColorStop(.5,'rgba(0,0,0,0)');gr.addColorStop(1,'rgba(0,0,0,.36)');t.fillStyle=gr;t.fillRect(0,0,w,h);
+    gr=t.createLinearGradient(x0,0,x1,0);gr.addColorStop(0,'rgba(255,238,216,.16)');gr.addColorStop(.45,'rgba(0,0,0,0)');gr.addColorStop(1,'rgba(0,0,0,.34)');t.fillStyle=gr;t.fillRect(0,0,w,h);
+    let sd=0;for(let i=0;i<type.length;i++)sd=(sd*31+type.charCodeAt(i))|0;const rr=i=>vrand(sd+i*17);
+    if(robe){
+      const N=Math.max(5,Math.round(bw/(7*SD)));
+      for(let i=0;i<N;i++){
+        const fx=x0+bw*(i+.3+rr(i)*.5)/N,top=y0+bh*(.28+rr(i+50)*.12),amp=(1.2+rr(i+90)*1.8)*SD,fq=.05+rr(i+120)*.04;
+        t.lineCap='round';
+        for(const [dx,col,lw] of [[0,'rgba(0,0,0,.30)',1.5*SD],[1.6*SD,'rgba(255,255,255,.10)',1.0*SD]]){
+          t.strokeStyle=col;t.lineWidth=lw;t.beginPath();
+          for(let y=top;y<=y1;y+=3*SD){const k=(y-top)/(y1-top);const xx=fx+dx+Math.sin(y*fq/SD+i)*amp*(.3+k);if(y===top)t.moveTo(xx,y);else t.lineTo(xx,y);}
+          t.stroke();}
+      }
+    }
+    // 織り目・擦れ
+    for(let i=0;i<Math.round(bw*bh/(26*SD*SD)*.5);i++){const px=x0+rr(i+200)*bw,py=y0+rr(i+9000)*bh;t.fillStyle=rr(i+5)<.5?'rgba(0,0,0,.07)':'rgba(255,255,255,.06)';t.fillRect(px,py,SD*(1+rr(i+7)*1.5),SD*.8);}
+    t.globalCompositeOperation='source-over';
+    // 縁の光（左上）と内側の影（右下）
+    const rim=mkcv(w,h),rg=rim.getContext('2d');
+    rg.drawImage(cv,0,0);rg.globalCompositeOperation='destination-out';rg.drawImage(cv,1.7*SD,1.7*SD);
+    rg.globalCompositeOperation='source-in';rg.fillStyle='rgba(190,210,255,.6)';rg.fillRect(0,0,w,h);
+    t.drawImage(rim,0,0);
+    const ed=mkcv(w,h),eg=ed.getContext('2d');
+    eg.drawImage(cv,0,0);eg.globalCompositeOperation='destination-out';eg.drawImage(cv,-2*SD,-2*SD);
+    eg.globalCompositeOperation='source-in';eg.fillStyle='rgba(0,0,0,.38)';eg.fillRect(0,0,w,h);
+    t.drawImage(ed,0,0);
+    // 布のゆらぎ（裾ほど大きく、位相は歩行に合わせて循環）
+    g.clearRect(0,0,w,h);
+    if(robe){
+      const ya=y0+bh*.3,amp=bw*.075;
+      for(let y=0;y<h;y++){
+        let dx=0;
+        if(y>ya){const k=Math.min(1,(y-ya)/(y1-ya));dx=Math.sin(phase+y/(bh*.16))*amp*Math.pow(k,1.5)+Math.sin(phase*2+y/(bh*.09)+1.3)*amp*.35*k*k;}
+        g.drawImage(tmp,0,y,w,1,dx,y,w,1);
+      }
+    }else g.drawImage(tmp,0,0);
+  }catch(e){}
+}
 function msBuild(m,K){
   const {BW,BH,ax,ay}=msGeo(m);
   const SD=msSD(),cw=Math.ceil(BW*SD),ch=Math.ceil(BH*SD);MSHR.by=(MSHR.by||0)+cw*ch*4;
@@ -7302,6 +7352,7 @@ function msBuild(m,K){
   const mainCtx=ctx,cx0=cam.x,cy0=cam.y;cam.x=(pm.x-pm.y)*TW/2-ax+W/2;cam.y=(pm.x+pm.y)*TH/2-ay+H/2;
   ctx=x;ctx.setTransform(SD,0,0,SD,0,0);ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;ctx.clearRect(0,0,BW,BH);
   NOBAR=true;try{drawMonLive(pm);}finally{NOBAR=false;ctx=mainCtx;cam.x=cx0;cam.y=cy0;}
+  if(!m.boss&&!m.champ)monFinish(cvs,m.type,m.moving?(K.ph/12)*6.2832:0,SD);
   const e={cv:cvs,bw:BW,bh:BH};MSHR.m.set(K.key,e);MSHR.miss++;if(LD.on){(LD.last||(LD.last=[])).push(e);if(LD.last.length>14)LD.last.shift();}return e;
 }
 function drawMonShared(m){
