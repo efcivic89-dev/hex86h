@@ -3349,6 +3349,8 @@ func pot_price(t: String) -> int:
 	return 55 + plvl * 12
 
 var menu_open := false   # 左上の三本線メニュー
+var ui_hold := false     # UIが押下を受け取った間は移動に回さない
+var kb_move := false     # 矢印キー移動中
 
 func ham_btn() -> Rect2:
 	return Rect2(14.0, 44.0, 46.0, 34.0)
@@ -4909,13 +4911,17 @@ func _touch_update() -> void:
 			_touch_skill(sl)
 
 func _unhandled_input(ev: InputEvent) -> void:
+	if ev is InputEventMouseButton and not ev.pressed:
+		ui_hold = false
 	if title_open:
 		if (ev is InputEventMouseButton and ev.pressed) or (ev is InputEventScreenTouch and ev.pressed):
 			_title_click(ev.position)
+		ui_hold = true
 		get_viewport().set_input_as_handled()
 		return
 	if (pause_open or help_open) and ((ev is InputEventMouseButton and ev.pressed) or (ev is InputEventScreenTouch and ev.pressed)):
 		_pause_click(ev.position)
+		ui_hold = true
 		get_viewport().set_input_as_handled()
 		return
 	if (pause_open or help_open) and ev is InputEventKey and ev.pressed and not ev.echo:
@@ -4926,6 +4932,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 	if acfg_open:
 		if (ev is InputEventMouseButton and ev.pressed) or (ev is InputEventScreenTouch and ev.pressed):
 			_ac_click(ev.position)
+			ui_hold = true
 			get_viewport().set_input_as_handled()
 			return
 		if ev is InputEventKey and ev.pressed and not ev.echo and (ev.keycode == KEY_ESCAPE or ev.keycode == KEY_O):
@@ -4935,6 +4942,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 	if merc_open:
 		if (ev is InputEventMouseButton and ev.pressed) or (ev is InputEventScreenTouch and ev.pressed):
 			_merc_click(ev.position)
+			ui_hold = true
 			get_viewport().set_input_as_handled()
 			return
 		if ev is InputEventKey and ev.pressed and not ev.echo and (ev.keycode == KEY_ESCAPE or ev.keycode == KEY_M):
@@ -4947,6 +4955,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 		return
 	if ev is InputEventMouseButton and ev.pressed:
 		if _inv_mouse(ev):
+			ui_hold = true
 			get_viewport().set_input_as_handled()
 			return
 		var g := inv_iso(get_global_mouse_position())
@@ -5237,7 +5246,7 @@ func _process(dt: float) -> void:
 		if hd < hbest:
 			hbest = hd
 			hover_e = hi
-	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and leap_t <= 0.0 and not (inv_open and inv_panel().has_point(hover_pos)) and not inv_button().has_point(hover_pos) and not ham_btn().has_point(hover_pos) and not (menu_open and menu_panel().has_point(hover_pos)) and not (quest_open and quest_panel().has_point(hover_pos)) and not char_open and not wp_open:
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and leap_t <= 0.0 and not (inv_open and inv_panel().has_point(hover_pos)) and not inv_button().has_point(hover_pos) and not ham_btn().has_point(hover_pos) and not (menu_open and menu_panel().has_point(hover_pos)) and not (quest_open and quest_panel().has_point(hover_pos)) and not char_open and not wp_open and not ui_hold and not acfg_open and not merc_open and not pause_open and not help_open and not title_open and not shop_open and not stash_open:
 		var g := inv_iso(get_global_mouse_position())
 		if atk_target >= 0 and e_alive[atk_target] == 1:
 			var ep := e_pos[atk_target]
@@ -5250,6 +5259,24 @@ func _process(dt: float) -> void:
 		elif atk_target == -1:
 			ptarget = g
 			moving = true
+	# 矢印キーで移動（画面の向きに合わせて斜めのマップ上を歩く）
+	var kd := Vector2.ZERO
+	if not (inv_open or char_open or wp_open or acfg_open or merc_open or pause_open or help_open or title_open or shop_open or stash_open or quest_open) and php > 0.0:
+		if Input.is_key_pressed(KEY_LEFT): kd.x -= 1.0
+		if Input.is_key_pressed(KEY_RIGHT): kd.x += 1.0
+		if Input.is_key_pressed(KEY_UP): kd.y -= 1.0
+		if Input.is_key_pressed(KEY_DOWN): kd.y += 1.0
+	if kd != Vector2.ZERO:
+		var wd := inv_iso(kd.normalized() * 80.0)
+		if wd.length() > 0.001:
+			ptarget = ppos + wd.normalized() * 2.2
+			moving = true
+			atk_target = -1
+			kb_move = true
+	elif kb_move:
+		kb_move = false
+		if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			moving = false
 	_reveal()
 	_update_loot(dt)
 	_update_wobjs()

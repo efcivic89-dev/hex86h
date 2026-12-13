@@ -2063,6 +2063,11 @@ function updatePlayer(dt){
   P.hp=Math.min(P.st.maxhp,P.hp+(P.st.regen+.4)*dt);P.mp=Math.min(P.st.maxmp,P.mp+(1+P.st.ene*.04+P.st.mregen)*dt);
   if(playerStatus(dt))return;
   if(IN.r&&IN.rWorld){P.target=null;if(P.cd<=0){const w=s2w(IN.mx,IN.my);castSkill(P.right,w.x,w.y,G.hm);}return;}
+  if(!G.paused&&(IN.kL||IN.kR||IN.kU||IN.kD)&&!UI.left&&!UI.right){ // 矢印キー移動（画面方向）
+    const dx=(IN.kR?1:0)-(IN.kL?1:0),dy=(IN.kD?1:0)-(IN.kU?1:0),dl=Math.hypot(dx,dy)||1;
+    w2s(P.x,P.y);const w=s2w(SX+dx/dl*80,SY+dy/dl*80),vx=w.x-P.x,vy=w.y-P.y,vl=Math.hypot(vx,vy)||1;
+    P.target={t:'move',x:P.x+vx/vl*2.2,y:P.y+vy/vl*2.2};IN.kbMove=true;
+  }else if(IN.kbMove){IN.kbMove=false;if(P.target&&P.target.t==='move'&&!IN.l)P.target=null;}
   if(IN.l&&IN.lWorld){
     const ls=P.left!=='attack';
     if(IN.shift){P.target=null;if(P.cd<=0){const w=s2w(IN.mx,IN.my);castSkill(P.left,w.x,w.y,G.hm);}return;}
@@ -11968,6 +11973,11 @@ cv.addEventListener('mousedown',e=>{
     const w=s2w(IN.mx,IN.my);setMove(w.x,w.y);}
   else if(e.button===2){IN.r=true;IN.rWorld=true;}
 });
+(function(){const mp={ArrowLeft:'kL',ArrowRight:'kR',ArrowUp:'kU',ArrowDown:'kD'};
+  const typing=e=>{const t=e.target;return t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.isContentEditable);};
+  window.addEventListener('keydown',e=>{const f=mp[e.key];if(!f||typing(e)||G.state!=='play')return;e.preventDefault();IN[f]=true;});
+  window.addEventListener('keyup',e=>{const f=mp[e.key];if(f)IN[f]=false;});
+  window.addEventListener('blur',()=>{IN.kL=IN.kR=IN.kU=IN.kD=false;});})();
 window.addEventListener('mouseup',e=>{if(e.button===0){IN.l=false;IN.lWorld=false;}if(e.button===2){IN.r=false;IN.rWorld=false;}});
 window.addEventListener('mousemove',e=>{setMouse(e);});
 window.addEventListener('blur',()=>{IN.l=IN.r=false;IN.lWorld=IN.rWorld=false;});
