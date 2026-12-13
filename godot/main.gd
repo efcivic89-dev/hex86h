@@ -233,6 +233,13 @@ const CLS := {
 	"warlock": {"st": [12, 14, 20, 30], "hp0": 25.0, "hpV": 2.5, "hpL": 3.2, "mp0": 20.0, "mpE": 2.7, "mpL": 3.2}
 }
 const LVMAX := 99
+const POT_T := ["hp", "mp", "rj", "big"]
+const POT_N := {"hp": "生命", "mp": "マナ", "rj": "活力", "big": "大生命"}
+const POT_C := {"hp": Color(0.89, 0.23, 0.16), "mp": Color(0.25, 0.44, 1.0), "rj": Color(0.69, 0.36, 1.0), "big": Color(1.0, 0.54, 0.23)}
+var gold := 100
+var pots := {"hp": 3, "mp": 1, "rj": 0, "big": 0}
+var pot_cd := {"hp": 0.0, "mp": 0.0, "rj": 0.0, "big": 0.0}
+var loot: Array = []
 var plvl := 1
 var bonus_vit := 0
 var bonus_ene := 0
@@ -370,6 +377,8 @@ func _ready() -> void:
 		tickets = int(sv.get("tk", 0))
 		mode = ""
 		plvl = int(sv.get("lvl", 1))
+		gold = int(sv.get("gold", 100))
+		pots = sv.get("pots", pots)
 		pxp = float(sv.get("xp", 0.0))
 		bonus_vit = int(sv.get("bv", 0))
 		bonus_ene = int(sv.get("be", 0))
@@ -447,6 +456,7 @@ func enter_floor(f: int) -> void:
 	train = {}
 	gate_on = false
 	ground.clear()
+	loot.clear()
 	projs.clear()
 	rings.clear()
 	pillars.clear()
@@ -565,6 +575,7 @@ func boss_hurt(d: float) -> void:
 		boss["alive"] = false
 		kills += 1
 		gain_xp(round((8.0 + float(area_lvl + 2) * 4.0) * 12.0))
+		_drop_misc(boss["p"], true, false)
 		stairs_on = true
 		_qst()["bd"] = true
 		ground.append({"p": boss["p"] + Vector2(1.5, 0.5), "item": Items.make_scroll()})
@@ -759,7 +770,7 @@ func save_game(force_cloud: bool = false) -> void:
 	if testing or max_mode or mode != "":
 		return
 	var t := int(Time.get_unix_time_from_system())
-	var txt := var_to_str({"floor": floor_no, "diff": diff, "cls": cls, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills, "tk": tickets, "lvl": plvl, "xp": pxp, "bv": bonus_vit, "be": bonus_ene, "sp": stat_pts, "kp": skill_pts, "t": t})
+	var txt := var_to_str({"floor": floor_no, "diff": diff, "cls": cls, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills, "tk": tickets, "lvl": plvl, "xp": pxp, "gold": gold, "pots": pots, "bv": bonus_vit, "be": bonus_ene, "sp": stat_pts, "kp": skill_pts, "t": t})
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
 		f.store_string(txt)
@@ -798,6 +809,8 @@ func apply_save(sv: Dictionary) -> void:
 	tickets = int(sv.get("tk", 0))
 	mode = ""
 	plvl = int(sv.get("lvl", 1))
+	gold = int(sv.get("gold", 100))
+	pots = sv.get("pots", pots)
 	pxp = float(sv.get("xp", 0.0))
 	bonus_vit = int(sv.get("bv", 0))
 	bonus_ene = int(sv.get("be", 0))
@@ -1547,6 +1560,7 @@ func hurt(i: int, dmg: float) -> void:
 		e_alive[i] = 0
 		kills += 1
 		gain_xp(round((8.0 + float(area_lvl) * 4.0) * 0.3 * (3.0 if (e_el.size() > i and e_el[i] == 1) else 1.0)))
+		_drop_misc(e_pos[i], false, e_el.size() > i and e_el[i] == 1)
 		if mode != "":
 			_special_drop(i)
 			return
@@ -1803,10 +1817,12 @@ func _unhandled_input(ev: InputEvent) -> void:
 			set_class(Heroes.ORDER[ev.keycode - KEY_F1])
 		elif ev.keycode == KEY_TAB:
 			set_class(Heroes.ORDER[(Heroes.ORDER.find(cls) + 1) % Heroes.ORDER.size()])
-		elif ev.keycode >= KEY_1 and ev.keycode <= KEY_9:
-			_set_mult(ev.keycode - KEY_0)
-		elif ev.keycode == KEY_0:
-			_set_mult(10)
+		elif ev.keycode >= KEY_1 and ev.keycode <= KEY_4:
+			drink_pot(POT_T[ev.keycode - KEY_1])
+		elif ev.keycode == KEY_Q:
+			drink_pot("hp")
+		elif ev.keycode == KEY_W:
+			drink_pot("mp")
 
 func _left_press(g: Vector2) -> void:
 	if _npc_click(g):
@@ -1861,6 +1877,7 @@ func _process(dt: float) -> void:
 			ptarget = g
 			moving = true
 	_reveal()
+	_update_loot(dt)
 	mm_t -= dt
 	if mm_dirty and mm_t <= 0.0:
 		mm_dirty = false
@@ -2182,8 +2199,7 @@ func _update_enemies(dt: float) -> void:
 			eprojs.remove_at(pi)
 		pi -= 1
 	if php <= 0.0:
-		php = pmaxhp
-		ppos = ppos
+		_player_die()
 	if not mmi.visible:
 		return
 	for k in e_count:
@@ -2338,6 +2354,27 @@ func draw_actors(n: Node2D) -> void:
 			var w := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 			n.draw_rect(Rect2(gc + Vector2(-w * 0.5 - 4, -30), Vector2(w + 8, 16)), Color(0, 0, 0, 0.7))
 			n.draw_string(font, gc + Vector2(-w * 0.5, -18), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, ic)
+	for l in loot:
+		var lc: Vector2 = iso(l["p"])
+		if l["kind"] == "gold":
+			for q in [Vector3(-4, -1, 3), Vector3(3, -2, 3), Vector3(0, -4, 3.4), Vector3(-1, 0, 2.6)]:
+				n.draw_circle(lc + Vector2(q.x, q.y - 1.0), q.z, Color(0.91, 0.75, 0.23))
+				n.draw_circle(lc + Vector2(q.x - 0.8, q.y - 1.8), q.z * 0.35, Color(1.0, 0.95, 0.7))
+			if lc.distance_to(c) < 110.0:
+				var gt := "%d ゴールド" % int(l["amt"])
+				var gw := font.get_string_size(gt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+				n.draw_rect(Rect2(lc + Vector2(-gw * 0.5 - 4, -30), Vector2(gw + 8, 16)), Color(0, 0, 0, 0.7))
+				n.draw_string(font, lc + Vector2(-gw * 0.5, -18), gt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.89, 0.43))
+		else:
+			var pc: Color = POT_C[l["type"]]
+			n.draw_rect(Rect2(lc + Vector2(-2, -15), Vector2(4, 5)), Color(0.92, 0.94, 0.98, 0.9))
+			n.draw_circle(lc + Vector2(0, -6), 5.6, Color(0, 0, 0, 0.8))
+			n.draw_circle(lc + Vector2(0, -6), 4.8, pc)
+			n.draw_circle(lc + Vector2(-1.8, -8), 1.3, Color(1, 1, 1, 0.55))
+			var pt2 := "%sのポーション" % POT_N[l["type"]]
+			var pw := font.get_string_size(pt2, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+			n.draw_rect(Rect2(lc + Vector2(-pw * 0.5 - 4, -36), Vector2(pw + 8, 16)), Color(0, 0, 0, 0.7))
+			n.draw_string(font, lc + Vector2(-pw * 0.5, -24), pt2, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, pc.lightened(0.25))
 	# キャラ（跳躍中は浮く）
 	var lift := 0.0
 	if leap_t > 0.0:
@@ -2752,6 +2789,80 @@ func _boss_tex() -> Texture2D:
 	boss_tex[floor_no] = tx
 	return tx
 
+## 倒れたとき：ブラウザ版と同じく金貨の1割を失い、村で蘇る（装備と持ち物は無事）
+func _player_die() -> void:
+	var lost := int(floor(float(gold) * 0.1))
+	gold -= lost
+	if mode != "":
+		leave_special()
+	php = pmaxhp
+	pmp = pmaxmp
+	ppos = _safe_pos(village_c + Vector2(0.0, 3.0))
+	ptarget = ppos
+	moving = false
+	atk_target = -1
+	eprojs.clear()
+	if cam:
+		cam.position = iso(ppos)
+		cam.reset_smoothing()
+	msg_text = "あなたは倒れた…　金貨 %dG を失い、村で蘇った" % lost
+	msg_t = 4.0
+
+## ポーション（ブラウザ版と同じ回復量と待ち時間）
+func drink_pot(t: String) -> void:
+	var n: int = pots.get(t, 0)
+	if n <= 0:
+		msg_text = "%sのポーションがない" % POT_N[t]
+		msg_t = 1.5
+		return
+	if pot_cd[t] > 0.0:
+		return
+	if t == "hp":
+		if php >= pmaxhp:
+			return
+		php = minf(pmaxhp, php + maxf(50.0, pmaxhp * 0.45))
+	elif t == "mp":
+		if pmp >= pmaxmp:
+			return
+		pmp = minf(pmaxmp, pmp + maxf(30.0, pmaxmp * 0.5))
+	elif t == "rj":
+		if php >= pmaxhp and pmp >= pmaxmp:
+			return
+		php = minf(pmaxhp, php + pmaxhp * 0.6)
+		pmp = minf(pmaxmp, pmp + pmaxmp * 0.6)
+	else:
+		if php >= pmaxhp:
+			return
+		php = minf(pmaxhp, php + maxf(120.0, pmaxhp * 0.8))
+	pots[t] = n - 1
+	pot_cd[t] = 4.0 if (t == "hp" or t == "mp") else 6.0
+
+## 金貨とポーションのドロップ（ブラウザ版 dropLoot と同じ確率）
+func _drop_misc(at: Vector2, is_boss: bool, champ: bool) -> void:
+	if rng.randf() < (1.0 if is_boss else (0.9 if champ else 0.25)):
+		var g := int(round(rng.randf_range(3.0, 9.0) * (1.0 + float(area_lvl) * 0.5) * (4.0 if is_boss else 2.0)))
+		loot.append({"p": at + Vector2(rng.randf_range(-0.4, 0.4), rng.randf_range(-0.4, 0.4)), "kind": "gold", "amt": g})
+	if rng.randf() < (1.0 if is_boss else 0.05):
+		var rp := rng.randf()
+		loot.append({"p": at + Vector2(rng.randf_range(-0.5, 0.5), rng.randf_range(-0.5, 0.5)), "kind": "pot", "type": "hp" if rp < 0.4 else ("mp" if rp < 0.72 else ("rj" if rp < 0.88 else "big"))})
+
+func _update_loot(dt: float) -> void:
+	for k in pot_cd:
+		pot_cd[k] = maxf(0.0, pot_cd[k] - dt)
+	var i := loot.size() - 1
+	while i >= 0:
+		var l: Dictionary = loot[i]
+		if l["p"].distance_to(ppos) < 1.0:
+			if l["kind"] == "gold":
+				gold += int(l["amt"])
+				loot.remove_at(i)
+			elif int(pots[l["type"]]) < 99:
+				pots[l["type"]] = int(pots[l["type"]]) + 1
+				msg_text = "%sのポーションを拾った" % POT_N[l["type"]]
+				msg_t = 1.5
+				loot.remove_at(i)
+		i -= 1
+
 func xp_need(l: int) -> float:
 	return round(40.0 * pow(float(l), 1.6))
 
@@ -3047,6 +3158,19 @@ class Hud extends Control:
 			if cdv > 0.0:
 				var k: float = clampf(cdv / sk["cd"], 0.0, 1.0)
 				draw_rect(Rect2(sr.position.x, sr.position.y + sr.size.y * (1.0 - k), sr.size.x, sr.size.y * k), Color(0, 0, 0, 0.6))
+		for bi in 4:
+			var br := Rect2(ox + 743.8 + float(bi) * 53.5, oy + 625.9, 48.9, 48.9)
+			var bt: String = main.POT_T[bi]
+			var bn: int = main.pots[bt]
+			var ptx: Texture2D = main.hud_tex("pot%d" % bi)
+			if bn > 0 and ptx != null:
+				draw_texture_rect(ptx, br, false)
+			var pcd: float = main.pot_cd[bt]
+			if pcd > 0.0:
+				var pf: float = pcd / (4.0 if bi < 2 else 6.0)
+				draw_rect(Rect2(br.position.x, br.position.y + br.size.y * (1.0 - pf), br.size.x, br.size.y * pf), Color(0, 0, 0, 0.62))
+			draw_string(font, br.position + Vector2(4, 13), str(bi + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 0.7, 0.42))
+			draw_string(font, br.position + Vector2(0, br.size.y - 4.0), str(bn), HORIZONTAL_ALIGNMENT_RIGHT, br.size.x - 4.0, 12, Color(1, 1, 1) if bn > 0 else Color(0.5, 0.5, 0.5))
 		var xn: float = main.xp_need(main.plvl)
 		draw_rect(Rect2(ox + 245.7, oy + 700.2, 789.0, 9.3), Color(0.03, 0.02, 0.02))
 		draw_rect(Rect2(ox + 245.7, oy + 700.2, 789.0 * clampf(main.pxp / maxf(xn, 1.0), 0.0, 1.0), 9.3), Color(0.82, 0.65, 0.3))
@@ -3069,7 +3193,7 @@ class Hud extends Control:
 			_quest(font)
 		var cn: String = Heroes.CLASSES[main.cls]["name"]
 		draw_string(font, Vector2(x0 + 310, y0 + 24), "職業: " + cn + "  (F1〜F7 / Tab)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.9, 0.85, 0.7))
-		draw_string(font, Vector2(14, 26), "FPS %d   敵 %d / %d   倒した数 %d   （1〜0キー: 敵 ×1〜×10）" % [int(main.fps_avg), main._alive(), main.e_count, main.kills], HORIZONTAL_ALIGNMENT_LEFT, vs.x - 280.0, 16, Color(0.9, 0.85, 0.7))
+		draw_string(font, Vector2(14, 26), "金貨 %dG      FPS %d   敵 %d   倒した数 %d" % [main.gold, int(main.fps_avg), main._alive(), main.kills], HORIZONTAL_ALIGNMENT_LEFT, vs.x - 280.0, 16, Color(0.95, 0.85, 0.55))
 		if main.flash > 0.0:
 			draw_rect(Rect2(Vector2.ZERO, vs), Color(0.6, 0.0, 0.0, minf(0.5, main.flash * 1.4)))
 		var ar: Array = Areas.area(main.floor_no)
@@ -3093,7 +3217,7 @@ class Hud extends Control:
 			draw_string(font, Vector2(vs.x * 0.5 - 250, 206), b3, HORIZONTAL_ALIGNMENT_CENTER, 500, 14, Color(0.6, 0.85, 1.0, al))
 		if main.msg_t > 0.0:
 			draw_string(font, Vector2(vs.x * 0.5 - 330, vs.y - 96), main.msg_text, HORIZONTAL_ALIGNMENT_CENTER, 660, 20, Color(1.0, 0.9, 0.5, minf(1.0, main.msg_t)))
-		draw_string(font, Vector2(14, 48), "左クリック=移動/攻撃（敵をクリック）  右クリック=スキル1  E=スキル2  T=ポータル", HORIZONTAL_ALIGNMENT_LEFT, vs.x - 280.0, 14, Color(0.7, 0.65, 0.55))
+		draw_string(font, Vector2(14, 48), "左クリック=移動/攻撃  右クリック=技  E=技2  1〜4/Q/W=ポーション  T=ポータル  G=切符  I=持ち物", HORIZONTAL_ALIGNMENT_LEFT, vs.x - 280.0, 14, Color(0.7, 0.65, 0.55))
 	func _quest(font: Font) -> void:
 		var pr: Rect2 = main.quest_panel()
 		draw_rect(pr, Color(0.06, 0.045, 0.04, 0.97))

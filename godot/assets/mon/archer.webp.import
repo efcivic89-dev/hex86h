@@ -15,9 +15,9 @@ dest_files=["res://.godot/imported/archer.webp-9ff57d0429b8078b68478096239fc677.
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.85
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
