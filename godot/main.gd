@@ -733,8 +733,8 @@ func recalc() -> void:
 	var C: Dictionary = CLS.get(cls, CLS["warrior"])
 	p_vit = int(C["st"][2]) + bonus_vit
 	p_ene = int(C["st"][3]) + bonus_ene
-	base_hp = float(C["hp0"]) + float(p_vit) * float(C["hpV"]) + float(plvl) * float(C["hpL"])
-	base_mp = float(C["mp0"]) + float(p_ene) * float(C["mpE"]) + float(plvl) * float(C["mpL"])
+	base_hp = float(C["hp0"]) + float(p_vit) * float(C["hpV"]) + float(plvl - 1) * float(C["hpL"])
+	base_mp = float(C["mp0"]) + float(p_ene) * float(C["mpE"]) + float(plvl - 1) * float(C["mpL"])
 	pmaxhp = round(base_hp + float(t["life"]) * 0.1)
 	pmaxmp = round(base_mp + float(t["mp"]) * 0.1)
 	php = clampf(rh, 0.0, 1.0) * pmaxhp
