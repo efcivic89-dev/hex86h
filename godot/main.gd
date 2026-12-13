@@ -119,6 +119,15 @@ var last_cell := -1
 var mm_dirty := false
 var mm_t := 0.0
 var e_max := PackedFloat32Array()
+const MonTr = preload("res://montr.gd")
+const DRESP := [0.0, -40.0, -100.0]  # 難易度ごとの自分の耐性の下がり方
+const DMRES := [0.0, 15.0, 30.0]     # 難易度ごとの敵の耐性の上がり方
+var e_vi := PackedByteArray()  # 装備ちがい（0〜9。強いほど体力・攻撃が高い）
+var e_tr: Array = []           # 特性（無効・反射・棘・回避・障壁・治癒など）。無ければ null
+var e_odd := PackedByteArray() # 1=「特異な」敵
+var p_slow := 0.0              # 鈍足の残り秒
+var p_pois_t := 0.0            # 毒の残り秒
+var p_pois_dps := 0.0
 var e_mod := PackedByteArray()  # 精鋭の種類 1=俊足 2=頑強 3=吸血 4=爆裂
 const CHN := ["", "俊足の", "頑強な", "吸血の", "爆裂の"]
 const AURC := [Color(1, 1, 1), Color(0.35, 0.88, 1.0), Color(1.0, 0.59, 0.16), Color(0.92, 0.16, 0.39), Color(1.0, 0.9, 0.31)]
@@ -533,6 +542,18 @@ func _ready() -> void:
 		plvl = 50
 		for tid in sk_ids():
 			sk_lv[tid] = 2
+		recalc()
+		php = pmaxhp
+		pmp = pmaxmp
+	elif test_ui == "field":
+		# 村の外で戦う試験用：高レベル・全技で主の部屋の近くから始める
+		ppos = boss_c + Vector2(0, 4)
+		plvl = 45
+		bonus_vit = 150
+		bonus_str = 120
+		bonus_ene = 80
+		for tid in sk_ids():
+			sk_lv[tid] = 6
 		recalc()
 		php = pmaxhp
 		pmp = pmaxmp
@@ -1943,26 +1964,26 @@ func _build_enemies() -> void:
 		e_count = 420
 	elif mode == "ghost":
 		e_count = 240
-	e_el.resize(e_count)
+	e_el.resize(e_count + 64)
 	e_el.fill(0)
-	e_type.resize(e_count)
-	e_face.resize(e_count)
-	e_mv.resize(e_count)
+	e_type.resize(e_count + 64)
+	e_face.resize(e_count + 64)
+	e_mv.resize(e_count + 64)
 	e_mv.fill(0)
-	e_spd.resize(e_count)
-	e_ph.resize(e_count)
-	e_max.resize(e_count)
-	e_cd.resize(e_count)
-	e_stun.resize(e_count)
+	e_spd.resize(e_count + 64)
+	e_ph.resize(e_count + 64)
+	e_max.resize(e_count + 64)
+	e_cd.resize(e_count + 64)
+	e_stun.resize(e_count + 64)
 	e_stun.fill(0.0)
-	e_curse.resize(e_count)
+	e_curse.resize(e_count + 64)
 	e_curse.fill(0.0)
 	fields.clear()
 	allies.clear()
 	corpses.clear()
-	e_rng.resize(e_count)
-	e_dmg.resize(e_count)
-	e_acd.resize(e_count)
+	e_rng.resize(e_count + 64)
+	e_dmg.resize(e_count + 64)
+	e_acd.resize(e_count + 64)
 	eprojs.clear()
 	if mode == "cow":
 		mon_types = ["cow"]
@@ -1970,15 +1991,22 @@ func _build_enemies() -> void:
 		mon_types = MonData.GHOST
 	else:
 		mon_types = MonData.FAM[floor_no - 1]
-	e_pos.resize(e_count)
-	e_hp.resize(e_count)
-	e_alive.resize(e_count)
-	e_slow.resize(e_count)
+	e_pos.resize(e_count + 64)
+	e_hp.resize(e_count + 64)
+	e_alive.resize(e_count + 64)
+	e_slow.resize(e_count + 64)
 	e_slow.fill(0.0)
-	g_next.resize(e_count)
+	g_next.resize(e_count + 64)
 	g_head.resize(g_w * g_w)
-	e_mod.resize(e_count)
+	e_mod.resize(e_count + 64)
 	e_mod.fill(0)
+	e_vi.resize(e_count + 64)
+	e_vi.fill(0)
+	e_odd.resize(e_count + 64)
+	e_odd.fill(0)
+	e_tr.resize(e_count + 64)
+	e_tr.fill(null)
+	p_slow = 0.0
 	e_name.clear()
 	ev_queue.clear()
 	blackout_t = 0.0
@@ -1998,6 +2026,7 @@ func _build_enemies() -> void:
 		var ti: int = rng.randi() % mon_types.size()
 		var cnt := rng.randi_range(3, 7) + (2 if floor_no > 3 else 0)
 		var champ_mod := (1 + rng.randi() % 4) if rng.randf() < 0.2 else 0
+		var pack_vi := -1
 		for q in cnt + (1 if champ_mod > 0 else 0):
 			if placed >= e_count:
 				break
@@ -2028,6 +2057,37 @@ func _build_enemies() -> void:
 				e_el[placed] = 1
 				e_mod[placed] = champ_mod
 				e_hp[placed] *= 4.0 if champ_mod == 2 else 2.5
+			var tname: String = mon_types[ti]
+			var tx: Dictionary = MonTr.X.get(tname, {})
+			# 装備ちがい（applyVar）：群れは同じ装備になりやすい。精鋭は上位の装備
+			if int(tx.get("novar", 0)) == 0 and mode == "":
+				var vi := _roll_vi(ml)
+				if is_ch:
+					vi = maxi(vi, 6 + rng.randi() % 4)
+				elif pack_vi < 0:
+					pack_vi = vi
+				elif rng.randf() < 0.65:
+					vi = pack_vi
+				var vs: Array = MonTr.VS[vi]
+				e_vi[placed] = vi
+				e_hp[placed] *= float(vs[0])
+				e_dmg[placed] *= float(vs[1])
+				e_spd[placed] *= float(vs[2])
+			# 特性（applyTraits）：種類ごとの決まった特性、または精鋭・まれに「特異な」敵
+			var tr = tx.get("tr", null)
+			if tr != null:
+				tr = tr.duplicate(true)
+			elif mode == "" and (is_ch or rng.randf() < minf(0.15, 0.04 + float(floor_no) * 0.008)):
+				var tk: String = ["fire", "cold", "light", "phys", "counter", "thorn", "reflect", "leech", "magic"][rng.randi() % 9]
+				if tk in ["fire", "cold", "light", "phys", "magic"]:
+					tr = {"imm": [tk]}
+				else:
+					tr = {tk: 0.4 if tk == "counter" else (0.3 if tk == "thorn" else (0.25 if tk == "reflect" else 1.0))}
+				if not is_ch:
+					e_odd[placed] = 1
+			if tr != null and tr.has("barrier"):
+				tr["_bar"] = e_hp[placed] * float(tr["barrier"])
+			e_tr[placed] = tr
 			e_max[placed] = e_hp[placed]
 			e_alive[placed] = 1
 			placed += 1
@@ -2064,6 +2124,238 @@ func _build_enemies() -> void:
 	add_child(mmi)
 	mmi.visible = false  # 敵はブラウザ版と同じ絵を draw_actors で描く
 	_rebuild_grid()
+
+func _roll_vi(ml: int) -> int:
+	var tot := 0.0
+	for k in 10:
+		if int(MonTr.VS[k][3]) <= ml + 3:
+			tot += float(MonTr.VW[k])
+	var r := rng.randf() * tot
+	for k in 10:
+		if int(MonTr.VS[k][3]) <= ml + 3:
+			r -= float(MonTr.VW[k])
+			if r <= 0.0:
+				return k
+	return 0
+
+## 敵を1体その場に出す（分裂・眷属召喚）。空きが無ければ倒れた敵の枠を使う。出せなければ -1
+func spawn_enemy(tname: String, at: Vector2, hp_m: float, tr = null, src: int = -1) -> int:
+	var idx := -1
+	if e_count < e_alive.size():
+		idx = e_count
+		e_count += 1
+	else:
+		for k in e_count:
+			if e_alive[k] == 0 and k != src and not e_name.has(k):
+				idx = k
+				break
+	if idx < 0 or not MonData.MT.has(tname):
+		return -1
+	if not mon_types.has(tname):
+		mon_types = mon_types.duplicate()
+		mon_types.append(tname)
+	var mt: Dictionary = MonData.MT[tname]
+	if not walkable(at.x, at.y):
+		at = e_pos[src] if src >= 0 else ppos
+	e_pos[idx] = at
+	e_type[idx] = mon_types.find(tname)
+	e_face[idx] = rng.randf() * TAU
+	e_ph[idx] = rng.randf() * 6.0
+	e_spd[idx] = float(mt["spd"]) * 1.2
+	e_rng[idx] = float(mt["rng"])
+	e_acd[idx] = float(mt["cd"])
+	e_cd[idx] = rng.randf_range(0.4, 1.0)
+	e_dmg[idx] = (float(mt["dmg"][0]) + float(mt["dmg"][1])) * 0.5 * 0.65 * (1.0 + 0.07 * float(area_lvl - 1)) * Areas.DDMG[diff]
+	e_hp[idx] = float(mt["hp"]) * (1.0 + 0.16 * float(area_lvl - 1)) * Areas.DHP[diff] * hp_m
+	e_max[idx] = e_hp[idx]
+	e_el[idx] = 0
+	e_mod[idx] = 0
+	e_vi[idx] = 0
+	e_odd[idx] = 0
+	e_tr[idx] = tr
+	e_stun[idx] = 0.3
+	e_slow[idx] = 0.0
+	e_curse[idx] = 0.0
+	e_mv[idx] = 0
+	e_alive[idx] = 1
+	e_name.erase(idx)
+	sparks(at, Color(0.75, 0.47, 1.0), 10, 4.0)
+	return idx
+
+## 自分の属性耐性（難易度で下がる。上限75）
+func eff_res(el: String) -> float:
+	var rs: Array = pst.get("res", [0, 0, 0])
+	var k := ["fire", "cold", "light"].find(el)
+	return clampf((float(rs[k]) if k >= 0 else 0.0) + float(DRESP[diff]), -100.0, 75.0)
+
+## 属性ダメージの倍率（属性強化の技・装備・同じ属性のオーラ）
+func el_mul(el: String) -> float:
+	var k := 1.0 + 0.07 * float(sk_level("elem")) + float(pst.get({"fire": "fireP", "cold": "coldP", "light": "lightP"}.get(el, "_"), 0.0)) / 100.0
+	if aura != "" and {"aurafire": "fire", "auracold": "cold", "auralight": "light"}.get(aura, "") == el:
+		k += 0.12 + 0.025 * float(sk_level(aura))
+	return k
+
+## 自分が受けるダメージ（ブラウザ版 hurtPlayer）：属性は耐性で、物理は軽減で減る。マナシールド・棘の反撃も同じ
+func hurt_player(a: float, el: String = "phys") -> void:
+	if _in_village() or php <= 0.0:
+		return
+	var d := a
+	if el != "phys":
+		d *= 1.0 - eff_res(el) / 100.0
+	elif float(pst.get("dmgRed", 0.0)) > 0.0:
+		d *= 1.0 - minf(60.0, float(pst["dmgRed"])) / 100.0
+	d = maxf(1.0, round(d))
+	if float(bufs.get("manashield", 0.0)) > 0.0 and pmp > 0.0:
+		var ab := minf(d * 0.7, pmp * 2.0)
+		pmp -= ab / 2.0
+		d = round(d - ab)
+		ftext(ppos + Vector2(0.3, -0.3), "-%d" % int(round(ab)), Color(0.48, 0.69, 1.0), 13)
+	if float(pst.get("thorns", 0.0)) > 0.0:
+		var nm := -1
+		var nd := 2.2
+		for q in query(ppos, 2.2):
+			var qd: float = e_pos[q].distance_to(ppos)
+			if qd < nd:
+				nd = qd
+				nm = q
+		if nm >= 0:
+			_mon_take(nm, float(pst["thorns"]), "phys", false, false)
+	if d <= 0.0:
+		sfx("miss")
+		return
+	php = maxf(0.0, php - d)
+	ftext(ppos, "-%d" % int(d), EL_COL.get(el, Color(1.0, 0.35, 0.29)) if el != "phys" else Color(1.0, 0.35, 0.29), 16)
+	flash = maxf(flash, 0.06)
+	sfx("hurt")
+	sparks(ppos, Color(1.0, 0.3, 0.25), 7, 3.0)
+
+func poison_player(dm: float) -> void:
+	p_pois_dps = maxf(p_pois_dps if p_pois_t > 0.0 else 0.0, maxf(1.5, dm * 0.22))
+	p_pois_t = 4.5
+
+## 敵が受けるダメージ（ブラウザ版 dealMon）：回避・無効・耐性・障壁を通し、棘・反撃・反射を返す。与えた量を返す
+func _mon_take(i: int, d: float, el: String, melee: bool, crit: bool) -> float:
+	if e_alive[i] == 0:
+		return 0.0
+	var tr = e_tr[i] if i < e_tr.size() else null
+	if tr != null:
+		if tr.has("evade") and rng.randf() < float(tr["evade"]):
+			ftext(e_pos[i], "回避", Color(0.6, 0.69, 1.0), 13)
+			return 0.0
+		if tr.has("imm") and (tr["imm"].has(el) or (el != "phys" and tr["imm"].has("magic"))):
+			ftext(e_pos[i], "無効", Color(0.6, 0.63, 0.69), 14)
+			sfx("miss")
+			return 0.0
+	if el != "phys":
+		var tx: Dictionary = MonTr.X.get(mon_types[e_type[i]], {})
+		var k := ["fire", "cold", "light"].find(el)
+		var mres := (float(tx.get("res", [0, 0, 0])[k]) + float(DMRES[diff])) if k >= 0 else 0.0
+		d *= (1.0 - clampf(mres - minf(30.0, 2.0 * float(sk_level("elem"))), -100.0, 95.0) / 100.0) * el_mul(el)
+	d = maxf(1.0, round(d))
+	if tr != null and float(tr.get("_bar", 0.0)) > 0.0:
+		var ab := minf(float(tr["_bar"]), d)
+		tr["_bar"] = float(tr["_bar"]) - ab
+		d -= ab
+		ftext(e_pos[i] + Vector2(0, -0.3), "障壁", Color(0.6, 0.82, 1.0), 12)
+		if float(tr["_bar"]) <= 0.0:
+			ftext(e_pos[i] + Vector2(0, -0.6), "障壁破壊！", Color(1, 1, 1), 14)
+		if d <= 0.0:
+			return 0.0
+	ftext(e_pos[i], ("会心 " if crit else "") + str(int(d)), EL_COL.get(el, Color(1, 1, 1)), 18 if crit else 13)
+	if d >= e_max[i] * 0.1:
+		e_stun[i] = maxf(e_stun[i], 0.25)
+	sfx("hit")
+	sparks(e_pos[i], EL_COL.get(el, Color(1, 1, 1)) if el != "phys" else Color(1.0, 0.85, 0.6), 12 if crit else 6, 3.5)
+	if melee:
+		if float(pst.get("ls", 0.0)) > 0.0:
+			php = minf(pmaxhp, php + d * float(pst["ls"]) / 100.0)
+		if float(pst.get("ms", 0.0)) > 0.0:
+			pmp = minf(pmaxmp, pmp + d * float(pst["ms"]) / 100.0)
+	hurt(i, d)
+	if tr != null and php > 0.0:
+		if melee:
+			if tr.has("thorn"):
+				hurt_player(d * float(tr["thorn"]), "phys")
+				ftext(ppos + Vector2(0, -0.3), "棘！", Color(0.78, 0.82, 0.63), 12)
+			if tr.has("counter") and e_alive[i] == 1 and rng.randf() < float(tr["counter"]) and t_total > float(tr.get("_cnt", 0.0)):
+				tr["_cnt"] = t_total + 1.1
+				if e_pos[i].distance_to(ppos) <= 3.4:
+					e_face[i] = (ppos - e_pos[i]).angle()
+					hurt_player(e_dmg[i] * rng.randf_range(0.7, 1.3), "phys")
+					ftext(ppos + Vector2(0, -0.4), "反撃！", Color(1.0, 0.48, 0.35), 15)
+					shake = maxf(shake, 0.12)
+		if tr.has("reflect") and t_total > float(tr.get("_rfl", 0.0)):
+			tr["_rfl"] = t_total + 0.25
+			hurt_player(d * float(tr["reflect"]), el)
+			ftext(ppos + Vector2(0, -0.3), "反射！", Color(0.91, 0.94, 1.0), 12)
+	return d
+
+## 特性のうち時間で働くもの（traitTick）：治癒・吸魂・灼熱・再生・冷気・魔力焼き・激昂・眷属召喚
+func _trait_tick(i: int, tr: Dictionary, sdt: float, dist: float) -> void:
+	if _in_village():
+		return
+	if tr.has("chillAura") and dist < float(tr["chillAura"]):
+		p_slow = maxf(p_slow, 0.7)
+	if tr.has("manaburn") and dist < 5.5 and pmp > 0.0:
+		pmp = maxf(0.0, pmp - pmaxmp * 0.05 * sdt * float(tr["manaburn"]))
+		if rng.randf() < sdt * 3.0:
+			ftext(ppos + Vector2(0, -0.4), "魔力が燃える", Color(1.0, 0.6, 0.38), 11)
+	if tr.has("enrage") and not tr.has("_enr") and e_hp[i] < e_max[i] * 0.5:
+		tr["_enr"] = true
+		e_spd[i] *= 1.45
+		e_dmg[i] *= 1.4
+		e_acd[i] *= 0.7
+		ftext(e_pos[i] + Vector2(0, -0.8), "激昂！", Color(1.0, 0.35, 0.23), 17)
+		sfx("boom")
+		add_ring(e_pos[i], 2.4, 0.5, Color(1.0, 0.35, 0.23))
+	if tr.has("summon") and dist < 11.0:
+		tr["_sm"] = float(tr.get("_sm", 3.0)) - sdt
+		if float(tr["_sm"]) <= 0.0:
+			tr["_sm"] = 9.0
+			var kids: Array = tr.get("_kids", [])
+			var live: Array = []
+			for kd in kids:
+				if e_alive[kd] == 1:
+					live.append(kd)
+			if live.size() < 3:
+				for q in 2:
+					var a := rng.randf() * TAU
+					var ni := spawn_enemy(String(tr["summon"]), e_pos[i] + Vector2.from_angle(a) * 1.4, 0.5, null, i)
+					if ni >= 0:
+						e_name[ni] = "眷属"
+						live.append(ni)
+				msg_text = "%sが眷属を呼んだ" % String(MonData.MT[mon_types[e_type[i]]]["n"])
+				msg_t = 2.5
+				sfx("cast")
+			tr["_kids"] = live
+	tr["_t"] = float(tr.get("_t", 0.0)) - sdt
+	if float(tr["_t"]) > 0.0:
+		return
+	if tr.has("heal"):
+		tr["_t"] = 2.6
+		var any := false
+		for o in query(e_pos[i], 7.0):
+			if o == i or e_hp[o] >= e_max[o]:
+				continue
+			e_hp[o] = minf(e_max[o], e_hp[o] + e_max[o] * 0.18)
+			ftext(e_pos[o], "+", Color(0.48, 1.0, 0.6), 13)
+			any = true
+		if any:
+			add_ring(e_pos[i], 1.6, 0.4, Color(0.47, 1.0, 0.63))
+			sfx("pot")
+	elif tr.has("leech"):
+		tr["_t"] = 1.6
+		if dist < 4.0:
+			pmp = maxf(0.0, pmp - pmaxmp * 0.05)
+			e_hp[i] = minf(e_max[i], e_hp[i] + e_max[i] * 0.06)
+			ftext(ppos, "魂が吸われる", Color(0.78, 0.63, 1.0), 12)
+	elif tr.has("aura"):
+		tr["_t"] = 0.5
+		if dist < 2.4:
+			hurt_player(e_dmg[i] * 2.0 * 0.08, "fire")
+	elif tr.has("regen"):
+		tr["_t"] = 1.0
+		e_hp[i] = minf(e_max[i], e_hp[i] + e_max[i] * 0.03)
 
 # ---------- 空間グリッド（当たり判定の高速化） ----------
 func _rebuild_grid() -> void:
@@ -2104,15 +2396,33 @@ func hurt(i: int, dmg: float) -> void:
 		sfx("die")
 		sparks(e_pos[i], Color(0.85, 0.12, 0.1), 12, 3.0)
 		var was_ch: bool = e_el.size() > i and e_el[i] == 1
-		gain_xp(round((8.0 + float(area_lvl) * 4.0) * float(MonData.EXT.get(mon_types[e_type[i]], [0, 0, 1.0])[2]) * (3.0 if was_ch else 0.3)))
+		gain_xp(round((8.0 + float(area_lvl) * 4.0) * float(MonData.EXT.get(mon_types[e_type[i]], [0, 0, 1.0])[2]) * (3.0 if was_ch else 0.3) * (1.0 + float(e_vi[i]) * 0.18) * (0.0 if e_name.get(i, "") == "眷属" else 1.0)))
+		var dtr = e_tr[i]
+		if dtr != null and dtr.has("dblast"):
+			# 死に際の爆発（火・毒）
+			var db: Dictionary = dtr["dblast"]
+			var dbr := float(db.get("r", 3.0))
+			var dbe := String(db.get("el", "fire"))
+			add_ring(e_pos[i], dbr, 0.5, EL_COL.get(dbe, Color(1.0, 0.54, 0.17)))
+			sparks(e_pos[i], EL_COL.get(dbe, Color(1.0, 0.54, 0.17)), 24, 6.0)
+			shake = maxf(shake, 0.3)
+			sfx("boom")
+			if e_pos[i].distance_to(ppos) <= dbr:
+				hurt_player(e_dmg[i] * 2.0 * float(db.get("k", 1.3)), dbe)
+				if dbe == "psn":
+					poison_player(e_dmg[i] * 2.0)
+		if dtr != null and float(dtr.get("split", 0.0)) > 0.0:
+			# 分裂：倒すと小さい2体に分かれる
+			for sk2 in 2:
+				var sa := float(sk2) * PI + rng.randf()
+				var ctr = {"split": float(dtr["split"]) - 1.0} if float(dtr["split"]) > 1.0 else null
+				spawn_enemy(mon_types[e_type[i]], e_pos[i] + Vector2.from_angle(sa) * 0.8, 0.45, ctr, i)
 		if (e_mod.size() > i and e_mod[i] == 4) or mon_types[e_type[i]] == "bomber":
 			# 爆裂：倒すと爆発する（近くにいると巻き込まれる）
 			add_ring(e_pos[i], 2.4, 0.45, Color(1.0, 0.75, 0.25))
 			shake = maxf(shake, 0.2)
 			if e_pos[i].distance_to(ppos) < 2.4 and not _in_village():
-				var bd2 := maxf(1.0, round(e_dmg[i] * 2.0))
-				php = maxf(0.0, php - bd2)
-				ftext(ppos, "-%d" % int(bd2), Color(1.0, 0.35, 0.29), 16)
+				hurt_player(e_dmg[i] * 2.0, "fire")
 		if was_ch and mode == "":
 			for q in rng.randi_range(1, 2):
 				if ground.size() < 60:
@@ -2450,6 +2760,11 @@ func _process(dt: float) -> void:
 	pmp = minf(pmaxmp, pmp + (0.6 + pmaxmp * 0.012 + float(pst.get("mregen", 0.0))) * dt)
 	if float(pst.get("regen", 0.0)) > 0.0:
 		php = minf(pmaxhp, php + float(pst["regen"]) * dt)
+	p_slow = maxf(0.0, p_slow - dt)
+	if p_pois_t > 0.0:
+		p_pois_t -= dt
+		if not _in_village():
+			php = maxf(1.0, php - p_pois_dps * dt)
 	_rebuild_grid()
 	_run_script()
 	hover_pos = get_viewport().get_mouse_position()
@@ -2692,7 +3007,7 @@ func _update_player(dt: float) -> void:
 		return
 	last_dir = d / l
 	face = (iso(ppos + d / l) - iso(ppos)).angle()
-	var step := minf(l, WALK_SPEED * dt)
+	var step := minf(l, 5.5 * (1.0 + float(pst.get("mspd", 0.0)) / 100.0) * (0.5 if p_slow > 0.0 else 1.0) * dt)
 	var nx := ppos + d / l * step
 	if walkable(nx.x, ppos.y):
 		ppos.x = nx.x
@@ -2815,6 +3130,8 @@ func _update_enemies(dt: float) -> void:
 				e_stun[i] -= sdt
 				i += ENEMY_SLICES
 				continue
+			if e_tr[i] != null and l2 < a2:
+				_trait_tick(i, e_tr[i], sdt, sqrt(l2))
 			var er: float = e_rng[i]
 			if er > 0.0 and l2 < er * er * 0.72 and l2 < a2:
 				# 遠距離の敵：間合いで止まって弾を撃つ（ブラウザ版の射手・呪術師など）
@@ -2823,7 +3140,7 @@ func _update_enemies(dt: float) -> void:
 				if e_cd[i] <= 0.0 and not _in_village():
 					e_cd[i] = e_acd[i]
 					var l0 := sqrt(l2)
-					eprojs.append({"p": p, "v": d / maxf(l0, 0.01) * 9.0, "life": er / 9.0 + 0.6, "dmg": e_dmg[i] * 1.2, "t": e_type[i]})
+					eprojs.append({"p": p, "v": d / maxf(l0, 0.01) * 9.0, "life": er / 9.0 + 0.6, "dmg": e_dmg[i] * 1.2, "t": e_type[i], "el": "fire" if mon_types[e_type[i]] == "mage" else "phys"})
 			elif l2 < a2 and l2 > 0.6:
 				var l := sqrt(l2)
 				var nx := p.x + d.x / l * sp * sdt
@@ -2855,7 +3172,10 @@ func _update_enemies(dt: float) -> void:
 		pr["life"] -= dt
 		var gone: bool = pr["life"] <= 0.0 or not walkable(pr["p"].x, pr["p"].y)
 		if not gone and pr["p"].distance_to(ppos) < 0.55:
-			_enemy_hit(int(pr["t"]), float(pr["dmg"]))
+			if String(pr.get("el", "phys")) != "phys":
+				hurt_player(float(pr["dmg"]), String(pr["el"]))
+			else:
+				_enemy_hit(int(pr["t"]), float(pr["dmg"]))
 			gone = true
 		if gone:
 			eprojs.remove_at(pi)
@@ -3929,7 +4249,7 @@ func strike(i: int, mult: float, ar_m: float) -> bool:
 	if e_alive[i] == 0:
 		return false
 	var ex: Array = MonData.EXT.get(mon_types[e_type[i]], [10.0, 30.0, 1.0])
-	var mdef: float = float(ex[0]) * (1.0 + float(area_lvl) * 0.07)
+	var mdef: float = float(ex[0]) * (1.0 + float(area_lvl) * 0.07) * (1.0 + float(e_vi[i]) * 0.06)
 	var ar: float = float(pst["ar"]) * ar_m
 	var ch := clampf(1.2 * ar / (ar + mdef) * 2.0 * float(plvl) / float(plvl + area_lvl), 0.05, 0.95)
 	if rng.randf() > ch:
@@ -3940,32 +4260,14 @@ func strike(i: int, mult: float, ar_m: float) -> bool:
 	var crit: bool = rng.randf() < float(pst["crit"]) / 100.0
 	if crit:
 		d *= 2.0 + float(pst.get("critDmg", 0.0)) / 100.0
-	d = maxf(1.0, round(d))
-	ftext(e_pos[i], ("会心 " if crit else "") + str(int(d)), Color(1, 1, 1), 18 if crit else 13)
-	if d >= e_max[i] * 0.1:
-		e_stun[i] = maxf(e_stun[i], 0.25)
-	sfx("hit")
-	sparks(e_pos[i], Color(1.0, 0.85, 0.6), 5 if not crit else 12, 3.5)
-	if float(pst.get("ls", 0.0)) > 0.0:
-		php = minf(pmaxhp, php + d * float(pst["ls"]) / 100.0)
-	if float(pst.get("ms", 0.0)) > 0.0:
-		pmp = minf(pmaxmp, pmp + d * float(pst["ms"]) / 100.0)
-	hurt(i, d)
+	_mon_take(i, d, "phys", true, crit)
 	if float(pst.get("fireDmg", 0.0)) > 0.0 and e_alive[i] == 1:
 		deal(i, float(pst["fireDmg"]) * rng.randf_range(0.8, 1.2), "fire")
 	return true
 
 ## 魔法など、必ず当たるダメージ（ブラウザ版 dealMon。属性ごとに数字の色が変わる）
 func deal(i: int, d: float, el: String) -> void:
-	if e_alive[i] == 0:
-		return
-	d = maxf(1.0, round(d))
-	ftext(e_pos[i], str(int(d)), EL_COL.get(el, Color(1, 1, 1)))
-	sfx("hit")
-	sparks(e_pos[i], EL_COL.get(el, Color(1, 1, 1)), 6, 3.5)
-	if d >= e_max[i] * 0.1:
-		e_stun[i] = maxf(e_stun[i], 0.25)
-	hurt(i, d)
+	_mon_take(i, d, el, false, false)
 
 func _wroll(mult: float) -> float:
 	return rng.randf_range(float(pst["dMin"]), float(pst["dMax"])) * mult * (1.0 + float(pst["ed"]) / 100.0)
@@ -4537,12 +4839,7 @@ func _enemy_hit(i_type: int, dmg: float) -> void:
 	elif r == "block":
 		ftext(ppos, "ブロック", Color(0.6, 0.8, 1.0), 13)
 	else:
-		var d := maxf(1.0, round(dmg * rng.randf_range(0.7, 1.3) * (1.0 - minf(60.0, float(pst.get("dmgRed", 0.0))) / 100.0)))
-		php = maxf(0.0, php - d)
-		ftext(ppos, "-%d" % int(d), Color(1.0, 0.35, 0.29), 16)
-		flash = maxf(flash, 0.06)
-		sfx("hurt")
-		sparks(ppos, Color(1.0, 0.3, 0.25), 7, 3.0)
+		hurt_player(dmg * rng.randf_range(0.7, 1.3), "phys")
 
 func xp_need(l: int) -> float:
 	return round(40.0 * pow(float(l), 1.6))
@@ -4633,13 +4930,31 @@ func _draw_enemies(n: Node2D, behind: bool) -> void:
 			var nm: String = MonData.MT[mon_types[e_type[i]]]["n"]
 			if e_name.has(i):
 				nm = e_name[i]
-			elif el and e_mod.size() > i and e_mod[i] > 0:
-				nm = CHN[e_mod[i]] + nm
-			elif el:
-				nm = "精鋭 " + nm
+			else:
+				var vi2: int = e_vi[i]
+				nm = (nm + "隊長") if vi2 == 7 else (String(MonTr.VPRE[vi2]) + nm)
+				if el and e_mod.size() > i and e_mod[i] > 0:
+					nm = CHN[e_mod[i]] + nm
+				elif el:
+					nm = "精鋭 " + nm
+				elif e_odd[i] == 1:
+					nm = "特異な" + nm
 			var nw := fnt.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 			n.draw_string_outline(fnt, Vector2(s.x - nw * 0.5, s.y - 62.0 * sc - 12.0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 3, Color(0, 0, 0, 0.85))
 			n.draw_string(fnt, Vector2(s.x - nw * 0.5, s.y - 62.0 * sc - 12.0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.8, 0.35) if el else Color(0.95, 0.9, 0.8))
+			var trd = e_tr[i]
+			if trd != null:
+				var tl := ""
+				for im in trd.get("imm", []):
+					tl += String(MonTr.TRN.get(im, im)) + " "
+				for tk2 in MonTr.TRK:
+					if trd.has(tk2):
+						tl += String(MonTr.TRN[tk2]) + " "
+				var tw := fnt.get_string_size(tl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+				n.draw_string_outline(fnt, Vector2(s.x - tw * 0.5, s.y - 62.0 * sc - 25.0), tl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 3, Color(0, 0, 0, 0.85))
+				n.draw_string(fnt, Vector2(s.x - tw * 0.5, s.y - 62.0 * sc - 25.0), tl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1.0, 0.69, 0.63) if trd.has("imm") else Color(0.85, 0.82, 0.94))
+			if trd != null and float(trd.get("_bar", 0.0)) > 0.0:
+				n.draw_arc(s + Vector2(0, -28.0 * sc), 26.0 * sc, 0.0, TAU, 24, Color(0.55, 0.82, 1.0, 0.7), 1.6)
 
 func _draw_portal(n: Node2D, wp: Vector2, tint: Color = Color(0.45, 0.8, 1.0)) -> void:
 	var pc := iso(wp)

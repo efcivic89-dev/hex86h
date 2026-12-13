@@ -1,0 +1,65 @@
+extends RefCounted
+## 敵の特性・耐性・動き方（ブラウザ版 MT から自動生成）
+
+const X := {
+	"zombie": {"tr": null, "res": [-25.0, 25.0, 0.0], "ai": "", "novar": 0, "ghost": 0},
+	"fallen": {"tr": null, "res": [50.0, -10.0, 0.0], "ai": "", "novar": 0, "ghost": 0},
+	"skeleton": {"tr": null, "res": [0.0, 50.0, 0.0], "ai": "", "novar": 0, "ghost": 0},
+	"archer": {"tr": null, "res": [0.0, 50.0, 0.0], "ai": "", "novar": 0, "ghost": 0},
+	"brute": {"tr": null, "res": [0.0, 0.0, 0.0], "ai": "", "novar": 0, "ghost": 0},
+	"mage": {"tr": null, "res": [60.0, 0.0, 0.0], "ai": "", "novar": 0, "ghost": 0},
+	"cow": {"tr": null, "res": [0.0, 0.0, 0.0], "ai": "charge", "novar": 0, "ghost": 0},
+	"wolf": {"tr": null, "res": [0.0, 30.0, 0.0], "ai": "charge", "novar": 0, "ghost": 0},
+	"bat": {"tr": null, "res": [-20.0, 0.0, 0.0], "ai": "flit", "novar": 0, "ghost": 0},
+	"spider": {"tr": null, "res": [0.0, 0.0, 0.0], "ai": "", "novar": 0, "ghost": 0},
+	"plant": {"tr": null, "res": [-30.0, 0.0, 0.0], "ai": "", "novar": 0, "ghost": 0},
+	"scorp": {"tr": null, "res": [25.0, -15.0, 0.0], "ai": "", "novar": 0, "ghost": 0},
+	"mummy": {"tr": null, "res": [-35.0, 20.0, 0.0], "ai": "", "novar": 0, "ghost": 0},
+	"bomber": {"tr": null, "res": [90.0, -10.0, 0.0], "ai": "bomb", "novar": 0, "ghost": 0},
+	"hooker": {"tr": null, "res": [0.0, 0.0, 0.0], "ai": "", "novar": 0, "ghost": 0},
+	"hexer": {"tr": null, "res": [0.0, 0.0, 40.0], "ai": "", "novar": 0, "ghost": 0},
+	"necro": {"tr": null, "res": [0.0, 30.0, 0.0], "ai": "", "novar": 0, "ghost": 0},
+	"blinker": {"tr": null, "res": [0.0, 0.0, 0.0], "ai": "blink", "novar": 0, "ghost": 0},
+	"yeti": {"tr": null, "res": [-30.0, 60.0, 0.0], "ai": "", "novar": 0, "ghost": 0},
+	"wraith": {"tr": null, "res": [-20.0, 80.0, 0.0], "ai": "blink", "novar": 1, "ghost": 1},
+	"crawler": {"tr": null, "res": [-15.0, 10.0, 0.0], "ai": "charge", "novar": 1, "ghost": 0},
+	"faceless": {"tr": null, "res": [0.0, 0.0, 0.0], "ai": "blink", "novar": 1, "ghost": 0},
+	"flesh": {"tr": null, "res": [-10.0, 0.0, 0.0], "ai": "", "novar": 1, "ghost": 0},
+	"doll": {"tr": null, "res": [-40.0, 0.0, 0.0], "ai": "flit", "novar": 1, "ghost": 0},
+	"plaguedoc": {"tr": null, "res": [-20.0, 0.0, 0.0], "ai": "", "novar": 1, "ghost": 0},
+	"banshee": {"tr": null, "res": [-20.0, 80.0, 0.0], "ai": "", "novar": 1, "ghost": 1},
+	"keeper": {"tr": null, "res": [0.0, 0.0, 0.0], "ai": "keeper", "novar": 1, "ghost": 0},
+	"doppel": {"tr": null, "res": [0.0, 0.0, 0.0], "ai": "blink", "novar": 1, "ghost": 0},
+	"gargoyle": {"tr": {"imm": ["phys"]}, "res": [0.0, 0.0, 0.0], "ai": "", "novar": 1, "ghost": 0},
+	"ember": {"tr": {"imm": ["fire"], "aura": 1.0}, "res": [100.0, -30.0, 0.0], "ai": "", "novar": 1, "ghost": 0},
+	"frostwraith": {"tr": {"imm": ["cold"]}, "res": [-30.0, 100.0, 0.0], "ai": "", "novar": 1, "ghost": 1},
+	"stormling": {"tr": {"imm": ["light"]}, "res": [0.0, 0.0, 100.0], "ai": "", "novar": 1, "ghost": 0},
+	"warded": {"tr": {"imm": ["magic"]}, "res": [0.0, 0.0, 0.0], "ai": "", "novar": 1, "ghost": 0},
+	"mirrorknight": {"tr": {"reflect": 0.28}, "res": [0.0, 0.0, 0.0], "ai": "", "novar": 1, "ghost": 0},
+	"thornfiend": {"tr": {"thorn": 0.35}, "res": [0.0, 0.0, 0.0], "ai": "", "novar": 1, "ghost": 0},
+	"duelist": {"tr": {"counter": 0.45}, "res": [0.0, 0.0, 0.0], "ai": "", "novar": 1, "ghost": 0},
+	"soulleech": {"tr": {"leech": 1.0}, "res": [0.0, 0.0, 0.0], "ai": "", "novar": 1, "ghost": 0},
+	"priest": {"tr": {"heal": 1.0}, "res": [0.0, 0.0, 0.0], "ai": "", "novar": 1, "ghost": 0},
+	"blob": {"tr": {"split": 2.0}, "res": [0.0, 0.0, 0.0], "ai": "", "novar": 1, "ghost": 0},
+	"barriermage": {"tr": {"barrier": 1.2}, "res": [0.0, 0.0, 0.0], "ai": "", "novar": 1, "ghost": 0},
+	"phantomblade": {"tr": {"evade": 0.45, "counter": 0.3}, "res": [0.0, 0.0, 0.0], "ai": "blink", "novar": 1, "ghost": 0},
+	"frostherald": {"tr": {"imm": ["cold"], "chillAura": 3.6}, "res": [-30.0, 100.0, 0.0], "ai": "", "novar": 1, "ghost": 0},
+	"manaeater": {"tr": {"manaburn": 1.0, "leech": 1.0}, "res": [0.0, 0.0, 0.0], "ai": "", "novar": 1, "ghost": 0},
+	"bombgolem": {"tr": {"imm": ["fire"], "dblast": {"r": 3.6, "el": "fire", "k": 2.2}}, "res": [100.0, -20.0, 0.0], "ai": "", "novar": 1, "ghost": 0},
+	"plaguebomb": {"tr": {"dblast": {"r": 3.4, "el": "psn", "k": 1.6}}, "res": [0.0, 0.0, 0.0], "ai": "", "novar": 1, "ghost": 0},
+	"berserker": {"tr": {"enrage": 1.0, "thorn": 0.2}, "res": [0.0, 0.0, 0.0], "ai": "", "novar": 1, "ghost": 0},
+	"necrolord": {"tr": {"summon": "zombie", "heal": 1.0}, "res": [0.0, 0.0, 0.0], "ai": "", "novar": 1, "ghost": 0},
+	"prism": {"tr": {"imm": ["fire", "cold", "light"]}, "res": [100.0, 100.0, 100.0], "ai": "", "novar": 1, "ghost": 0},
+	"voidwalker": {"tr": {"imm": ["phys"], "evade": 0.25}, "res": [0.0, 0.0, 0.0], "ai": "blink", "novar": 1, "ghost": 1},
+	"ironcolossus": {"tr": {"imm": ["magic"], "thorn": 0.5, "barrier": 0.5}, "res": [0.0, 0.0, 0.0], "ai": "", "novar": 1, "ghost": 0},
+	"twinsoul": {"tr": {"split": 1.0, "reflect": 0.15}, "res": [0.0, 0.0, 0.0], "ai": "", "novar": 1, "ghost": 0},
+	"sunpriest": {"tr": {"imm": ["fire"], "heal": 1.0, "aura": 1.0}, "res": [100.0, -20.0, 0.0], "ai": "", "novar": 1, "ghost": 0},
+	"reaper2": {"tr": {"leech": 1.0, "enrage": 1.0, "counter": 0.4}, "res": [0.0, 0.0, 0.0], "ai": "blink", "novar": 1, "ghost": 0},
+}
+
+## 装備ちがいの敵（ブラウザ版 VS / VW / VPRE）：[体力倍, ダメージ倍, 速さ倍, 出現レベル]
+const VS := [[1.0, 1.0, 1.0, 1], [1.1, 1.0, 1.05, 1], [1.2, 1.05, 1.0, 3], [1.4, 1.0, 0.95, 5], [1.7, 1.1, 0.9, 10], [1.5, 1.25, 1.0, 15], [1.2, 1.4, 1.1, 20], [2.0, 1.35, 1.0, 30], [2.3, 1.5, 0.95, 45], [2.8, 1.7, 1.05, 60]]
+const VW := [6.0, 5.0, 5.0, 4.0, 3.0, 3.0, 2.5, 2.0, 1.5, 1.0]
+const VPRE := ["", "見習い", "青銅の", "盾持ちの", "重装の", "角つき", "闇外套の", "", "棘鎧の", "紅蓮の精鋭"]
+const TRN := {"phys": "物理無効", "fire": "火炎無効", "cold": "冷気無効", "light": "電撃無効", "magic": "魔法無効", "counter": "自動反撃", "thorn": "棘の鎧", "reflect": "反射", "leech": "吸魂", "heal": "治癒", "split": "分裂", "aura": "灼熱", "regen": "再生", "chillAura": "冷気の気配", "manaburn": "魔力焼き", "dblast": "死に際の爆発", "barrier": "障壁", "evade": "回避", "enrage": "激昂", "summon": "眷属召喚"}
+const TRK := ["counter", "thorn", "reflect", "leech", "heal", "split", "aura", "regen", "chillAura", "manaburn", "dblast", "barrier", "evade", "enrage", "summon"]
