@@ -268,6 +268,13 @@ var sk_lv := {}  # 技のレベル（手動で振る）
 var bufs := {}  # 発動中の強化技 id -> 残り秒
 var aura := ""
 var char_open := false
+var shop_open := false
+var shop_stock: Array = []
+var wobjs: Array = []  # 宝箱・祠
+var obj_cache := {}
+const OBJ_ANCH := {"chest0": Vector2(16, 27), "chest1": Vector2(28, 46), "merchant": Vector2(28, 67), "shrine_hp": Vector2(34, 66), "shrine_mp": Vector2(34, 66), "shrine_haste": Vector2(34, 66), "shrine_power": Vector2(34, 66), "shrine_guard": Vector2(34, 66), "shrine_fortune": Vector2(34, 66), "shrine_used": Vector2(24, 64)}
+const SHRINE_T := ["hp", "mp", "haste", "power", "guard", "fortune"]
+const SHRINE_N := {"hp": "生命の祠", "mp": "魔力の祠", "haste": "疾風の祠", "power": "剛力の祠", "guard": "守護の祠", "fortune": "財宝の祠"}
 var bonus_ene := 0
 var pxp := 0.0
 var stat_pts := 0
@@ -451,6 +458,11 @@ func _ready() -> void:
 		php = pmaxhp
 		pmp = pmaxmp
 		char_open = true
+	elif test_ui == "shop":
+		ppos = npcs[1]["p"] + Vector2(1.5, 1.5)
+		gold = 900
+		shop_open = true
+		inv_open = true
 	elif test_ui == "gate":
 		tickets = 2
 		ppos = ppos + Vector2(8, 0)
@@ -509,8 +521,11 @@ func enter_floor(f: int) -> void:
 	_build_floor()
 	_build_enemies()
 	_spawn_boss()
+	wobjs.clear()
+	shop_open = false
 	if mode == "":
 		_spawn_npcs()
+		_spawn_wobjs()
 	else:
 		npcs = []
 		stalls = []
@@ -529,7 +544,7 @@ func _spawn_npcs() -> void:
 	stalls = []
 	npcs = [
 		{"p": c + Vector2(-3.2, -1.2), "name": "村長", "kind": "elder", "col": Color(0.9, 0.75, 0.4)},
-		{"p": c + Vector2(8.0, -7.1), "name": "商人", "kind": "shop", "col": Color(0.5, 0.7, 1.0)},
+		{"p": c + Vector2(-1.4, -5.8), "name": "行商人ハルド", "kind": "shop", "col": Color(0.5, 0.7, 1.0)},
 		{"p": c + Vector2(3.6, 0.8), "name": "癒し手", "kind": "heal", "col": Color(0.6, 1.0, 0.7)},
 		{"p": c + Vector2(-7.2, -1.0), "name": "倉庫", "kind": "stash", "col": Color(0.8, 0.6, 0.35)}
 	]
@@ -1115,6 +1130,154 @@ func _quest_mouse(p: Vector2) -> void:
 	elif quest_btn(2).has_point(p) or not quest_panel().has_point(p):
 		quest_open = false
 
+func obj_tex(k: String) -> Texture2D:
+	if obj_cache.has(k):
+		return obj_cache[k]
+	var path := "res://assets/obj/%s.png" % k
+	var tx: Texture2D = null
+	if ResourceLoader.exists(path):
+		tx = load(path)
+	if tx == null:
+		var im := Image.load_from_file(path)
+		if im != null:
+			tx = ImageTexture.create_from_image(im)
+	obj_cache[k] = tx
+	return tx
+
+## 宝箱(最大16)と祠(6〜9)を部屋に置く。商人の品も入れ替える（ブラウザ版 spawnAll / spawnExtras）
+func _spawn_wobjs() -> void:
+	var cand: Array = []
+	for i in range(1, rooms_list.size()):
+		var r: Rect2i = rooms_list[i]
+		if Vector2(r.get_center()).distance_to(boss_c) > 3.0:
+			cand.append(r)
+	cand.shuffle()
+	var nch := mini(16, cand.size())
+	for k in nch:
+		var r: Rect2i = cand[k]
+		wobjs.append({"kind": "chest", "p": Vector2(r.position.x + 1.0 + rng.randf() * float(r.size.x - 2), r.position.y + 1.0 + rng.randf() * float(r.size.y - 2)), "open": false})
+	var nsh := mini(cand.size(), rng.randi_range(6, 9))
+	for k in nsh:
+		var r2: Rect2i = cand[(k * 3 + 1) % cand.size()]
+		wobjs.append({"kind": "shrine", "type": SHRINE_T[rng.randi() % SHRINE_T.size()], "p": Vector2(r2.position.x + 1.0 + rng.randf() * float(r2.size.x - 2), r2.position.y + 1.0 + rng.randf() * float(r2.size.y - 2)), "used": false})
+	shop_stock.clear()
+	var rars := ["normal", "magic", "magic", "magic", "magic", "rare", "rare", "rare"]
+	for k in 10:
+		shop_stock.append(Items.gen(rng, area_lvl + 1, {"rar": rars[rng.randi() % rars.size()]}))
+
+func _update_wobjs() -> void:
+	for o in wobjs:
+		if o["p"].distance_to(ppos) > 1.1:
+			continue
+		if o["kind"] == "chest" and not o["open"]:
+			o["open"] = true
+			for k in rng.randi_range(1, 3):
+				ground.append({"p": o["p"] + Vector2(rng.randf_range(-0.8, 0.8), rng.randf_range(-0.8, 0.8)), "item": Items.gen(rng, area_lvl + 1, {"mf": float(pst.get("mf", 0.0)) + 40.0, "minRar": "magic" if k == 0 else ""})})
+			loot.append({"p": o["p"] + Vector2(0.4, 0.5), "kind": "gold", "amt": int(round(rng.randf_range(10.0, 30.0) * (1.0 + float(area_lvl) * 0.5)))})
+			add_ring(o["p"], 1.2, 0.4, Color(1.0, 0.89, 0.43))
+		elif o["kind"] == "shrine" and not o["used"]:
+			o["used"] = true
+			var ty: String = o["type"]
+			add_ring(o["p"], 3.0, 0.7, Color(1.0, 0.9, 0.6))
+			if ty == "hp":
+				php = pmaxhp
+				msg_text = "生命の祠：生命力が満ちた"
+			elif ty == "mp":
+				pmp = pmaxmp
+				msg_text = "魔力の祠：マナが満ちた"
+			elif ty == "fortune":
+				for k in 4:
+					loot.append({"p": o["p"] + Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0)), "kind": "gold", "amt": int(round(rng.randf_range(20.0, 50.0) * (1.0 + float(area_lvl) * 0.5)))})
+				ground.append({"p": o["p"] + Vector2(0.6, 0.6), "item": Items.gen(rng, area_lvl + 1, {"mf": float(pst.get("mf", 0.0)) + 60.0, "minRar": "magic"})})
+				msg_text = "財宝の祠：財宝があふれた"
+			else:
+				var bid: String = "shr_" + ty
+				bufs[bid] = 60.0
+				recalc()
+				msg_text = "%s：%s（60秒）" % [SHRINE_N[ty], SkData.SK[bid]["n"] if SkData.SK.has(bid) else "祝福"]
+			msg_t = 3.0
+
+func _draw_wobjs(n: Node2D, behind: bool) -> void:
+	var pk := ppos.x + ppos.y
+	for o in wobjs:
+		var wp: Vector2 = o["p"]
+		if ((wp.x + wp.y) < pk) != behind:
+			continue
+		if absf(wp.x - ppos.x) + absf(wp.y - ppos.y) > 40.0:
+			continue
+		var ci := int(floor(wp.y)) * MW + int(floor(wp.x))
+		if expl.size() == MW * MH and expl[ci] == 0:
+			continue
+		var key := ("chest1" if o["open"] else "chest0") if o["kind"] == "chest" else ("shrine_used" if o["used"] else "shrine_" + String(o["type"]))
+		var tx := obj_tex(key)
+		if tx != null:
+			n.draw_texture(tx, iso(wp) - OBJ_ANCH.get(key, Vector2(30, 60)))
+	if behind and mode == "" and npcs.size() > 1:
+		var mtx := obj_tex("merchant")
+		if mtx != null:
+			n.draw_texture(mtx, iso(npcs[1]["p"]) - OBJ_ANCH["merchant"])
+			var fnt := ThemeDB.fallback_font
+			var nw := fnt.get_string_size("行商人ハルド", HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+			n.draw_string_outline(fnt, iso(npcs[1]["p"]) + Vector2(-nw * 0.5, -76), "行商人ハルド", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 3, Color(0, 0, 0, 0.85))
+			n.draw_string(fnt, iso(npcs[1]["p"]) + Vector2(-nw * 0.5, -76), "行商人ハルド", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.5, 0.8, 1.0))
+
+## 売値（ブラウザ版 sellPrice）。買値はその4倍
+func sell_price(it: Dictionary) -> int:
+	var rm := {"normal": 0.6, "magic": 2.0, "rare": 5.0, "unique": 60.0, "set": 25.0, "elite": 120.0, "class": 14.0}
+	return maxi(1, int(round((4.0 + float(it.get("ilvl", 1)) * 2.2) * float(rm.get(it.get("rar", "normal"), 0.6)) * (1.0 + float(it.get("mods", {}).size()) * 0.2))))
+
+func pot_price(t: String) -> int:
+	match t:
+		"hp":
+			return 25 + plvl * 7
+		"mp":
+			return 30 + plvl * 7
+		"rj":
+			return 70 + plvl * 14
+	return 55 + plvl * 12
+
+func shop_panel() -> Rect2:
+	return Rect2(18.0, 160.0, 226.0, 400.0)
+
+func shop_row(i: int) -> Rect2:
+	var pr := shop_panel()
+	return Rect2(pr.position.x + 8.0, pr.position.y + 34.0 + float(i) * 27.0, pr.size.x - 16.0, 25.0)
+
+func shop_pot(i: int) -> Rect2:
+	var pr := shop_panel()
+	return Rect2(pr.position.x + 8.0 + float(i) * 53.0, pr.end.y - 62.0, 50.0, 52.0)
+
+func _shop_mouse(p: Vector2) -> bool:
+	if not shop_panel().has_point(p):
+		return false
+	for i in shop_stock.size():
+		if shop_stock[i] != null and shop_row(i).has_point(p):
+			var pr := sell_price(shop_stock[i]) * 4
+			var slot := bag.find(null)
+			if gold < pr:
+				msg_text = "金貨が足りない"
+				msg_t = 1.5
+			elif slot < 0:
+				msg_text = "持ち物がいっぱいだ"
+				msg_t = 1.5
+			else:
+				gold -= pr
+				bag[slot] = shop_stock[i]
+				shop_stock[i] = null
+			return true
+	for i in 4:
+		if shop_pot(i).has_point(p):
+			var t: String = POT_T[i]
+			var pp := pot_price(t)
+			if gold < pp:
+				msg_text = "金貨が足りない"
+				msg_t = 1.5
+			elif int(pots[t]) < 99:
+				gold -= pp
+				pots[t] = int(pots[t]) + 1
+			return true
+	return true
+
 func _npc_click(g: Vector2) -> bool:
 	for npc in npcs:
 		if g.distance_to(npc["p"]) < 1.3:
@@ -1132,8 +1295,10 @@ func _npc_click(g: Vector2) -> bool:
 					msg_text = "癒し手：傷が癒えた"
 					msg_t = 2.0
 				"shop":
-					msg_text = "商人：品揃えは準備中だ（ブラウザ版と同じ内容に順次対応）"
-					msg_t = 3.0
+					shop_open = true
+					inv_open = true
+					quest_open = false
+					char_open = false
 				_:
 					msg_text = "倉庫：準備中（持ち物は40個まで）"
 					msg_t = 3.0
@@ -2036,6 +2201,9 @@ func _process(dt: float) -> void:
 			moving = true
 	_reveal()
 	_update_loot(dt)
+	_update_wobjs()
+	if shop_open and (not inv_open or npcs.size() < 2 or ppos.distance_to(npcs[1]["p"]) > 10.0):
+		shop_open = false
 	mm_t -= dt
 	if mm_dirty and mm_t <= 0.0:
 		mm_dirty = false
@@ -2164,6 +2332,8 @@ func _inv_mouse(ev: InputEventMouseButton) -> bool:
 	if char_open:
 		_char_mouse(p, ev.button_index == MOUSE_BUTTON_RIGHT)
 		return true
+	if shop_open and _shop_mouse(p):
+		return true
 	if quest_open:
 		_quest_mouse(p)
 		if ev.button_index == MOUSE_BUTTON_LEFT:
@@ -2180,6 +2350,8 @@ func _inv_mouse(ev: InputEventMouseButton) -> bool:
 			if ev.button_index == MOUSE_BUTTON_LEFT:
 				equip_from_bag(k)
 			elif ev.button_index == MOUSE_BUTTON_RIGHT:
+				if shop_open and bag[k] != null and not bag[k].get("tp", false):
+					gold += sell_price(bag[k])
 				bag[k] = null
 			return true
 	for s in Items.SLOTS:
@@ -2579,9 +2751,11 @@ func draw_actors(n: Node2D) -> void:
 	if eq.has("weapon"):
 		wcol = Items.color_of(eq["weapon"])
 	_draw_village(n, true)
+	_draw_wobjs(n, true)
 	_draw_enemies(n, true)
 	Heroes.draw(n, cls, c + Vector2(0, -lift), face, t_total, swing_t / 0.25 if swing_t > 0.0 else 0.0, moving, acol, wcol)
 	_draw_enemies(n, false)
+	_draw_wobjs(n, false)
 	_draw_village(n, false)
 	for ao2 in aoes:
 		var aoc: Vector2 = iso(ao2["p"])
@@ -4005,6 +4179,8 @@ class Hud extends Control:
 			_quest(font)
 		if main.char_open:
 			_char(font)
+		if main.shop_open:
+			_shop(font)
 		var cn: String = Heroes.CLASSES[main.cls]["name"]
 		draw_string(font, Vector2(x0 + 310, y0 + 24), "職業: " + cn + "  (F1〜F7 / Tab)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.9, 0.85, 0.7))
 		draw_string(font, Vector2(14, 26), "金貨 %dG      FPS %d   敵 %d   倒した数 %d" % [main.gold, int(main.fps_avg), main._alive(), main.kills], HORIZONTAL_ALIGNMENT_LEFT, vs.x - 280.0, 16, Color(0.95, 0.85, 0.55))
@@ -4089,6 +4265,38 @@ class Hud extends Control:
 			draw_rect(Rect2(o.x + 300, pr.end.y - 44.0, 540, 36), Color(0.02, 0.02, 0.02, 0.95))
 			draw_string(font, Vector2(o.x + 308, pr.end.y - 28.0), "%s   マナ %.1f" % [String(S2["n"]), main.sk_mana(tipid, tl)], HORIZONTAL_ALIGNMENT_LEFT, 530, 13, Color(1.0, 0.85, 0.5))
 			draw_string(font, Vector2(o.x + 308, pr.end.y - 13.0), "Lv1: " + String(S2["d"]), HORIZONTAL_ALIGNMENT_LEFT, 530, 12, Color(0.8, 0.8, 0.85))
+
+	## 商人の店：品物10個（買値は売値の4倍）とポーション。持ち物を右クリックで売る
+	func _shop(font: Font) -> void:
+		var pr: Rect2 = main.shop_panel()
+		draw_rect(pr, Color(0.06, 0.045, 0.04, 0.97))
+		draw_rect(pr, Color(0.5, 0.38, 0.2), false, 3.0)
+		draw_string(font, pr.position + Vector2(10, 24), "行商人ハルド", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.95, 0.8, 0.5))
+		var tip = null
+		for i in main.shop_stock.size():
+			var it = main.shop_stock[i]
+			var r: Rect2 = main.shop_row(i)
+			draw_rect(r, Color(0.1, 0.08, 0.06))
+			if it == null:
+				draw_string(font, r.position + Vector2(6, 17), "（売り切れ）", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.4, 0.37, 0.32))
+				continue
+			var price: int = main.sell_price(it) * 4
+			var ic: Color = Items.color_of(it)
+			draw_string(font, r.position + Vector2(6, 17), String(it["name"]), HORIZONTAL_ALIGNMENT_LEFT, 140, 12, ic if main.gold >= price else ic.darkened(0.5))
+			draw_string(font, r.position + Vector2(0, 17), "%dG" % price, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 6.0, 12, Color(1.0, 0.89, 0.43) if main.gold >= price else Color(0.6, 0.3, 0.25))
+			if r.has_point(main.hover_pos):
+				tip = it
+		for i in 4:
+			var b: Rect2 = main.shop_pot(i)
+			draw_rect(b, Color(0.1, 0.08, 0.06))
+			draw_rect(b, Color(0.35, 0.28, 0.16), false, 1.0)
+			var ptx: Texture2D = main.hud_tex("pot%d" % i)
+			if ptx != null:
+				draw_texture_rect(ptx, Rect2(b.position + Vector2(9, 0), Vector2(32, 32)), false)
+			draw_string(font, b.position + Vector2(0, 46), "%dG" % main.pot_price(main.POT_T[i]), HORIZONTAL_ALIGNMENT_CENTER, b.size.x, 11, Color(1.0, 0.89, 0.43))
+		draw_string(font, Vector2(pr.position.x + 8, pr.end.y - 68.0), "持ち物を右クリックで売却", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.65, 0.55))
+		if tip != null:
+			_tip(font, tip)
 
 	func _quest(font: Font) -> void:
 		var pr: Rect2 = main.quest_panel()
