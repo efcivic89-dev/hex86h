@@ -4,6 +4,8 @@ extends RefCounted
 
 static var _mc := {}
 
+const Chars3 = preload("res://chars3d.gd")
+
 static func mat(col: Color, metal: float = 0.0, rough: float = 0.75, emis: Color = Color(0, 0, 0), ee: float = 0.0, alpha: float = 1.0) -> StandardMaterial3D:
 	var key := "%s|%.2f|%.2f|%s|%.2f|%.2f" % [col.to_html(), metal, rough, emis.to_html(), ee, alpha]
 	if _mc.has(key):
@@ -74,6 +76,9 @@ static func pivot(par: Node3D, pos: Vector3) -> Node3D:
 
 ## p: skin, cloth, armor, trim, eye, robe, helm(0無 1兜 2頭巾 3角 4髑髏 5くちばし), wpn, shield, cape(Color or null), wings, bulk, scale, reach, glow
 static func humanoid(p: Dictionary) -> Dictionary:
+	var r3: Dictionary = Chars3.from_params(p)
+	if not r3.is_empty():
+		return r3
 	var root := Node3D.new()
 	var body := pivot(root, Vector3.ZERO)
 	var b: float = float(p.get("bulk", 1.0))
@@ -232,6 +237,9 @@ static func humanoid(p: Dictionary) -> Dictionary:
 # ------------------------------------------------------------------ 獣
 
 static func beast(p: Dictionary) -> Dictionary:
+	var _g := Chars3.gen("beast", {"col": p.get("col", Color(0.35, 0.3, 0.28)), "acc": p.get("acc", Color(0.8, 0.8, 0.75)), "eye": p.get("eye", Color(1.0, 0.7, 0.2)), "horns": p.get("horns", false), "hump": p.get("hump", false), "scale": 0.8 * float(p.get("bigness", 1.0)) * float(p.get("scale", 1.0))})
+	if not _g.is_empty():
+		return _g
 	var root := Node3D.new()
 	var body := pivot(root, Vector3.ZERO)
 	var col: Color = p.get("col", Color(0.35, 0.3, 0.28))
@@ -270,6 +278,9 @@ static func beast(p: Dictionary) -> Dictionary:
 # ------------------------------------------------------------------ 蜘蛛・蠍・這う者
 
 static func spider(p: Dictionary) -> Dictionary:
+	var _g := Chars3.gen("spider", {"col": p.get("col", Color(0.15, 0.15, 0.12)), "acc": p.get("acc", Color(0.5, 0.9, 0.2)), "eye": Color(1, 0.1, 0.1), "scale": float(p.get("scale", 1.0))})
+	if not _g.is_empty():
+		return _g
 	var root := Node3D.new()
 	var body := pivot(root, Vector3.ZERO)
 	var col: Color = p.get("col", Color(0.15, 0.15, 0.12))
@@ -321,6 +332,9 @@ static func scorpion(p: Dictionary) -> Dictionary:
 # ------------------------------------------------------------------ 蝙蝠・幽霊・植物・塊
 
 static func bat(p: Dictionary) -> Dictionary:
+	var _g := Chars3.gen("bat", {"col": p.get("col", Color(0.2, 0.12, 0.18)), "eye": Color(1, 0.2, 0.2), "scale": float(p.get("scale", 1.0)) * 0.9})
+	if not _g.is_empty():
+		return _g
 	var root := Node3D.new()
 	var body := pivot(root, Vector3(0, 1.2, 0))
 	var col: Color = p.get("col", Color(0.2, 0.12, 0.18))
@@ -339,6 +353,9 @@ static func bat(p: Dictionary) -> Dictionary:
 	return {"root": root, "r": R}
 
 static func ghost(p: Dictionary) -> Dictionary:
+	var _g := Chars3.gen("ghost", {"col": p.get("col", Color(0.65, 0.85, 1.0)), "alpha": float(p.get("alpha", 0.55)), "eye": Color(0.9, 1, 1), "scale": float(p.get("scale", 1.0)) * 1.05})
+	if not _g.is_empty():
+		return _g
 	var root := Node3D.new()
 	var body := pivot(root, Vector3(0, 0.25, 0))
 	var col: Color = p.get("col", Color(0.65, 0.85, 1.0))

@@ -70,7 +70,7 @@ void fragment(){
 "
 const KINDS := {"stone": [0, Color(0.42, 0.40, 0.37)], "wood": [1, Color(0.24, 0.15, 0.09)], "wood2": [1, Color(0.13, 0.09, 0.06)], "roof": [2, Color(0.18, 0.105, 0.07)],
 	"dark": [3, Color(0.01, 0.01, 0.01)], "plaster": [4, Color(0.55, 0.5, 0.42)], "soil": [5, Color(0.08, 0.06, 0.045)], "iron": [6, Color(0.05, 0.05, 0.055)],
-	"glow": [7, Color(1, 0.5, 0.1)], "rust": [10, Color(0.2, 0.08, 0.04)], "eye": [11, Color(1, 0.1, 0.05)], "win": [12, Color(0.4, 1, 0.8)], "bone": [13, Color(0.7, 0.68, 0.6)], "trainbody": [14, Color(0.05, 0.065, 0.06)], "skin": [20, Color(0.82, 0.62, 0.5)], "tunic": [21, Color(0.4, 0.3, 0.2)], "armor": [22, Color(0.55, 0.55, 0.6)], "leather": [23, Color(0.2, 0.13, 0.08)], "hair": [24, Color(0.2, 0.13, 0.08)], "eyeg": [25, Color(0.6, 0.8, 1.0)], "cloak": [26, Color(0.4, 0.1, 0.1)], "cloth": [8, Color(0.36, 0.3, 0.2)], "bark": [9, Color(0.13, 0.105, 0.085)]}
+	"glow": [7, Color(1, 0.5, 0.1)], "rust": [10, Color(0.2, 0.08, 0.04)], "eye": [11, Color(1, 0.1, 0.05)], "win": [12, Color(0.4, 1, 0.8)], "bone": [13, Color(0.7, 0.68, 0.6)], "trainbody": [14, Color(0.05, 0.065, 0.06)], "skin": [20, Color(0.82, 0.62, 0.5)], "tunic": [21, Color(0.4, 0.3, 0.2)], "armor": [22, Color(0.55, 0.55, 0.6)], "leather": [23, Color(0.2, 0.13, 0.08)], "hair": [24, Color(0.2, 0.13, 0.08)], "eyeg": [25, Color(0.6, 0.8, 1.0)], "banner": [26, Color(0.36, 0.08, 0.46)], "gold": [6, Color(0.8, 0.6, 0.22)], "orbg": [25, Color(0.6, 0.8, 1.0)], "cloak": [26, Color(0.4, 0.1, 0.1)], "cloth": [8, Color(0.36, 0.3, 0.2)], "bark": [9, Color(0.13, 0.105, 0.085)]}
 
 static var _sh: Shader = null
 static var _mats := {}

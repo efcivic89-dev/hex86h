@@ -184,7 +184,7 @@ func set_on(on: bool) -> void:
 const Props = preload("res://props3d.gd")
 const Chars = preload("res://chars3d.gd")
 const P3D := {0: "house0", 1: "house1", 2: "house2", 3: "house3", 5: "house0", 6: "house1", 7: "house2", 8: "house3", 9: "house0", 10: "house1", 12: "house2", 13: "house3",
-	210: "tomb", 212: "tomb", 224: "tree0", 225: "tree1", 226: "tree2", 227: "grave0", 228: "grave1", 229: "grave2", 20: "lamp", 18: "cart", 222: "church", 223: "tower"}
+	210: "tomb", 212: "tomb", 209: "house1", 211: "house2", 213: "house3", 16: "stall0", 17: "stall1", 19: "banner", 15: "bonfire", 14: "statue0", 230: "statue1", 221: "stash", 214: "waypoint", 220: "hearse", 224: "tree0", 225: "tree1", 226: "tree2", 227: "grave0", 228: "grave1", 229: "grave2", 20: "lamp", 18: "cart", 222: "church", 223: "tower"}
 var props := {}
 var cyaw := 0.0
 var cpitch := 52.0
@@ -217,9 +217,32 @@ func sync_props() -> void:
 			continue
 		var wp: Vector2 = o["p"]
 		n.position = Vector3(wp.x, 0.0, wp.y)
-		if String(o["kind"]) == "deadtree" or String(o["kind"]) == "grave":
+		if String(o["kind"]) == "deadtree" or String(o["kind"]) == "grave" or id == 209 or id == 211 or id == 213:
 			n.rotation.y = fmod(wp.x * 7.3 + wp.y * 3.1, TAU)
 		ent_root.add_child(n)
+		if id == 15:
+			var fp := CPUParticles3D.new()
+			fp.amount = 40
+			fp.lifetime = 0.9
+			fp.direction = Vector3(0, 1, 0)
+			fp.spread = 14.0
+			fp.initial_velocity_min = 0.8
+			fp.initial_velocity_max = 1.6
+			fp.gravity = Vector3(0, 0.6, 0)
+			fp.scale_amount_min = 0.5
+			fp.scale_amount_max = 1.0
+			var fm := SphereMesh.new()
+			fm.radius = 0.16
+			fm.height = 0.32
+			var fmat := StandardMaterial3D.new()
+			fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			fmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			fmat.albedo_color = Color(1.0, 0.55, 0.12, 0.8)
+			fmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+			fm.material = fmat
+			fp.mesh = fm
+			fp.position = Vector3(0, 0.3, 0)
+			n.add_child(fp)
 		props["%d_%d_%d" % [id, int(wp.x * 10.0), int(wp.y * 10.0)]] = n
 
 func _tr_free() -> void:
@@ -434,11 +457,22 @@ func _put(e: Dictionary, pos: Vector2, yaw: float, y: float, mv: bool, sw: float
 	else:
 		Models.pose(e["rig"], float(e["ph"]), moving, sw, main.t_total, off)
 
+func _zoo(dt: float) -> void:
+	var zs := OS.get_environment("ZOO").split(",")
+	var k := 0
+	for t in zs:
+		var ze := _rig("z%d" % k, "z:" + t, func(): return Models.monster(t))
+		var pp: Vector2 = main.ppos + Vector2(-3.0 + 1.6 * (k % 5), -2.5 + 2.2 * (k / 5))
+		_put(ze, pp, 0.5, 0.0, OS.get_environment("ZMOVE") != "", 0.0, dt)
+		k += 1
+
 func sync_entities(dt: float) -> void:
 	sync_props()
 	sync_train(dt)
 	for k in rigs:
 		rigs[k]["used"] = false
+	if OS.get_environment("ZOO") != "":
+		_zoo(dt)
 	var cls: String = main.cls
 	var hc: Dictionary = main.Heroes.CLASSES[cls]
 	var pe := _rig("p", "p:" + cls, func(): return _hero3(cls, hc))
