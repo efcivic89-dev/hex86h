@@ -57,3 +57,5 @@
 7. 恐怖イベントの残り(risen と EV3/EV4/EV5: bloodmoon/doll/mirror/parade/eye/crows/horseman/sl/curse/bell/hands/shadowwall/whisper/coffin/clock ほか)、池、天候、血痕・死体。ほかにブラウザ版にある大きな機能: ラッシュ(射撃ミニゲーム RSH)、ペット、ロボ仲間(bot)、取引・市場、自動プレイ(AU)
 8. 音の残り(BGM・環境音・恐怖演出の音 tone/whisper/shriek)、セーブ形式の共通化(クラウドでブラウザ版と共有)、協力プレイ
 9. exe の縮小(ボス絵のインポートを lossy/小さく)、主人公より手前/奥の前後関係(ボス・木)
+
+- EV3 horror events (risen/bloodmoon/doll/mirror/parade/eye/crows/horseman) + spirit items (SLチケット/霊馬の手綱/妖精の粉/剣霊の護符, keys 5-8, 呪いの祝福) ported.
