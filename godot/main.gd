@@ -371,6 +371,23 @@ const MERC_CT := {"warrior": [1.5, 1.0, 0.75, 0.0, Color(1.0, 0.85, 0.5)], "assa
 	"archer": [0.85, 1.05, 0.8, 9.0, Color(0.7, 1.0, 0.6)], "mage": [0.7, 1.5, 1.1, 8.5, Color(0.6, 0.8, 1.0)],
 	"necromancer": [0.85, 1.15, 1.0, 8.0, Color(0.7, 0.5, 1.0)], "warlock": [0.85, 1.3, 1.0, 8.5, Color(1.0, 0.5, 0.25)],
 	"healer": [1.05, 0.7, 1.0, 7.5, Color(1.0, 0.95, 0.6)]}
+# ---- 自動設定（ペット・拾う物・自動整理）----
+var acfg := {"pet": true, "prng": 9, "eqonly": false,
+	"pk_gold": true, "pk_pot": true, "pk_normal": false, "pk_magic": true, "pk_rare": true, "pk_unique": true, "pk_set": true, "pk_elite": true, "pk_class": true, "goldMin": 0,
+	"always": true, "equip": true, "sell": true, "stash": true, "sellN": true, "sellM": true, "sellR": false, "sellAllN": false, "sellLv": 7}
+var acfg_open := false
+var pet_p := Vector2.ZERO
+var pet_tg = null
+var pet_cd := 0.0
+var am_t := 0.0
+const AC_GM := [0, 10, 50, 100, 300, 1000]
+const AC_LV := [3, 5, 7, 10, 15]
+# [キー, 表示名, 種類(t=ON/OFF, s=数値±, c=順送り)]
+const AC_L := [["#ペット「ともしび」"], ["pet", "ペットを有効にする", "t"], ["prng", "拾う範囲（マス）", "s"], ["eqonly", "今装備できる物だけ拾う", "t"],
+	["#拾う物（ペット・オート共通）"], ["pk_gold", "金貨", "t"], ["goldMin", "金貨は最低額以上", "c"], ["pk_pot", "ポーション", "t"], ["pk_normal", "通常（白）装備", "t"], ["pk_magic", "魔法（青）装備", "t"],
+	["pk_rare", "レア（黄）装備", "t"], ["pk_unique", "ユニーク", "t"], ["pk_set", "セット", "t"], ["pk_elite", "エリート", "t"], ["pk_class", "職業専用", "t"]]
+const AC_R := [["#自動整理（約3秒ごと）"], ["always", "オート中以外も自動整理する", "t"], ["equip", "良い装備を拾ったら自動で交換", "t"], ["sell", "弱い装備を自動売却", "t"],
+	["stash", "セット以上は倉庫へ", "t"], ["#自動売却の対象（弱い物だけ）"], ["sellN", "白（通常）", "t"], ["sellM", "青（魔法）", "t"], ["sellR", "黄（レア）", "t"], ["sellAllN", "白は全部売る", "t"], ["sellLv", "弱い基準（装備Lvが −n 以下）", "c"]]
 var auto_mode := 0          # 0=OFF 1=戦闘のみ 2=ボス直攻略 3=オール攻略
 const AUTO_N := ["OFF", "戦闘のみ", "ボス直攻略", "オール攻略"]
 var auto_t := 0.0
@@ -616,6 +633,8 @@ func _ready() -> void:
 		for ek in EVI_K:
 			evi[ek] = int(sv.get("evi", {}).get(ek, 0))
 		merc_on = (sv.get("mc", []) as Array).duplicate()
+		for ack in (sv.get("ac", {}) as Dictionary):
+			acfg[ack] = sv["ac"][ack]
 		stash = sv.get("stash", [])
 		stash.resize(BAG_N)
 		sold = sv.get("sold", [])
@@ -735,6 +754,8 @@ func _ready() -> void:
 		php = pmaxhp
 		pmp = pmaxmp
 		_merc_spawn_all()
+	elif test_ui == "ac":
+		acfg_open = true
 	elif test_ui == "menu":
 		menu_open = true
 		stat_pts = 3
@@ -2445,7 +2466,7 @@ func save_game(force_cloud: bool = false) -> void:
 	if testing or max_mode or mode != "":
 		return
 	var t := int(Time.get_unix_time_from_system())
-	var txt := var_to_str({"floor": floor_no, "diff": diff, "cls": cls, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills, "tk": tickets, "lvl": plvl, "xp": pxp, "gold": gold, "pots": pots, "bv": bonus_vit, "be": bonus_ene, "bs": bonus_str, "bd": bonus_dex, "skl": sk_lv, "wps": wps, "sp": stat_pts, "kp": skill_pts, "alt": alt, "sw": sw, "chn": chests_n, "evi": evi, "mc": merc_on, "stash": stash, "sold": sold, "t": t})
+	var txt := var_to_str({"floor": floor_no, "diff": diff, "cls": cls, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills, "tk": tickets, "lvl": plvl, "xp": pxp, "gold": gold, "pots": pots, "bv": bonus_vit, "be": bonus_ene, "bs": bonus_str, "bd": bonus_dex, "skl": sk_lv, "wps": wps, "sp": stat_pts, "kp": skill_pts, "alt": alt, "sw": sw, "chn": chests_n, "evi": evi, "mc": merc_on, "ac": acfg, "stash": stash, "sold": sold, "t": t})
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
 		f.store_string(txt)
@@ -2483,6 +2504,8 @@ func apply_save(sv: Dictionary) -> void:
 	for ek in EVI_K:
 		evi[ek] = int(sv.get("evi", {}).get(ek, 0))
 	merc_on = (sv.get("mc", []) as Array).duplicate()
+	for ack in (sv.get("ac", {}) as Dictionary):
+		acfg[ack] = sv["ac"][ack]
 	stash = sv.get("stash", [])
 	stash.resize(BAG_N)
 	sold = sv.get("sold", [])
@@ -3264,7 +3287,7 @@ func ham_btn() -> Rect2:
 	return Rect2(14.0, 44.0, 46.0, 34.0)
 
 func menu_panel() -> Rect2:
-	return Rect2(14.0, 82.0, 168.0, 5.0 * 34.0 + 8.0)
+	return Rect2(14.0, 82.0, 168.0, 6.0 * 34.0 + 8.0)
 
 func _mrect(k: int) -> Rect2:
 	if not menu_open:
@@ -3283,6 +3306,14 @@ func _hud_tap(p: Vector2) -> bool:
 	if merc_btn().has_point(p):
 		menu_open = false
 		merc_open = true
+		inv_open = false
+		quest_open = false
+		char_open = false
+		shop_open = false
+		return true
+	if acfg_btn().has_point(p):
+		menu_open = false
+		acfg_open = true
 		inv_open = false
 		quest_open = false
 		char_open = false
@@ -4823,6 +4854,15 @@ func _unhandled_input(ev: InputEvent) -> void:
 			pause_open = false
 			help_open = false
 		return
+	if acfg_open:
+		if (ev is InputEventMouseButton and ev.pressed) or (ev is InputEventScreenTouch and ev.pressed):
+			_ac_click(ev.position)
+			get_viewport().set_input_as_handled()
+			return
+		if ev is InputEventKey and ev.pressed and not ev.echo and (ev.keycode == KEY_ESCAPE or ev.keycode == KEY_O):
+			acfg_open = false
+			get_viewport().set_input_as_handled()
+			return
 	if merc_open:
 		if (ev is InputEventMouseButton and ev.pressed) or (ev is InputEventScreenTouch and ev.pressed):
 			_merc_click(ev.position)
@@ -4868,6 +4908,12 @@ func _unhandled_input(ev: InputEvent) -> void:
 			shop_open = false
 		elif ev.keycode == KEY_A:
 			_auto_cycle()
+		elif ev.keycode == KEY_O:
+			acfg_open = true
+			inv_open = false
+			quest_open = false
+			char_open = false
+			shop_open = false
 		elif ev.keycode == KEY_ESCAPE:
 			if quest_open or char_open or wp_open or shop_open or inv_open:
 				quest_open = false
@@ -5125,6 +5171,8 @@ func _process(dt: float) -> void:
 	_update_effects(dt)
 	_update_enemies(dt)
 	_update_mercs(dt)
+	_update_pet(dt)
+	_update_auto_manage(dt)
 	cam.position = iso(ppos) + Vector2(0, -16)
 	hud.queue_redraw()
 	if minimap:
@@ -5211,6 +5259,10 @@ func stash_rect(k: int) -> Rect2:
 func stash_tab(k: int) -> Rect2:
 	var o := inv_panel().position
 	return Rect2(o.x + 150.0 + float(k) * 34.0, o.y + 62.0, 30.0, 24.0)
+
+func tidy_btn() -> Rect2:
+	var o := inv_panel().position
+	return Rect2(o.x + 392.0, o.y + 14.0, 120.0, 30.0)
 
 func best_btn() -> Rect2:
 	var o := inv_panel().position
@@ -5329,7 +5381,7 @@ func swap_weapons() -> void:
 	add_ring(ppos, 1.2, 0.25, Color(1.0, 0.92, 0.75))
 
 ## 最強装備：装備中・持ち物・倉庫から、点数のいちばん高い組み合わせに着替える
-func auto_best() -> void:
+func auto_best(quiet: bool = false) -> void:
 	var pref: Array = Items.D.CLS[cls]["pref"] if Items.D.CLS.has(cls) else []
 	var cand: Array = []
 	for sl in EQ_ALL:
@@ -5406,6 +5458,8 @@ func auto_best() -> void:
 					break
 		eq[sl] = nw
 		n += 1
+	if quiet and n == 0 and limbo.is_empty():
+		return
 	for it in limbo:
 		var k := bag.find(null)
 		if k >= 0:
@@ -5417,6 +5471,8 @@ func auto_best() -> void:
 	recalc()
 	_class_skills()
 	sfx("equip")
+	if quiet and n == 0:
+		return
 	msg_text = ("最強装備に変更した（%dか所）" % n) if n > 0 else "すでに最強の組み合わせです"
 	msg_t = 2.5
 
@@ -5476,6 +5532,9 @@ func bb_button() -> Rect2:
 
 func cloud_button() -> Rect2:
 	return _mrect(4)
+
+func acfg_btn() -> Rect2:
+	return _mrect(5)
 
 func inv_button() -> Rect2:
 	return _mrect(0)
@@ -5580,6 +5639,9 @@ func _inv_mouse(ev: InputEventMouseButton) -> bool:
 	else:
 		if best_btn().has_point(p):
 			auto_best()
+			return true
+		if tidy_btn().has_point(p):
+			bag_tidy(false)
 			return true
 		for s in EQ_ALL + ["altw", "alts"]:
 			if eq_rect(s).has_point(p):
@@ -6049,6 +6111,7 @@ func draw_actors(n: Node2D) -> void:
 	_draw_enemies(n, false)
 	_draw_allies(n)
 	_draw_mercs(n)
+	_draw_pet(n)
 	_draw_wobjs(n, false)
 	_draw_village(n, false)
 	for fd in fields:
@@ -7581,6 +7644,214 @@ func _update_fields(dt: float) -> void:
 				a["p"] = _safe_pos(ppos + Vector2(1.5, 1.0))
 		i -= 1
 
+func ac_rect(col: int, row: int) -> Rect2:
+	var pr := ac_panel()
+	return Rect2(pr.position.x + 16.0 + float(col) * 312.0, pr.position.y + 56.0 + float(row) * 27.0, 296.0, 25.0)
+
+func ac_panel() -> Rect2:
+	var vs := get_viewport().get_visible_rect().size
+	return Rect2(vs.x * 0.5 - 330.0, 70.0, 660.0, 500.0)
+
+func _ac_click(p: Vector2) -> void:
+	if not ac_panel().has_point(p):
+		acfg_open = false
+		return
+	for col in 2:
+		var lst: Array = AC_L if col == 0 else AC_R
+		for row in lst.size():
+			var e: Array = lst[row]
+			if String(e[0]).begins_with("#"):
+				continue
+			var r := ac_rect(col, row)
+			if not r.has_point(p):
+				continue
+			var k: String = e[0]
+			match String(e[2]):
+				"t":
+					acfg[k] = not bool(acfg[k])
+				"s":
+					acfg[k] = clampi(int(acfg[k]) + (-1 if p.x < r.get_center().x else 1), 4, 16)
+				"c":
+					var opts: Array = AC_GM if k == "goldMin" else AC_LV
+					acfg[k] = opts[(maxi(0, opts.find(int(acfg[k]))) + 1) % opts.size()]
+			sfx("equip")
+			return
+
+func pk_ok(it: Dictionary) -> bool:
+	if it.get("tp", false):
+		return bool(acfg["pk_pot"])
+	var rr := String(it.get("rar", "normal"))
+	if not bool(acfg.get("pk_" + rr, true)):
+		return false
+	if bool(acfg["eqonly"]) and not can_equip(it):
+		return false
+	return true
+
+func pk_ok_loot(l: Dictionary) -> bool:
+	if l["kind"] == "gold":
+		return bool(acfg["pk_gold"]) and int(l["amt"]) >= int(acfg["goldMin"])
+	return bool(acfg["pk_pot"]) and int(pots[l["type"]]) < 99
+
+func _update_pet(dt: float) -> void:
+	if not bool(acfg["pet"]) or title_open or php <= 0.0:
+		return
+	if pet_p == Vector2.ZERO or pet_p.distance_to(ppos) > 30.0:
+		pet_p = ppos + Vector2(1.0, 1.0)
+	pet_cd -= dt
+	if pet_tg != null:
+		var still := false
+		for g in ground:
+			if is_same(g, pet_tg):
+				still = true
+		for l in loot:
+			if is_same(l, pet_tg):
+				still = true
+		if not still:
+			pet_tg = null
+	if pet_tg == null and pet_cd <= 0.0:
+		pet_cd = 0.3
+		var bd := 1e9
+		var rngp := float(acfg["prng"])
+		var has_slot := bag.find(null) >= 0
+		for g in ground:
+			var dd: float = Vector2(g["p"]).distance_to(ppos)
+			if dd <= rngp and dd < bd and has_slot and pk_ok(g["item"]):
+				bd = dd
+				pet_tg = g
+		for l in loot:
+			var dl: float = Vector2(l["p"]).distance_to(ppos)
+			if dl <= rngp and dl < bd and pk_ok_loot(l):
+				bd = dl
+				pet_tg = l
+	var to := ppos + Vector2(-0.9 + cos(t_total * 0.8) * 0.5, -0.9 + sin(t_total * 0.8) * 0.5)
+	var sp: float = 8.0
+	var dp := pet_p.distance_to(ppos)
+	if pet_tg != null:
+		to = pet_tg["p"]
+		sp = 11.0
+	elif dp > 6.0:
+		sp = 18.0
+	var ev := to - pet_p
+	var ed := ev.length()
+	if ed > 0.01:
+		pet_p += ev / ed * minf(ed, sp * dt)
+	if pet_tg != null and ed < 0.5:
+		var tg = pet_tg
+		pet_tg = null
+		if tg.has("item"):
+			var slot := bag.find(null)
+			if slot >= 0 and pk_ok(tg["item"]):
+				bag[slot] = tg["item"]
+				picks += 1
+				for gi in ground.size():
+					if is_same(ground[gi], tg):
+						ground.remove_at(gi)
+						break
+				sfx("pick")
+				sparks(pet_p, Color(0.63, 0.86, 1.0), 6, 2.5)
+		else:
+			for li in loot.size():
+				if is_same(loot[li], tg):
+					if tg["kind"] == "gold":
+						gold += int(tg["amt"])
+						sfx("gold")
+					elif int(pots[tg["type"]]) < 99:
+						pots[tg["type"]] = int(pots[tg["type"]]) + 1
+						sfx("pick")
+					loot.remove_at(li)
+					break
+			sparks(pet_p, Color(0.63, 0.86, 1.0), 6, 2.5)
+
+func _draw_pet(n: Node2D) -> void:
+	if not bool(acfg["pet"]) or pet_p == Vector2.ZERO or title_open:
+		return
+	var c := iso(pet_p)
+	var bob := sin(t_total * 3.0) * 3.0
+	var y := c.y - 24.0 + bob
+	n.draw_set_transform(c, 0.0, Vector2(1.0, 0.4))
+	n.draw_circle(Vector2.ZERO, 5.0, Color(0, 0, 0, 0.35))
+	n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	n.draw_circle(Vector2(c.x, y), 20.0, Color(0.55, 0.78, 1.0, 0.13))
+	n.draw_circle(Vector2(c.x, y), 11.0, Color(0.6, 0.85, 1.0, 0.25))
+	var tail := sin(t_total * 9.0) * 2.0
+	n.draw_colored_polygon(PackedVector2Array([Vector2(c.x - 4, y + 1), Vector2(c.x - 1, y - 12 - tail), Vector2(c.x + 4, y + 1), Vector2(c.x, y + 6)]), Color(0.75, 0.9, 1.0, 0.75))
+	n.draw_set_transform(Vector2(c.x, y + 2), 0.0, Vector2(5.5, 6.0))
+	n.draw_circle(Vector2.ZERO, 1.0, Color(0.96, 0.98, 1.0))
+	n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	n.draw_circle(Vector2(c.x - 2, y + 1), 1.1, Color(0.1, 0.16, 0.29))
+	n.draw_circle(Vector2(c.x + 2, y + 1), 1.1, Color(0.1, 0.16, 0.29))
+
+func tidy_weak(it: Dictionary) -> bool:
+	var rar := String(it.get("rar", "normal"))
+	if it.get("tp", false) or ["set", "unique", "elite", "class"].has(rar):
+		return false
+	var rk := "sellN" if rar == "normal" else ("sellM" if rar == "magic" else "sellR")
+	if not bool(acfg[rk]):
+		return false
+	if rar == "normal" and bool(acfg["sellAllN"]):
+		return true
+	var sl := String(it["slot"])
+	var other_cls: bool = String(it.get("cls", "")) != "" and String(it.get("cls", "")) != cls
+	var cur := 0.0
+	if sl == "ring":
+		if not eq.has("ring") or not eq.has("ring2"):
+			return other_cls
+		cur = minf(it_score(eq["ring"]), it_score(eq["ring2"]))
+	else:
+		if not eq.has(sl):
+			return other_cls
+		cur = it_score(eq[sl])
+	if other_cls:
+		return true
+	var sc := it_score(it)
+	if sc >= cur:
+		return false
+	if int(it.get("ilvl", 1)) < maxi(plvl, area_lvl) - int(acfg["sellLv"]):
+		return true
+	if rar == "normal" or rar == "magic":
+		return sc < cur * 0.6
+	return sc < cur * 0.4
+
+## 持ち物の整理：弱い装備は売却、セット以上は倉庫へ（quiet=自動実行）
+func bag_tidy(quiet: bool) -> void:
+	var sold_n := 0
+	var g0 := gold
+	var moved := 0
+	for i in bag.size():
+		var it = bag[i]
+		if it == null or it.get("tp", false):
+			continue
+		var rar := String(it.get("rar", "normal"))
+		if bool(acfg["stash"]) and ["set", "unique", "elite", "class"].has(rar):
+			var s2 := stash.find(null)
+			if s2 >= 0 and not (quiet and (inv_open or shop_open)):
+				stash[s2] = it
+				bag[i] = null
+				moved += 1
+			continue
+		if bool(acfg["sell"]) and tidy_weak(it):
+			sell_bag(i)
+			sold_n += 1
+	if sold_n > 0 or moved > 0:
+		msg_text = "整理: " + (("売却%d個 +%dG" % [sold_n, gold - g0]) if sold_n > 0 else "") + (" ／ " if sold_n > 0 and moved > 0 else "") + (("倉庫へ%d個" % moved) if moved > 0 else "")
+		msg_t = 2.5
+	elif not quiet:
+		msg_text = "整理できる物はありません（弱い装備なし）"
+		msg_t = 2.0
+
+func _update_auto_manage(dt: float) -> void:
+	am_t -= dt
+	if am_t > 0.0 or title_open or _in_village() and mode == "" and false:
+		return
+	am_t = 3.0
+	if not (bool(acfg["always"]) or auto_mode > 0):
+		return
+	if inv_open or shop_open or merc_open or char_open:
+		return
+	if bool(acfg["equip"]):
+		auto_best(true)
+	bag_tidy(true)
+
 func merc_level() -> int:
 	return maxi(1, plvl - 3)
 
@@ -7916,12 +8187,12 @@ func _update_auto(dt: float) -> void:
 	if free_slot:
 		for g in ground:
 			var gd: float = Vector2(g["p"]).distance_to(ppos)
-			if gd < bd:
+			if gd < bd and pk_ok(g["item"]):
 				bd = gd
 				best = g["p"]
 	for l in loot:
 		var ld: float = Vector2(l["p"]).distance_to(ppos)
-		if ld < bd:
+		if ld < bd and pk_ok_loot(l):
 			bd = ld
 			best = l["p"]
 	if bd < lr and best != Vector2.ZERO:
@@ -8625,8 +8896,14 @@ class Hud extends Control:
 		draw_rect(ab, Color(0.12, 0.09, 0.07, 0.95))
 		draw_rect(ab, Color(1.0, 0.6, 0.25) if main.auto_mode > 0 else Color(0.42, 0.32, 0.18), false, 2.0)
 		draw_string(font, ab.position + Vector2(8, 20), "オート: " + String(main.AUTO_N[main.auto_mode]) + " (A)", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.8, 0.5) if main.auto_mode > 0 else Color(0.95, 0.88, 0.7))
+		var acb: Rect2 = main.acfg_btn()
+		draw_rect(acb, Color(0.12, 0.09, 0.07, 0.95))
+		draw_rect(acb, Color(0.42, 0.32, 0.18), false, 2.0)
+		draw_string(font, acb.position + Vector2(8, 20), "ペット・自動設定 (O)", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.95, 0.88, 0.7))
 		if main.merc_open:
 			_merc_panel(font, vs)
+		if main.acfg_open:
+			_ac_panel(font, vs)
 		if main.inv_open:
 			_inventory(font)
 		if main.quest_open:
@@ -9003,6 +9280,36 @@ class Hud extends Control:
 		if main.help_open:
 			draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, 0.7))
 
+	func _ac_panel(font: Font, vs: Vector2) -> void:
+		var pr: Rect2 = main.ac_panel()
+		draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, 0.5))
+		draw_rect(pr, Color(0.06, 0.045, 0.04, 0.98))
+		draw_rect(pr, Color(0.5, 0.38, 0.2), false, 3.0)
+		draw_string(font, pr.position + Vector2(0, 34), "ペット・自動設定", HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, 20, Color(0.95, 0.8, 0.5))
+		for col in 2:
+			var lst: Array = main.AC_L if col == 0 else main.AC_R
+			for row in lst.size():
+				var e: Array = lst[row]
+				var r: Rect2 = main.ac_rect(col, row)
+				if String(e[0]).begins_with("#"):
+					draw_string(font, r.position + Vector2(2, 18), String(e[0]).substr(1), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.9, 0.78, 0.5))
+					draw_line(r.position + Vector2(0, 23), r.position + Vector2(r.size.x, 23), Color(0.35, 0.28, 0.16), 1.0)
+					continue
+				var k: String = e[0]
+				var hv: bool = r.has_point(main.hover_pos)
+				draw_rect(r, Color(0.16, 0.12, 0.08) if hv else Color(0.1, 0.08, 0.06))
+				draw_rect(r, Color(0.3, 0.24, 0.14), false, 1.0)
+				draw_string(font, r.position + Vector2(8, 17), String(e[1]), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 80.0, 12, Color(0.92, 0.87, 0.74))
+				match String(e[2]):
+					"t":
+						var on: bool = bool(main.acfg[k])
+						draw_string(font, r.position + Vector2(r.size.x - 74.0, 17), "ON ☑" if on else "OFF ☐", HORIZONTAL_ALIGNMENT_RIGHT, 66, 12, Color(0.5, 0.95, 0.6) if on else Color(0.55, 0.5, 0.45))
+					"s":
+						draw_string(font, r.position + Vector2(r.size.x - 74.0, 17), "◀ %d ▶" % int(main.acfg[k]), HORIZONTAL_ALIGNMENT_RIGHT, 66, 12, Color(1.0, 0.9, 0.5))
+					"c":
+						draw_string(font, r.position + Vector2(r.size.x - 74.0, 17), ("%dG" % int(main.acfg[k])) if k == "goldMin" else ("−%d" % int(main.acfg[k])), HORIZONTAL_ALIGNMENT_RIGHT, 66, 12, Color(1.0, 0.9, 0.5))
+		draw_string(font, pr.position + Vector2(0, pr.size.y - 14), "クリックで切替　（O / Esc で閉じる）　拾う物はペットとオートモードが対象", HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, 12, Color(0.65, 0.6, 0.5))
+
 	func _merc_panel(font: Font, vs: Vector2) -> void:
 		var pr: Rect2 = main.merc_panel()
 		draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, 0.5))
@@ -9081,6 +9388,10 @@ class Hud extends Control:
 			draw_rect(bb, Color(0.3, 0.2, 0.08))
 			draw_rect(bb, Color(0.95, 0.78, 0.4), false, 1.5)
 			draw_string(font, bb.position + Vector2(0, 18), "最強装備", HORIZONTAL_ALIGNMENT_CENTER, bb.size.x, 13, Color(1.0, 0.9, 0.6))
+			var tb: Rect2 = main.tidy_btn()
+			draw_rect(tb, Color(0.14, 0.12, 0.06))
+			draw_rect(tb, Color(0.8, 0.65, 0.3), false, 1.5)
+			draw_string(font, tb.position + Vector2(0, 18), "売却・倉庫へ整理", HORIZONTAL_ALIGNMENT_CENTER, tb.size.x, 12, Color(1.0, 0.9, 0.6))
 			draw_string(font, o + Vector2(250, 32), "金貨 %dG" % main.gold, HORIZONTAL_ALIGNMENT_RIGHT, 122, 13, Color(0.91, 0.75, 0.42))
 			# 中央：キャラクターの立ち絵（ブラウザ版・Diablo2 と同じ配置）
 			var hc := o + Vector2(193.0, 372.0)
