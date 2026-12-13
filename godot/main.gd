@@ -112,6 +112,12 @@ var e_spd := PackedFloat32Array()
 var e_ph := PackedFloat32Array()
 var mon_types: Array = []
 var torches: Array = []
+var fcell := {}
+var wcell := {}
+var expl := PackedByteArray()
+var last_cell := -1
+var e_max := PackedFloat32Array()
+var hover_e := -1
 var blk := {}  # 村の家など、床の上にある通れない物
 var vil_objs: Array = []
 var vil_lights: Array = []
@@ -1190,6 +1196,11 @@ func _build_floor() -> void:
 							nd[i] = pass_ + 1
 		dist = nd
 	torches.clear()
+	fcell.clear()
+	wcell.clear()
+	expl.resize(MW * MH)
+	expl.fill(0)
+	last_cell = -1
 	var tr := RandomNumberGenerator.new()
 	tr.seed = 777 + floor_no * 31 + (5 if mode != "" else 0)
 	for y in MH:
@@ -1205,12 +1216,12 @@ func _build_floor() -> void:
 					v = 10 + int(tn * 37.0) % 2
 				elif tn > 0.965:
 					v = 12
-				floor_layer.set_cell(Vector2i(x, y), 0, Vector2i(v, 0))
+				fcell[y * MW + x] = Vector2i(v, 0)
 			elif out:
 				if d <= 4:
-					floor_layer.set_cell(Vector2i(x, y), 0, Vector2i(int(tn * 8.0), 0))
+					fcell[y * MW + x] = Vector2i(int(tn * 8.0), 0)
 					if d <= 2 or dq < 0.8:
-						wall_layer.set_cell(Vector2i(x, y), 1, Vector2i(posmod(x * 7 + y * 13 + int(tn * 997.0), 8), 0))
+						wcell[y * MW + x] = Vector2i(posmod(x * 7 + y * 13 + int(tn * 997.0), 8), 0)
 			elif d == 1:
 				var kind := int(tn * 997.0) % 7
 				var wv := posmod(x * 7 + y * 13, 4)
@@ -1218,9 +1229,62 @@ func _build_floor() -> void:
 					wv = 4
 				elif kind == 1:
 					wv = 5
-				wall_layer.set_cell(Vector2i(x, y), 1, Vector2i(wv, 0))
+				wcell[y * MW + x] = Vector2i(wv, 0)
 				if dq > 0.92 and ((x + 1 < MW and map[y * MW + x + 1] == 1) or (y + 1 < MH and map[(y + 1) * MW + x] == 1)):
 					torches.append(Vector2(x + 0.5, y + 0.5))
+	_reveal()
+
+## 視界：ブラウザ版と同じく、見た場所だけが描かれる（未探索は闇）
+func _reveal() -> void:
+	if floor_layer == null or wall_layer == null or expl.size() != MW * MH:
+		return
+	var ci := int(floor(ppos.y)) * MW + int(floor(ppos.x))
+	if ci == last_cell:
+		return
+	last_cell = ci
+	var newly: Array = []
+	for k in 150:
+		var a := float(k) / 150.0 * TAU
+		var dx := cos(a) * 0.4
+		var dy := sin(a) * 0.4
+		var x := ppos.x
+		var y := ppos.y
+		for r in 30:
+			var ix := int(floor(x))
+			var iy := int(floor(y))
+			if ix < 0 or iy < 0 or ix >= MW or iy >= MH:
+				break
+			var idx := iy * MW + ix
+			if expl[idx] == 0:
+				expl[idx] = 1
+				newly.append(idx)
+			if map[idx] == 0:
+				break
+			x += dx
+			y += dy
+	# 見えた床の周り（壁・木）も見える
+	var more: Array = []
+	for idx in newly:
+		if map[idx] != 1:
+			continue
+		var cx: int = idx % MW
+		var cy: int = idx / MW
+		for oy in range(-2, 3):
+			for ox in range(-2, 3):
+				var nx := cx + ox
+				var ny := cy + oy
+				if nx < 0 or ny < 0 or nx >= MW or ny >= MH:
+					continue
+				var ni := ny * MW + nx
+				if expl[ni] == 0 and map[ni] == 0:
+					expl[ni] = 1
+					more.append(ni)
+	for idx in newly + more:
+		var c := Vector2i(idx % MW, idx / MW)
+		if fcell.has(idx):
+			floor_layer.set_cell(c, 0, fcell[idx])
+		if wcell.has(idx):
+			wall_layer.set_cell(c, 1, wcell[idx])
 
 func _build_floor_plain() -> void:
 	floor_layer = TileMapLayer.new()
@@ -1306,6 +1370,7 @@ func _build_enemies() -> void:
 	e_mv.fill(0)
 	e_spd.resize(e_count)
 	e_ph.resize(e_count)
+	e_max.resize(e_count)
 	if mode == "cow":
 		mon_types = ["cow"]
 	elif mode == "ghost":
@@ -1347,6 +1412,7 @@ func _build_enemies() -> void:
 		if mode != "" and rng.randf() < 0.08:
 			e_el[placed] = 1
 			e_hp[placed] *= 6.0
+		e_max[placed] = e_hp[placed]
 		e_alive[placed] = 1
 		placed += 1
 	e_count = placed
@@ -1708,6 +1774,14 @@ func _process(dt: float) -> void:
 	_rebuild_grid()
 	_run_script()
 	hover_pos = get_viewport().get_mouse_position()
+	hover_e = -1
+	var hm := inv_iso(get_global_mouse_position())
+	var hbest := 1.1
+	for hi in query(hm, 1.1):
+		var hd: float = e_pos[hi].distance_to(hm)
+		if hd < hbest:
+			hbest = hd
+			hover_e = hi
 	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and leap_t <= 0.0 and not (inv_open and inv_panel().has_point(hover_pos)) and not inv_button().has_point(hover_pos) and not (quest_open and quest_panel().has_point(hover_pos)):
 		var g := inv_iso(get_global_mouse_position())
 		if atk_target >= 0 and e_alive[atk_target] == 1:
@@ -1721,6 +1795,7 @@ func _process(dt: float) -> void:
 		elif atk_target == -1:
 			ptarget = g
 			moving = true
+	_reveal()
 	_update_dark(dt)
 	_update_portal(dt)
 	_update_gate(dt)
@@ -2577,6 +2652,10 @@ func _draw_enemies(n: Node2D, behind: bool) -> void:
 			lst.append(i)
 	lst.sort_custom(func(a, b): return e_pos[a].x + e_pos[a].y < e_pos[b].x + e_pos[b].y)
 	for i in lst:
+		var ep: Vector2 = e_pos[i]
+		var ei := int(floor(ep.y)) * MW + int(floor(ep.x))
+		if expl.size() == MW * MH and expl[ei] == 0:
+			continue
 		var tx := _mon_tex(mon_types[e_type[i]])
 		if tx == null:
 			continue
@@ -2592,6 +2671,21 @@ func _draw_enemies(n: Node2D, behind: bool) -> void:
 		var dst := Rect2(s + Vector2(-80.0 * sc, -124.8 * sc), Vector2(160.0, 160.0) * sc)
 		var col := Color(1.0, 0.85, 0.45) if el else Color.WHITE
 		n.draw_texture_rect_region(tx, dst, Rect2(float(f) * 160.0, float(d) * 160.0, 160.0, 160.0), col)
+		# 体力バー：傷ついた敵・指している敵・精鋭だけ（ブラウザ版と同じ）
+		var hov: bool = i == hover_e
+		if e_hp[i] < e_max[i] or hov or el:
+			var bw := 30.0 * (1.3 if el else 1.0)
+			var by := s.y - 62.0 * sc / 0.77 * 0.77 - 6.0
+			n.draw_rect(Rect2(s.x - bw * 0.5 - 1.0, by - 1.0, bw + 2.0, 5.0), Color(0, 0, 0, 0.7))
+			n.draw_rect(Rect2(s.x - bw * 0.5, by, bw * clampf(e_hp[i] / maxf(e_max[i], 1.0), 0.0, 1.0), 3.0), Color(0.86, 0.2, 0.15) if not el else Color(1.0, 0.75, 0.25))
+		if hov or el:
+			var fnt := ThemeDB.fallback_font
+			var nm: String = MonData.MT[mon_types[e_type[i]]]["n"]
+			if el:
+				nm = "精鋭 " + nm
+			var nw := fnt.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+			n.draw_string_outline(fnt, Vector2(s.x - nw * 0.5, s.y - 62.0 * sc - 12.0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 3, Color(0, 0, 0, 0.85))
+			n.draw_string(fnt, Vector2(s.x - nw * 0.5, s.y - 62.0 * sc - 12.0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.8, 0.35) if el else Color(0.95, 0.9, 0.8))
 
 func _draw_portal(n: Node2D, wp: Vector2, tint: Color = Color(0.45, 0.8, 1.0)) -> void:
 	var pc := iso(wp)
