@@ -116,7 +116,15 @@ var fcell := {}
 var wcell := {}
 var expl := PackedByteArray()
 var last_cell := -1
+var mm_dirty := false
+var mm_t := 0.0
 var e_max := PackedFloat32Array()
+var e_cd := PackedFloat32Array()
+var e_rng := PackedFloat32Array()
+var e_dmg := PackedFloat32Array()
+var e_acd := PackedFloat32Array()
+var eprojs: Array = []
+var boss_tex := {}
 var hover_e := -1
 var blk := {}  # 村の家など、床の上にある通れない物
 var vil_objs: Array = []
@@ -1115,6 +1123,8 @@ func _build_minimap_tex() -> void:
 		for x in MW:
 			if map[y * MW + x] != 1:
 				continue
+			if expl.size() == MW * MH and expl[y * MW + x] == 0:
+				continue
 			var edge := false
 			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 				var nx: int = x + d.x
@@ -1279,6 +1289,8 @@ func _reveal() -> void:
 				if expl[ni] == 0 and map[ni] == 0:
 					expl[ni] = 1
 					more.append(ni)
+	if not (newly.is_empty() and more.is_empty()):
+		mm_dirty = true
 	for idx in newly + more:
 		var c := Vector2i(idx % MW, idx / MW)
 		if fcell.has(idx):
@@ -1371,6 +1383,11 @@ func _build_enemies() -> void:
 	e_spd.resize(e_count)
 	e_ph.resize(e_count)
 	e_max.resize(e_count)
+	e_cd.resize(e_count)
+	e_rng.resize(e_count)
+	e_dmg.resize(e_count)
+	e_acd.resize(e_count)
+	eprojs.clear()
 	if mode == "cow":
 		mon_types = ["cow"]
 	elif mode == "ghost":
@@ -1404,6 +1421,10 @@ func _build_enemies() -> void:
 		e_face[placed] = rng.randf() * TAU
 		e_ph[placed] = rng.randf() * 6.0
 		e_spd[placed] = float(mt["spd"]) * 1.2
+		e_rng[placed] = float(mt["rng"])
+		e_acd[placed] = float(mt["cd"])
+		e_cd[placed] = rng.randf_range(0.2, 1.0)
+		e_dmg[placed] = (float(mt["dmg"][0]) + float(mt["dmg"][1])) * 0.5 * 0.35 * (1.0 + 0.07 * float(area_lvl - 1)) * Areas.DDMG[diff] * (2.2 if mode == "ghost" else 1.0)
 		e_hp[placed] = float(mt["hp"]) * (1.0 + 0.16 * float(area_lvl - 1)) * Areas.DHP[diff]
 		if mode == "cow":
 			e_hp[placed] *= 1.2
@@ -1796,6 +1817,11 @@ func _process(dt: float) -> void:
 			ptarget = g
 			moving = true
 	_reveal()
+	mm_t -= dt
+	if mm_dirty and mm_t <= 0.0:
+		mm_dirty = false
+		mm_t = 0.5
+		_build_minimap_tex()
 	_update_dark(dt)
 	_update_portal(dt)
 	_update_gate(dt)
@@ -2066,7 +2092,17 @@ func _update_enemies(dt: float) -> void:
 			if e_slow[i] > 0.0:
 				e_slow[i] -= sdt
 				sp *= 0.35
-			if l2 < a2 and l2 > 0.6:
+			e_cd[i] = maxf(0.0, e_cd[i] - sdt)
+			var er: float = e_rng[i]
+			if er > 0.0 and l2 < er * er * 0.72 and l2 < a2:
+				# 遠距離の敵：間合いで止まって弾を撃つ（ブラウザ版の射手・呪術師など）
+				e_face[i] = d.angle()
+				e_mv[i] = 2 if e_cd[i] > e_acd[i] - 0.3 else 0
+				if e_cd[i] <= 0.0 and not _in_village():
+					e_cd[i] = e_acd[i]
+					var l0 := sqrt(l2)
+					eprojs.append({"p": p, "v": d / maxf(l0, 0.01) * 9.0, "life": er / 9.0 + 0.6, "dmg": e_dmg[i] * 1.2, "t": e_type[i]})
+			elif l2 < a2 and l2 > 0.6:
 				var l := sqrt(l2)
 				var nx := p.x + d.x / l * sp * sdt
 				var ny := p.y + d.y / l * sp * sdt
@@ -2078,11 +2114,29 @@ func _update_enemies(dt: float) -> void:
 				e_face[i] = d.angle()
 				e_mv[i] = 1
 			elif l2 <= 0.6:
+				# 近接の敵：攻撃間隔ごとに一撃（ブラウザ版と同じく「振りかぶって殴る」）
 				e_face[i] = d.angle()
-				e_mv[i] = 2
-				php = maxf(0.0, php - (6.6 if mode == "ghost" else 3.0) * def_k * sdt)
+				e_mv[i] = 2 if e_cd[i] > e_acd[i] - 0.3 else 0
+				if e_cd[i] <= 0.0:
+					e_cd[i] = e_acd[i]
+					php = maxf(0.0, php - e_dmg[i] * def_k)
+					flash = maxf(flash, 0.05)
 		i += ENEMY_SLICES
 	slice = (slice + 1) % ENEMY_SLICES
+	# 敵の弾
+	var pi := eprojs.size() - 1
+	while pi >= 0:
+		var pr: Dictionary = eprojs[pi]
+		pr["p"] += pr["v"] * dt
+		pr["life"] -= dt
+		var gone: bool = pr["life"] <= 0.0 or not walkable(pr["p"].x, pr["p"].y)
+		if not gone and pr["p"].distance_to(ppos) < 0.55:
+			php = maxf(0.0, php - float(pr["dmg"]) * def_k)
+			flash = maxf(flash, 0.08)
+			gone = true
+		if gone:
+			eprojs.remove_at(pi)
+		pi -= 1
 	if php <= 0.0:
 		php = pmaxhp
 		ppos = ppos
@@ -2255,6 +2309,18 @@ func draw_actors(n: Node2D) -> void:
 	Heroes.draw(n, cls, c + Vector2(0, -lift), face, t_total, swing_t / 0.25 if swing_t > 0.0 else 0.0, moving, acol, wcol)
 	_draw_enemies(n, false)
 	_draw_village(n, false)
+	for pr in eprojs:
+		var pp: Vector2 = iso(pr["p"]) + Vector2(0, -22)
+		var tn: String = mon_types[pr["t"]]
+		if tn == "archer":
+			var dv: Vector2 = (iso(pr["p"] + pr["v"] * 0.05) - iso(pr["p"])).normalized()
+			n.draw_line(pp - dv * 12.0, pp + dv * 6.0, Color(0.75, 0.62, 0.4), 2.0)
+			n.draw_line(pp + dv * 3.0, pp + dv * 7.0, Color(0.85, 0.85, 0.9), 3.0)
+		else:
+			var pc := Color(0.7, 0.4, 1.0) if (tn == "mage" or tn == "hexer" or tn == "necro" or tn == "necrolord") else (Color(0.5, 0.8, 1.0) if tn.begins_with("frost") else Color(1.0, 0.5, 0.2))
+			n.draw_circle(pp, 13.0, Color(pc.r, pc.g, pc.b, 0.22))
+			n.draw_circle(pp, 6.5, Color(pc.r, pc.g, pc.b, 0.75))
+			n.draw_circle(pp, 3.0, Color(1, 1, 1, 0.95))
 	# 飛び道具
 	for p in projs:
 		var pc2 := iso(p["p"]) + Vector2(0, -16)
@@ -2627,6 +2693,21 @@ func hud_tex(k: String) -> Texture2D:
 	hud_cache[k] = tx
 	return tx
 
+func _boss_tex() -> Texture2D:
+	if boss_tex.has(floor_no):
+		return boss_tex[floor_no]
+	var path := "res://assets/boss/b%d.webp" % floor_no
+	var tx: Texture2D = null
+	if ResourceLoader.exists(path):
+		tx = load(path)
+	if tx == null:
+		var im := Image.load_from_file(path)
+		if im != null:
+			tx = ImageTexture.create_from_image(im)
+	boss_tex.clear()  # 1階層ぶんだけ持つ（大きい絵なので）
+	boss_tex[floor_no] = tx
+	return tx
+
 func _mon_tex(t: String) -> Texture2D:
 	if mon_tex.has(t):
 		return mon_tex[t]
@@ -2730,6 +2811,34 @@ func _draw_boss(n: Node2D, font: Font) -> void:
 		n.draw_circle(Vector2.ZERO, 5.0 * 45.25, Color(1.0, 0.2, 0.1, 0.18 + 0.12 * sin(t_total * 20.0)))
 		n.draw_arc(Vector2.ZERO, 5.0 * 45.25, 0.0, TAU, 64, Color(1.0, 0.3, 0.1, 0.9), 3.0)
 		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var btx: Texture2D = _boss_tex()
+	if btx != null and mode == "":
+		var bd2: Vector2 = ppos - boss["p"]
+		var dd: int = posmod(int(round(bd2.angle() / (PI / 4.0))), 8)
+		var bf := 2 if boss["tele"] > 0.0 else (int(fposmod(t_total * 3.0, 2.0)) if bd2.length() > 1.8 and bd2.length() < 16.0 else 0)
+		n.draw_texture_rect_region(btx, Rect2(bc + Vector2(-320.0, -512.0) * 0.77, Vector2(640.0, 640.0) * 0.77), Rect2(float(bf) * 640.0, float(dd) * 640.0, 640.0, 640.0))
+		n.draw_rect(Rect2(bc + Vector2(-87.0, -273.0), Vector2(174.0, 7.0)), Color(0.05, 0.03, 0.03))
+		n.draw_rect(Rect2(bc + Vector2(-87.0, -273.0), Vector2(174.0 * clampf(boss["hp"] / boss["max"], 0.0, 1.0), 7.0)), Color(0.82, 0.14, 0.1))
+		var nm2: String = boss["name"]
+		var nw2 := font.get_string_size(nm2, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+		n.draw_string_outline(font, bc + Vector2(-nw2 * 0.5, -282.0), nm2, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 4, Color(0, 0, 0, 0.85))
+		n.draw_string(font, bc + Vector2(-nw2 * 0.5, -282.0), nm2, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1.0, 0.8, 0.4))
+		return
+	if mode != "":
+		# 牛王・車掌：その種類の絵を大きく描く
+		var stx := _mon_tex("cow" if mode == "cow" else "wraith")
+		if stx != null:
+			var sd: Vector2 = ppos - boss["p"]
+			var sdd: int = posmod(int(round(sd.angle() / (PI / 4.0))), 8)
+			var sf := 7 if boss["tele"] > 0.0 else int(fposmod(t_total * 6.7, 6.0))
+			var bs := 2.4 * 0.77
+			n.draw_texture_rect_region(stx, Rect2(bc + Vector2(-80.0, -124.8) * bs, Vector2(160.0, 160.0) * bs), Rect2(float(sf) * 160.0, float(sdd) * 160.0, 160.0, 160.0), Color(1.0, 0.85, 0.5) if mode == "cow" else Color(0.7, 1.0, 0.9))
+			n.draw_rect(Rect2(bc + Vector2(-60.0, -190.0), Vector2(120.0, 7.0)), Color(0.05, 0.03, 0.03))
+			n.draw_rect(Rect2(bc + Vector2(-60.0, -190.0), Vector2(120.0 * clampf(boss["hp"] / boss["max"], 0.0, 1.0), 7.0)), Color(0.82, 0.14, 0.1))
+			var nm3: String = boss["name"]
+			var nw3 := font.get_string_size(nm3, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+			n.draw_string(font, bc + Vector2(-nw3 * 0.5, -198.0), nm3, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1.0, 0.8, 0.4))
+			return
 	n.draw_set_transform(bc, 0.0, Vector2(1.0, 0.42))
 	n.draw_circle(Vector2.ZERO, 34.0, Color(0, 0, 0, 0.5))
 	n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
