@@ -860,6 +860,7 @@ func _ready() -> void:
 		recalc()
 		php = pmaxhp
 		pmp = pmaxmp
+		_merc_spawn_all()
 	if sv.is_empty():
 		bag[0] = Items.make_scroll()
 		bag[1] = Items.make_scroll()
@@ -1099,7 +1100,20 @@ func _spawn_npcs() -> void:
 	for l in VilData.LAY:
 		var wp: Vector2 = c + Vector2(float(l[1]), float(l[2]))
 		var m: Array = VilData.META[l[0]]
-		vil_objs.append({"i": int(l[0]), "p": wp, "k": wp.x + wp.y, "ax": float(m[0]), "ay": float(m[1]), "kind": String(l[3])})
+		var vo := {"i": int(l[0]), "p": wp, "k": wp.x + wp.y, "ax": float(m[0]), "ay": float(m[1]), "kind": String(l[3])}
+		if String(l[3]) == "npc":
+			vo["home"] = wp
+			vo["cur"] = wp
+			vo["tgt"] = wp
+			vo["wt"] = rng.randf_range(0.5, 6.0)
+			vo["fl"] = false
+			vo["stp"] = 0.0
+			vo["walk"] = false
+			vo["link"] = -1
+			for ni in npcs.size():
+				if Vector2(npcs[ni]["p"]).distance_to(wp) < 0.2:
+					vo["link"] = ni
+		vil_objs.append(vo)
 		var kind: String = l[3]
 		if kind == "lamp":
 			vil_lights.append([wp, 170.0, Color(1.0, 0.67, 0.31, 0.8), 60.0])
@@ -1139,6 +1153,67 @@ func _vil_tex(i: int) -> Texture2D:
 	vil_tex[i] = tx
 	return tx
 
+var vnpc_sort := 0.0
+
+## 村人の歩行：しばらく立ち止まって息をし、やがて近くの別の場所へ歩いていく（歩く間だけ体が弾み、向きが変わる）
+func _update_vil_npcs(dt: float) -> void:
+	if mode != "" or vil_objs.is_empty():
+		return
+	var moved := false
+	for o in vil_objs:
+		if String(o["kind"]) != "npc":
+			continue
+		var cur: Vector2 = o["cur"]
+		var near_p := cur.distance_to(ppos) < 3.0
+		if near_p:
+			# 話しかけられそうなら立ち止まって主人公の方を向く
+			o["walk"] = false
+			var sd := iso(ppos).x - iso(cur).x
+			if absf(sd) > 4.0:
+				o["fl"] = sd < 0.0
+			o["wt"] = maxf(float(o["wt"]), 0.8)
+		elif bool(o["walk"]):
+			var tg: Vector2 = o["tgt"]
+			var dv := tg - cur
+			var dl := dv.length()
+			var stp := 0.95 * dt
+			if dl <= stp + 0.05:
+				o["cur"] = tg
+				o["walk"] = false
+				o["wt"] = rng.randf_range(3.0, 9.0)
+			else:
+				var nx := cur + dv / dl * stp
+				if walkable(nx.x, nx.y):
+					o["cur"] = nx
+					o["stp"] = float(o["stp"]) + dt * 8.0
+					var sdx := iso(tg).x - iso(cur).x
+					if absf(sdx) > 0.5:
+						o["fl"] = sdx < 0.0
+					moved = true
+				else:
+					o["walk"] = false
+					o["wt"] = 1.0
+		else:
+			o["wt"] = float(o["wt"]) - dt
+			if float(o["wt"]) <= 0.0:
+				var h: Vector2 = o["home"]
+				var cand := h + Vector2(rng.randf_range(-3.0, 3.0), rng.randf_range(-3.0, 3.0))
+				if walkable(cand.x, cand.y) and cand.distance_to(cur) > 1.0 and _los(cur, cand):
+					o["tgt"] = cand
+					o["walk"] = true
+				else:
+					o["wt"] = 0.5
+		var c2: Vector2 = o["cur"]
+		o["k"] = c2.x + c2.y
+		var lk: int = int(o["link"])
+		if lk >= 0 and lk < npcs.size():
+			npcs[lk]["p"] = c2
+	if moved:
+		vnpc_sort -= dt
+		if vnpc_sort <= 0.0:
+			vnpc_sort = 0.4
+			vil_objs.sort_custom(func(a, b): return a["k"] < b["k"])
+
 func _draw_village(n: Node2D, behind: bool) -> void:
 	if mode != "":
 		return
@@ -1147,26 +1222,30 @@ func _draw_village(n: Node2D, behind: bool) -> void:
 		if (o["k"] < pk) != behind:
 			continue
 		var wp: Vector2 = o["p"]
+		if String(o["kind"]) == "npc":
+			wp = o["cur"]
 		if absf(wp.x - ppos.x) + absf(wp.y - ppos.y) > 44.0:
 			continue
 		var tx := _vil_tex(o["i"])
 		if tx != null:
 			var ok: String = o["kind"]
-			var ph: float = wp.x * 1.7 + wp.y * 0.9
+			var ph: float = Vector2(o["p"]).x * 1.7 + Vector2(o["p"]).y * 0.9
 			var base := iso(wp)
 			var rot := 0.0
 			var scl := Vector2.ONE
 			if ok == "npc":
-				# 村人：ゆっくり歩き回り、息づかいで体が揺れる。ときどき立ち止まる
-				var wv := sin(t_total * 0.35 + ph)
-				var mv := clampf(wv * 3.0, -1.0, 1.0)
-				var wo := Vector2(sin(t_total * 0.31 + ph) * 0.55, cos(t_total * 0.23 + ph * 1.3) * 0.4) * absf(mv)
-				if walkable(wp.x + wo.x, wp.y + wo.y):
-					base = iso(wp + wo)
+				var cp: Vector2 = o["cur"]
+				base = iso(cp)
 				var br := sin(t_total * 1.9 + ph)
-				scl = Vector2(1.0 - 0.006 * br, 1.0 + 0.014 * br)
-				rot = 0.012 * sin(t_total * 0.9 + ph * 2.0) + (0.025 * sin(t_total * 6.0) * absf(mv) if absf(wv) > 0.34 else 0.0)
-				base.y -= absf(sin(t_total * 6.0)) * 1.6 * absf(mv) if absf(wv) > 0.34 else 0.0
+				if bool(o["walk"]):
+					var sp := float(o["stp"])
+					base.y -= absf(sin(sp)) * 2.6
+					rot = 0.035 * sin(sp)
+					scl = Vector2(1.0, 1.0 + 0.012 * sin(sp * 2.0))
+				else:
+					scl = Vector2(1.0 - 0.005 * br, 1.0 + 0.012 * br)
+				if bool(o["fl"]):
+					scl.x = -scl.x
 			elif ok == "coach" or ok == "cart":
 				# 馬車：馬が足踏みして車体がわずかに揺れる
 				base.y += sin(t_total * 2.3 + ph) * 0.9
@@ -1176,6 +1255,18 @@ func _draw_village(n: Node2D, behind: bool) -> void:
 				rot = 0.03 * sin(t_total * 1.7 + ph) + 0.012 * sin(t_total * 3.9 + ph)
 			elif ok == "dead" or ok == "deadtree":
 				rot = 0.006 * sin(t_total * 0.8 + ph)
+			if ok == "npc" and scl.x < 0.0:
+				# 名前の文字が絵に入っているので、文字は反転させず体だけ左右反転する
+				var tw: float = tx.get_width()
+				var th: float = tx.get_height()
+				var cut: float = float({215: 24, 216: 24, 217: 26, 218: 30, 219: 30}.get(int(o["i"]), 26))
+				var anc := Vector2(o["ax"], o["ay"])
+				n.draw_set_transform(iso(Vector2(o["cur"])), 0.0, Vector2.ONE)
+				n.draw_texture_rect_region(tx, Rect2(-anc, Vector2(tw, cut)), Rect2(0, 0, tw, cut))
+				n.draw_set_transform(base, rot, scl)
+				n.draw_texture_rect_region(tx, Rect2(-anc + Vector2(0, cut), Vector2(tw, th - cut)), Rect2(0, cut, tw, th - cut))
+				n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+				continue
 			n.draw_set_transform(base, rot, scl)
 			if VilData.HI.has(o["i"]):
 				var sz: Vector2 = Vector2(VilData.META[o["i"]][2], VilData.META[o["i"]][3])
@@ -5638,6 +5729,7 @@ func _process(dt: float) -> void:
 	_update_effects(dt)
 	_update_enemies(dt)
 	_update_mercs(dt)
+	_update_vil_npcs(dt)
 	_update_pet(dt)
 	_update_auto_manage(dt)
 	if v25_on:
