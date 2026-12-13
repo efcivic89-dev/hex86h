@@ -212,7 +212,7 @@ var chests_n := 0         # 開けた宝箱の数（クエスト用）
 const HELP := [["左クリック", "移動 ／ 敵を攻撃 ／ 村人・倉庫・ワープポイントを使う（長押しで移動し続ける）"], ["右クリック", "右ボタンの技を使う"], ["E", "もう一つの技を使う"],
 	["F1〜F7", "技を右ボタンに登録（能力・技の画面で行をクリックしても同じ）"], ["1〜4 ／ Q ／ W", "ベルトのポーション（1生命・2マナ・3活力・4大生命。Q=生命 W=マナ）"],
 	["I ／ C ／ S", "持ち物 ／ 能力 ／ 技"], ["X", "武器セットの切替（持ち物で Shift+クリックで予備に装備）"], ["T", "タウンポータルの巻物を使う"], ["G", "切符を使う（牛の牧場）"],
-	["Tab", "職業の切替"], ["Esc", "画面を閉じる ／ 一時停止"], ["H", "この操作方法"], ["F9", "FPS などの表示"]]
+	["Esc", "画面を閉じる ／ 一時停止"], ["H", "この操作方法"], ["F9", "FPS などの表示"]]
 var cave_exit := Vector2.ZERO  # 洞窟の出口（入った場所）
 var cave_armed := false        # 出口から一度離れたら有効
 var cave_lock := false         # 洞窟から出た直後、入口から離れるまで再突入しない
@@ -235,6 +235,13 @@ var mus_boss := false
 var ills: Array = []      # 恐怖の幻影（近づいてきて消える影）
 var dread_t := 0.0
 var dk_cd := 0.0          # 暗闇を次に使えるまで
+var title_open := false    # タイトル画面
+var title_pick := false    # 職業えらび
+var title_sv := {}         # 続きから用のセーブの要約
+const CLS_DESC := {"warrior": "近接戦のスペシャリスト。高い生命力と防御で最前線に立ち、剣・斧・鎚と盾で敵の群れを薙ぎ払う。", "mage": "火・氷・雷を操る遠距離の魔法使い。杖やワンドの魔力弾と強力な魔法、瞬間移動と魔力の盾で身を守る。",
+	"healer": "癒しと聖なる光の使い手。笏と盾で戦いながら自らを回復し、聖域や裁きの光で敵を浄化する。", "archer": "弓・弩で遠くから敵を射抜く狩人。連射と爆裂矢、矢の雨で群れを殲滅し、後方跳躍で距離を保つ。",
+	"assassin": "短剣と素早さで急所を突く暗殺者。会心と毒、影渡りの瞬間移動と手裏剣で敵を翻弄する。", "necromancer": "死者を従える闇の術士。倒した敵の死体を蘇らせて従者にし、骨の槍と呪いで戦う。死体が多いほど強くなる。",
+	"warlock": "禁断の魔術に手を染めた術士。地獄の業火・悪魔との契約・虚無の呪詛の三系統を操り、血と引き換えに圧倒的な力を得る。"}
 var traps: Array = []     # 罠 {p, k(F=炎 S=棘 G=毒霧), s, st, fired}
 var decals: Array = []    # 血痕 {p, r, a, s}
 var maoes: Array = []  # 敵の範囲攻撃（隕石・毒液・地割れ）：予告のあと落ちる
@@ -578,6 +585,12 @@ func _ready() -> void:
 	if sv.is_empty():
 		bag[0] = Items.make_scroll()
 		bag[1] = Items.make_scroll()
+	if not testing or test_ui == "title" or test_ui == "pick":
+		title_open = true
+		title_pick = test_ui == "pick"
+		title_sv = {"cls": cls, "lvl": plvl, "floor": floor_no} if not sv.is_empty() else {}
+		if snd != null:
+			snd.set_mood("title")
 	if cloud != null and not testing:
 		cloud.auto_login()
 	if test_ui == "cloud":
@@ -3559,6 +3572,11 @@ func _touch_update() -> void:
 			_touch_skill(sl)
 
 func _unhandled_input(ev: InputEvent) -> void:
+	if title_open:
+		if (ev is InputEventMouseButton and ev.pressed) or (ev is InputEventScreenTouch and ev.pressed):
+			_title_click(ev.position)
+		get_viewport().set_input_as_handled()
+		return
 	if (pause_open or help_open) and ((ev is InputEventMouseButton and ev.pressed) or (ev is InputEventScreenTouch and ev.pressed)):
 		_pause_click(ev.position)
 		get_viewport().set_input_as_handled()
@@ -3620,11 +3638,11 @@ func _unhandled_input(ev: InputEvent) -> void:
 				elif fi < fids.size():
 					msg_text = "%s はレベル %d で覚える" % [SkData.SK[fids[fi]]["n"], int(SkData.SK[fids[fi]]["req"])]
 					msg_t = 2.0
-			else:
+			elif dbg_hud or testing:
 				set_class(Heroes.ORDER[ev.keycode - KEY_F1])
 		elif ev.keycode == KEY_F9:
 			dbg_hud = not dbg_hud
-		elif ev.keycode == KEY_TAB:
+		elif ev.keycode == KEY_TAB and (dbg_hud or testing):
 			set_class(Heroes.ORDER[(Heroes.ORDER.find(cls) + 1) % Heroes.ORDER.size()])
 		elif ev.keycode >= KEY_1 and ev.keycode <= KEY_4:
 			drink_pot(POT_T[ev.keycode - KEY_1])
@@ -3658,6 +3676,73 @@ func _set_mult(m: int) -> void:
 	_build_enemies()
 
 # ---------- 更新 ----------
+func title_btn(k: int) -> Rect2:
+	var vs := get_viewport().get_visible_rect().size
+	return Rect2(vs.x * 0.5 + 60.0, 250.0 + float(k) * 62.0, 380.0, 50.0)
+
+func title_card(k: int) -> Rect2:
+	var vs := get_viewport().get_visible_rect().size
+	return Rect2(vs.x * 0.5 - 616.0 + float(k) * 177.0, 150.0, 170.0, 440.0)
+
+## 新しい冒険：レベル1・初期装備・金貨100でその職業を始める（ブラウザ版 newPlayer）
+func new_game(c: String) -> void:
+	diff = 0
+	plvl = 1
+	pxp = 0.0
+	gold = 100
+	pots = {"hp": 3, "mp": 1, "rj": 0, "big": 0}
+	bonus_vit = 0
+	bonus_str = 0
+	bonus_dex = 0
+	bonus_ene = 0
+	stat_pts = 0
+	skill_pts = 0
+	sk_lv = {}
+	bufs = {}
+	aura = ""
+	qs = {}
+	wps = {1: true}
+	kills = 0
+	picks = 0
+	sp_kills = 0
+	chests_n = 0
+	tickets = 0
+	eq = {}
+	alt = {}
+	sw = 0
+	sold = []
+	eq_cls = ""
+	bag.fill(null)
+	stash.fill(null)
+	mode = ""
+	set_class(c)
+	bag[0] = Items.make_scroll()
+	bag[1] = Items.make_scroll()
+	enter_floor(1)
+	msg_text = "左クリック: 移動・攻撃 ／ 右クリック: 技 ／ X: 武器セット切替　（H: 操作方法）"
+	msg_t = 5.0
+
+func _title_click(p: Vector2) -> void:
+	if help_open:
+		help_open = false
+		return
+	if title_pick:
+		for k in Heroes.ORDER.size():
+			if title_card(k).has_point(p):
+				title_open = false
+				title_pick = false
+				new_game(Heroes.ORDER[k])
+				return
+		if p.y > 610.0:
+			title_pick = false
+		return
+	if title_btn(0).has_point(p):
+		title_pick = true
+	elif title_btn(1).has_point(p) and not title_sv.is_empty():
+		title_open = false
+	elif title_btn(2).has_point(p):
+		help_open = true
+
 func pause_btn(k: int) -> Rect2:
 	var vs := get_viewport().get_visible_rect().size
 	return Rect2(vs.x * 0.5 - 150.0, 250.0 + float(k) * 52.0, 300.0, 42.0)
@@ -3677,13 +3762,19 @@ func _pause_click(p: Vector2) -> void:
 		var mb := AudioServer.get_bus_index("Master")
 		AudioServer.set_bus_mute(mb, not AudioServer.is_bus_mute(mb))
 	elif pause_btn(4).has_point(p):
+		# セーブしてタイトルへ
 		save_game(true)
-		msg_text = "セーブした"
-		msg_t = 2.0
 		pause_open = false
+		title_sv = {"cls": cls, "lvl": plvl, "floor": floor_no}
+		title_open = true
+		title_pick = false
+		if snd != null:
+			snd.set_mood("title")
 
 func _process(dt: float) -> void:
-	if pause_open or help_open:
+	if minimap != null:
+		minimap.visible = not title_open
+	if pause_open or help_open or title_open:
 		hover_pos = get_viewport().get_mouse_position()
 		hud.queue_redraw()
 		if testing:
@@ -6763,7 +6854,9 @@ class Hud extends Control:
 				draw_string_outline(font, Vector2(vs.x - 314.0, qy), qtx, HORIZONTAL_ALIGNMENT_RIGHT, 300.0, 12, 3, Color(0, 0, 0, 0.8))
 				draw_string(font, Vector2(vs.x - 314.0, qy), qtx, HORIZONTAL_ALIGNMENT_RIGHT, 300.0, 12, Color(0.5, 0.78, 0.54) if qp >= qn else Color(0.8, 0.75, 0.62))
 				qy += 17.0
-		if main.pause_open or main.help_open:
+		if main.title_open:
+			_title(font, vs)
+		if (main.pause_open or main.help_open) and not (main.title_open and not main.help_open):
 			draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, 0.62))
 			if main.help_open:
 				var hr := Rect2(vs.x * 0.5 - 380.0, 90.0, 760.0, 120.0 + float(main.HELP.size()) * 30.0)
@@ -6781,7 +6874,7 @@ class Hud extends Control:
 				draw_rect(pr2, Color(0.5, 0.38, 0.2), false, 3.0)
 				draw_string(font, pr2.position + Vector2(0, 50), "一時停止", HORIZONTAL_ALIGNMENT_CENTER, pr2.size.x, 26, Color(0.95, 0.8, 0.5))
 				var muted := AudioServer.is_bus_mute(AudioServer.get_bus_index("Master"))
-				var pn := ["ゲームに戻る", "操作方法", "全画面 ／ ウィンドウ 切替", "音: " + ("OFF" if muted else "ON"), "セーブして戻る"]
+				var pn := ["ゲームに戻る", "操作方法", "全画面 ／ ウィンドウ 切替", "音: " + ("OFF" if muted else "ON"), "セーブしてタイトルへ"]
 				for pk in 5:
 					var pb: Rect2 = main.pause_btn(pk)
 					var hov: bool = pb.has_point(main.hover_pos)
@@ -6807,7 +6900,7 @@ class Hud extends Control:
 			albl = "幽冥の線路"
 		draw_string_outline(font, Vector2(vs.x - 314.0, 196.0), albl, HORIZONTAL_ALIGNMENT_RIGHT, 300.0, 14, 4, Color(0, 0, 0, 0.8))
 		draw_string(font, Vector2(vs.x - 314.0, 196.0), albl, HORIZONTAL_ALIGNMENT_RIGHT, 300.0, 14, Color(0.64, 0.6, 0.5))
-		var panel_up: bool = main.inv_open or main.quest_open or main.char_open or main.wp_open or main.pause_open or main.help_open
+		var panel_up: bool = main.inv_open or main.quest_open or main.char_open or main.wp_open or main.pause_open or main.help_open or main.title_open
 		if main.banner_t > 0.0 and not panel_up:
 			var al: float = minf(1.0, main.banner_t)
 			var bt := "ACT%d　%s" % [ar[0], ar[1]]
@@ -6984,6 +7077,46 @@ class Hud extends Control:
 			draw_rect(br, Color(0.16, 0.11, 0.07))
 			draw_rect(br, Color(0.6, 0.45, 0.22), false, 2.0)
 			draw_string(font, br.position + Vector2(0, 26), names[k], HORIZONTAL_ALIGNMENT_CENTER, br.size.x, 16, Color(0.95, 0.88, 0.7))
+	## タイトル画面と職業えらび（ブラウザ版 showTitle / showClassSelect）
+	func _title(font: Font, vs: Vector2) -> void:
+		draw_rect(Rect2(Vector2.ZERO, vs), Color(0.02, 0.012, 0.012, 0.93))
+		for q in 6:
+			draw_rect(Rect2(Vector2.ZERO, vs).grow(-float(q) * 30.0), Color(0.35, 0.05, 0.03, 0.05), false, 34.0)
+		var cx := vs.x * 0.5
+		if main.title_pick:
+			draw_string(font, Vector2(0, 80), "職業を選ぶ", HORIZONTAL_ALIGNMENT_CENTER, vs.x, 34, Color(0.95, 0.8, 0.45))
+			draw_string(font, Vector2(0, 116), "あとから変えることはできない。育てた技と装備は職業ごと", HORIZONTAL_ALIGNMENT_CENTER, vs.x, 14, Color(0.7, 0.64, 0.52))
+			for k in Heroes.ORDER.size():
+				var c: String = Heroes.ORDER[k]
+				var r: Rect2 = main.title_card(k)
+				var hov: bool = r.has_point(main.hover_pos)
+				draw_rect(r, Color(0.13, 0.09, 0.06) if hov else Color(0.07, 0.05, 0.04))
+				draw_rect(r, Color(0.95, 0.78, 0.4) if hov else Color(0.45, 0.34, 0.18), false, 2.0)
+				var tx: Texture2D = Heroes.sheet(c)
+				if tx != null:
+					draw_texture_rect_region(tx, Rect2(r.position + Vector2(25, 6), Vector2(120, 160)), Rect2(0, 0, 192, 256))
+				draw_string(font, r.position + Vector2(0, 196), String(Heroes.CLASSES[c]["name"]), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 20, Color(1.0, 0.88, 0.55))
+				var desc: String = main.CLS_DESC.get(c, "")
+				draw_multiline_string(font, r.position + Vector2(10, 224), desc, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 20.0, 12, 12, Color(0.8, 0.76, 0.66))
+			draw_string(font, Vector2(0, 640), "← もどる（ここをクリック）", HORIZONTAL_ALIGNMENT_CENTER, vs.x, 14, Color(0.6, 0.56, 0.48))
+			return
+		draw_string_outline(font, Vector2(cx - 520.0, 300), "墜ちた聖域", HORIZONTAL_ALIGNMENT_CENTER, 520, 66, 10, Color(0.25, 0.02, 0.02, 0.9))
+		draw_string(font, Vector2(cx - 520.0, 300), "墜ちた聖域", HORIZONTAL_ALIGNMENT_CENTER, 520, 66, Color(0.93, 0.78, 0.45))
+		draw_string(font, Vector2(cx - 520.0, 340), "S A N C T U A R Y", HORIZONTAL_ALIGNMENT_CENTER, 520, 18, Color(0.62, 0.5, 0.3))
+		draw_string(font, Vector2(cx - 520.0, 400), "地下墓所の底で、堕天の魔王が目を覚ました。", HORIZONTAL_ALIGNMENT_CENTER, 520, 15, Color(0.8, 0.74, 0.62))
+		draw_string(font, Vector2(cx - 520.0, 424), "魔物を斬り、伝説の装備を手にせよ。", HORIZONTAL_ALIGNMENT_CENTER, 520, 15, Color(0.8, 0.74, 0.62))
+		var sv: Dictionary = main.title_sv
+		var names := ["新しい冒険をはじめる", "続きから" if sv.is_empty() else "続きから（%s Lv%d・第%d層）" % [String(Heroes.CLASSES[sv["cls"]]["name"]), int(sv["lvl"]), int(sv["floor"])], "操作方法"]
+		for k in 3:
+			var b: Rect2 = main.title_btn(k)
+			var off: bool = k == 1 and sv.is_empty()
+			var hov2: bool = b.has_point(main.hover_pos) and not off
+			draw_rect(b, Color(0.3, 0.2, 0.08) if hov2 else (Color(0.2, 0.13, 0.06) if k == 0 else Color(0.1, 0.075, 0.055)))
+			draw_rect(b, Color(0.95, 0.78, 0.4) if hov2 else (Color(0.25, 0.2, 0.14) if off else Color(0.55, 0.42, 0.22)), false, 2.0)
+			draw_string(font, b.position + Vector2(0, 32), names[k], HORIZONTAL_ALIGNMENT_CENTER, b.size.x, 17, Color(0.4, 0.36, 0.3) if off else Color(0.97, 0.9, 0.72))
+		if main.help_open:
+			draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, 0.7))
+
 	func _cell(font: Font, r: Rect2, it, ph: String) -> void:
 		draw_rect(r, Color(0.09, 0.07, 0.055))
 		if it != null:
