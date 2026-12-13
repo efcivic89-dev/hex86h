@@ -6,6 +6,7 @@ extends Node2D
 ##        F1〜F7 / Tab=職業切替  1〜0=敵の倍率(×1〜×10)
 
 const Heroes = preload("res://heroes.gd")
+const SkTree = preload("res://sktree.gd")
 const Items = preload("res://items.gd")
 const Areas = preload("res://areas.gd")
 const Cloud = preload("res://cloud.gd")
@@ -6895,9 +6896,71 @@ func char_stat_btn(i: int) -> Rect2:
 	var c := char_stat_card(i)
 	return Rect2(c.end.x - 30.0, c.position.y + 5.0, 24.0, 22.0)
 
+var sk_lay_cls := ""
+var sk_lay: Array = []     # [{n, col, ids}] 段ごとの並び
+var sk_pos: Dictionary = {}  # id → [col, row]
+var sk_cols := 1
+var sk_rows := 1
+
+func _sk_layout() -> void:
+	if sk_lay_cls == cls and not sk_lay.is_empty():
+		return
+	sk_lay_cls = cls
+	sk_lay = []
+	sk_pos = {}
+	var have: Array = sk_ids()
+	var used := {}
+	for g in SkTree.ROWS.get(cls, []):
+		var ids: Array = []
+		for id in g[1]:
+			if have.has(id) and not used.has(id):
+				ids.append(id)
+				used[id] = true
+		var gk := 0
+		while gk < ids.size():
+			sk_lay.append({"n": g[0] if gk == 0 else String(g[0]) + " ②", "ids": ids.slice(gk, gk + 6)})
+			gk += 6
+	var extra: Array = []
+	for id in have:
+		if not used.has(id):
+			extra.append(id)
+	var k := 0
+	while k < extra.size():
+		sk_lay.append({"n": "上級技" if k == 0 else "上級技 ②", "ids": extra.slice(k, k + 6)})
+		k += 6
+	sk_cols = sk_lay.size()
+	sk_rows = 1
+	for ci in sk_lay.size():
+		var ids2: Array = sk_lay[ci]["ids"]
+		sk_rows = maxi(sk_rows, ids2.size())
+		for ri in ids2.size():
+			sk_pos[ids2[ri]] = [ci, ri]
+
+func sk_col_w() -> float:
+	_sk_layout()
+	return minf(92.0, 548.0 / float(maxi(1, sk_cols)))
+
+func sk_pitch() -> float:
+	_sk_layout()
+	return clampf(340.0 / float(maxi(1, sk_rows)), 46.0, 58.0)
+
 func char_sk_row(i: int) -> Rect2:
+	_sk_layout()
 	var pr := char_panel()
-	return Rect2(pr.position.x + 300.0 + float(i / 13) * 276.0, pr.position.y + 54.0 + float(i % 13) * 30.0, 268.0, 27.0)
+	var id: String = sk_ids()[i]
+	var cp: Array = sk_pos.get(id, [0, 0])
+	var w := sk_col_w()
+	var ph := sk_pitch()
+	return Rect2(pr.position.x + 302.0 + float(cp[0]) * w, pr.position.y + 78.0 + float(cp[1]) * ph, w - 4.0, ph - 2.0)
+
+func char_sk_icon(i: int) -> Rect2:
+	var r := char_sk_row(i)
+	var sz := minf(36.0, maxf(26.0, sk_pitch() - 22.0))
+	return Rect2(r.position.x + (r.size.x - sz) * 0.5, r.position.y + 2.0, sz, sz)
+
+func char_sk_plus(i: int) -> Rect2:
+	var ic := char_sk_icon(i)
+	return Rect2(ic.end.x - 10.0, ic.position.y - 6.0, 17.0, 17.0)
 
 func _char_mouse(p: Vector2, right: bool) -> void:
 	if not char_panel().has_point(p):
@@ -6912,7 +6975,7 @@ func _char_mouse(p: Vector2, right: bool) -> void:
 	for i in ids.size():
 		var r := char_sk_row(i)
 		if r.has_point(p):
-			if p.x > r.end.x - 30.0:
+			if char_sk_plus(i).has_point(p):
 				add_skill(ids[i])
 			elif sk_level(ids[i]) > 0 and sk_castable(ids[i]):
 				sk_right = ids[i]
@@ -8742,29 +8805,55 @@ class Hud extends Control:
 			draw_string(font, ir.position + Vector2(0, 16), String(info[i][1]), HORIZONTAL_ALIGNMENT_RIGHT, 128, 12, Color(0.97, 0.92, 0.8))
 		draw_line(o + Vector2(294, 14), o + Vector2(294, pr.size.y - 14), Color(0.3, 0.24, 0.14), 1.0)
 		draw_string(font, o + Vector2(300, 34), "技", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.95, 0.8, 0.5))
-		draw_string(font, o + Vector2(340, 34), "残り %d    行をクリック=右クリックの技にする　＋=レベルを上げる" % main.skill_pts, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.9, 0.4) if main.skill_pts > 0 else Color(0.6, 0.55, 0.45))
+		draw_string(font, o + Vector2(340, 34), "残り %d    アイコンをクリック=右クリックの技にする　＋=レベルを上げる" % main.skill_pts, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.9, 0.4) if main.skill_pts > 0 else Color(0.6, 0.55, 0.45))
 		var ids: Array = main.sk_ids()
 		var tipid := ""
+		main._sk_layout()
+		var cw: float = main.sk_col_w()
+		var ph: float = main.sk_pitch()
+		for gi in main.sk_lay.size():
+			var gx: float = o.x + 302.0 + float(gi) * cw
+			draw_string(font, Vector2(gx, o.y + 70.0), String(main.sk_lay[gi]["n"]), HORIZONTAL_ALIGNMENT_CENTER, cw - 4.0, 12, Color(0.9, 0.78, 0.5))
+			draw_line(Vector2(gx + 6.0, o.y + 74.0), Vector2(gx + cw - 10.0, o.y + 74.0), Color(0.35, 0.28, 0.16), 1.0)
+			if gi > 0:
+				draw_line(Vector2(gx - 2.0, o.y + 58.0), Vector2(gx - 2.0, pr.end.y - 52.0), Color(0.2, 0.16, 0.1), 1.0)
 		for i in ids.size():
 			var id: String = ids[i]
 			var r: Rect2 = main.char_sk_row(i)
+			var ic: Rect2 = main.char_sk_icon(i)
 			var S: Dictionary = main.SkData.SK[id]
 			var l: int = main.sk_level(id)
 			var open: bool = main.plvl >= int(S["req"])
 			var c: Color = main.sk_color(id)
-			draw_rect(r, Color(0.1, 0.08, 0.06) if l > 0 else Color(0.06, 0.05, 0.045))
+			var hv: bool = r.has_point(main.hover_pos)
+			# 同じ列の次のスキルへつなぐ線
+			var cp: Array = main.sk_pos[id]
+			var nxt = null
+			for k2 in ids.size():
+				var cp2: Array = main.sk_pos[ids[k2]]
+				if cp2[0] == cp[0] and cp2[1] == int(cp[1]) + 1:
+					nxt = k2
+			if nxt != null:
+				var ic2: Rect2 = main.char_sk_icon(nxt)
+				draw_line(Vector2(ic.get_center().x, ic.end.y), Vector2(ic.get_center().x, ic2.position.y), Color(c.r, c.g, c.b, 0.7) if l > 0 else Color(0.28, 0.23, 0.15), 2.0)
+			draw_rect(ic.grow(2.0), Color(0.04, 0.03, 0.025))
 			if l > 0:
-				draw_rect(Rect2(r.position + Vector2(r.size.y, r.size.y - 6.0), Vector2((r.size.x - r.size.y - 36.0) * clampf(float(l) / 20.0, 0.0, 1.0), 3)), Color(c.r, c.g, c.b, 0.85))
-			draw_rect(Rect2(r.position, Vector2(3, r.size.y)), c if open else Color(0.25, 0.22, 0.18))
-			draw_rect(r, Color(0.9, 0.5, 0.35) if id == main.sk_right else (Color(0.5, 0.4, 0.22) if r.has_point(main.hover_pos) else Color(0.3, 0.25, 0.17)), false, 1.5)
-			_skico(Rect2(r.position + Vector2(2, 2), Vector2(r.size.y - 4.0, r.size.y - 4.0)), id, Color(1, 1, 1) if l > 0 else Color(0.4, 0.4, 0.42))
-			draw_string(font, r.position + Vector2(28, 19), String(S["n"]), HORIZONTAL_ALIGNMENT_LEFT, 150, 13, Color(0.95, 0.9, 0.8) if open else Color(0.45, 0.42, 0.38))
-			draw_string(font, r.position + Vector2(176, 19), ("Lv %d" % l) if open else ("要Lv%d" % int(S["req"])), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.9, 0.5) if l > 0 else Color(0.5, 0.46, 0.4))
+				draw_rect(ic.grow(5.0), Color(c.r, c.g, c.b, 0.13 + (0.1 if hv else 0.0)))
+			_skico(ic, id, Color(1, 1, 1) if (l > 0 or open) else Color(0.35, 0.35, 0.38))
+			var bc := Color(0.9, 0.5, 0.35) if id == main.sk_right else (Color(c.r, c.g, c.b, 0.9) if l > 0 else (Color(0.55, 0.44, 0.24) if hv else Color(0.3, 0.25, 0.17)))
+			draw_rect(ic.grow(2.0), bc, false, 2.0 if id == main.sk_right else 1.5)
+			if not open:
+				draw_rect(ic, Color(0, 0, 0, 0.5))
+			draw_string(font, Vector2(r.position.x, ic.end.y + 12.0), String(S["n"]), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 9, Color(0.95, 0.9, 0.8) if open else Color(0.45, 0.42, 0.38))
+			var lt := ("Lv%d" % l) if open else ("要Lv%d" % int(S["req"]))
+			draw_rect(Rect2(ic.position + Vector2(0, ic.size.y - 11.0), Vector2(ic.size.x, 11.0)), Color(0, 0, 0, 0.7))
+			draw_string(font, Vector2(ic.position.x, ic.end.y - 2.0), lt, HORIZONTAL_ALIGNMENT_CENTER, ic.size.x, 9, Color(1.0, 0.92, 0.5) if l > 0 else Color(0.7, 0.62, 0.5))
 			var can: bool = open and main.skill_pts > 0 and l < 20
-			var pb := Rect2(r.end.x - 28.0, r.position.y + 3.0, 24.0, 23.0)
-			draw_rect(pb, Color(0.3, 0.22, 0.1) if can else Color(0.1, 0.09, 0.07))
-			draw_string(font, pb.position + Vector2(6, 17), "+", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(1.0, 0.9, 0.5) if can else Color(0.35, 0.32, 0.28))
-			if r.has_point(main.hover_pos):
+			var pb: Rect2 = main.char_sk_plus(i)
+			draw_rect(pb, Color(0.35, 0.25, 0.08) if can else Color(0.1, 0.09, 0.07))
+			draw_rect(pb, Color(1.0, 0.85, 0.4) if can else Color(0.3, 0.26, 0.2), false, 1.0)
+			draw_string(font, pb.position + Vector2(3, 13), "+", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1.0, 0.9, 0.5) if can else Color(0.38, 0.34, 0.3))
+			if hv:
 				tipid = id
 		if tipid != "":
 			var S2: Dictionary = main.SkData.SK[tipid]
