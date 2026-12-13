@@ -8753,7 +8753,10 @@ class Hud extends Control:
 			var open: bool = main.plvl >= int(S["req"])
 			var c: Color = main.sk_color(id)
 			draw_rect(r, Color(0.1, 0.08, 0.06) if l > 0 else Color(0.06, 0.05, 0.045))
-			draw_rect(r, Color(0.9, 0.5, 0.35) if id == main.sk_right else Color(0.3, 0.25, 0.17), false, 1.5)
+			if l > 0:
+				draw_rect(Rect2(r.position + Vector2(r.size.y, r.size.y - 6.0), Vector2((r.size.x - r.size.y - 36.0) * clampf(float(l) / 20.0, 0.0, 1.0), 3)), Color(c.r, c.g, c.b, 0.85))
+			draw_rect(Rect2(r.position, Vector2(3, r.size.y)), c if open else Color(0.25, 0.22, 0.18))
+			draw_rect(r, Color(0.9, 0.5, 0.35) if id == main.sk_right else (Color(0.5, 0.4, 0.22) if r.has_point(main.hover_pos) else Color(0.3, 0.25, 0.17)), false, 1.5)
 			_skico(Rect2(r.position + Vector2(2, 2), Vector2(r.size.y - 4.0, r.size.y - 4.0)), id, Color(1, 1, 1) if l > 0 else Color(0.4, 0.4, 0.42))
 			draw_string(font, r.position + Vector2(28, 19), String(S["n"]), HORIZONTAL_ALIGNMENT_LEFT, 150, 13, Color(0.95, 0.9, 0.8) if open else Color(0.45, 0.42, 0.38))
 			draw_string(font, r.position + Vector2(176, 19), ("Lv %d" % l) if open else ("要Lv%d" % int(S["req"])), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.9, 0.5) if l > 0 else Color(0.5, 0.46, 0.4))
