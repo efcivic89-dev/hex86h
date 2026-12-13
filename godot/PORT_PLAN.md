@@ -13,10 +13,11 @@
 - ボス: 18階層の絵(assets/boss, 8方向×[歩A,歩B,攻撃], 640pxセル, 表示0.77倍)
 - 村: ブラウザ版の配置(vildata.gd)、家/像/屋台/荷車/旗/街灯/NPC の絵(assets/vil)、街灯の光
 - HUD: 石パネル・体力玉・魔力玉(assets/hud)
+- 戦闘(戦士): レベル/経験値、職の体力魔力式、命中・会心・武器ダメージ(playerStrike)、技 power/whirl/leap/warcry/quake(F1〜F5で右クリック技を選ぶ)、ダメージ数字、朦朧、ポーション、金貨、死亡時の処理
 - 幽霊列車、牛の牧場、幽冥の線路、タウンポータル、村長クエスト(簡易)
 
 ## 残り(上から順に)
-1. 戦闘の中核をブラウザ版の式に置き換える
+1. 戦闘の中核をブラウザ版の式に置き換える(戦士は済み。残り6職の技、hurtPlayer の防御/ブロック/耐性、能力値とスキルの手動割り振り画面)
    - CLS(職の初期能力 str/dex/vit/ene, hp0/hpV/hpL, mp0/mpE/mpL)、レベル/経験値(xpNeed=40*l^1.6)、能力値5/技1ポイント
    - recalc(装備の全mods)、dealMon(命中・会心・耐性)、hurtPlayer、敵の makeMon の式(hp/dmg/ar/def/xp)
    - いまの Godot 独自の数値(base_hp 1000 など)とスキル3個は廃止

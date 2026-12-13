@@ -240,6 +240,22 @@ var gold := 100
 var pots := {"hp": 3, "mp": 1, "rj": 0, "big": 0}
 var pot_cd := {"hp": 0.0, "mp": 0.0, "rj": 0.0, "big": 0.0}
 var loot: Array = []
+var texts: Array = []
+var e_stun := PackedFloat32Array()
+var pst := {"dMin": 3.0, "dMax": 7.0, "ed": 15.0, "ar": 84.0, "crit": 0.0, "atkT": 0.82}
+var sk_right := "power"
+var leap_wm := 0.0
+# 職ごとの初期武器のダメージ（ブラウザ版の初期装備）
+const START_DMG := {"warrior": [3, 7], "mage": [2, 5], "healer": [2, 5], "archer": [3, 7], "assassin": [2, 5], "necromancer": [1, 4], "warlock": [1, 4]}
+# 戦士の技（ブラウザ版 SK と同じ: 習得レベル・詠唱時間・色）
+const WAR_SK := {
+	"power": {"n": "パワーストライク", "req": 1, "cast": 0.7, "col": Color(1.0, 0.85, 0.6)},
+	"whirl": {"n": "旋風斬", "req": 6, "cast": 0.8, "col": Color(0.91, 0.86, 0.77)},
+	"leap": {"n": "跳躍撃", "req": 8, "cast": 0.6, "col": Color(1.0, 0.86, 0.55)},
+	"warcry": {"n": "戦吼", "req": 9, "cast": 0.7, "col": Color(1.0, 0.9, 0.63)},
+	"quake": {"n": "大地震", "req": 14, "cast": 0.8, "col": Color(1.0, 0.67, 0.35)}
+}
+const WAR_ORDER := ["power", "whirl", "leap", "warcry", "quake"]
 var plvl := 1
 var bonus_vit := 0
 var bonus_ene := 0
@@ -746,6 +762,15 @@ func recalc() -> void:
 	p_ene = int(C["st"][3]) + bonus_ene
 	base_hp = float(C["hp0"]) + float(p_vit) * float(C["hpV"]) + float(plvl - 1) * float(C["hpL"])
 	base_mp = float(C["mp0"]) + float(p_ene) * float(C["mpE"]) + float(plvl - 1) * float(C["mpL"])
+	var sd: Array = START_DMG.get(cls, [2, 5])
+	var add: float = round(float(t["dmg"]) * 0.1)
+	pst["dMin"] = float(sd[0]) + add
+	pst["dMax"] = float(sd[1]) + add
+	pst["ed"] = float(p_dex if cls == "archer" else p_str) * 0.5 + float(t["dpct"])
+	pst["ar"] = float(p_dex) * 4.0 + float(plvl) * 4.0
+	if cls == "warrior":
+		dmg_mult = 1.0
+		_war_skills()
 	pmaxhp = round(base_hp + float(t["life"]) * 0.1)
 	pmaxmp = round(base_mp + float(t["mp"]) * 0.1)
 	php = clampf(rh, 0.0, 1.0) * pmaxhp
@@ -1440,6 +1465,8 @@ func _build_enemies() -> void:
 	e_ph.resize(e_count)
 	e_max.resize(e_count)
 	e_cd.resize(e_count)
+	e_stun.resize(e_count)
+	e_stun.fill(0.0)
 	e_rng.resize(e_count)
 	e_dmg.resize(e_count)
 	e_acd.resize(e_count)
@@ -1559,7 +1586,7 @@ func hurt(i: int, dmg: float) -> void:
 	if e_hp[i] <= 0.0:
 		e_alive[i] = 0
 		kills += 1
-		gain_xp(round((8.0 + float(area_lvl) * 4.0) * 0.3 * (3.0 if (e_el.size() > i and e_el[i] == 1) else 1.0)))
+		gain_xp(round((8.0 + float(area_lvl) * 4.0) * float(MonData.EXT.get(mon_types[e_type[i]], [0, 0, 1.0])[2]) * 0.3 * (3.0 if (e_el.size() > i and e_el[i] == 1) else 1.0)))
 		_drop_misc(e_pos[i], false, e_el.size() > i and e_el[i] == 1)
 		if mode != "":
 			_special_drop(i)
@@ -1615,10 +1642,18 @@ func clamp_target(from: Vector2, to: Vector2, rng_max: float) -> Vector2:
 
 func use_skill(slot: int, target: Vector2) -> void:
 	var sk: Dictionary = skills[slot]
-	if cds[slot] > 0.0 or pmp < sk["mp"]:
+	var is_w: bool = sk.get("kind", "") == "w"
+	if cds[slot] > 0.0 or pmp < float(sk["mp"]) * (1.0 if is_w else 0.2):
+		if is_w and cds[slot] <= 0.0 and pmp < float(sk["mp"]):
+			msg_text = "マナが足りない"
+			msg_t = 1.0
 		return
 	cds[slot] = sk["cd"]
-	pmp -= float(sk["mp"]) * 0.2
+	if is_w:
+		# 技を使うと他の技も同じ間だけ使えない（ブラウザ版の P.cd と同じ）
+		for q in 3:
+			cds[q] = maxf(cds[q], float(sk["cd"]))
+	pmp -= float(sk["mp"]) * (1.0 if is_w else 0.2)
 	var dir := target - ppos
 	if dir.length() < 0.01:
 		dir = Vector2(1, 0)
@@ -1627,6 +1662,9 @@ func use_skill(slot: int, target: Vector2) -> void:
 	face = (iso(ppos + dir) - iso(ppos)).angle()
 	swing_t = 0.25
 	var col: Color = sk["col"]
+	if is_w:
+		_war_cast(sk, target, dir, ang)
+		return
 	match sk["kind"]:
 		"arc":
 			var hits: int = sk.get("hits", 1)
@@ -1814,7 +1852,16 @@ func _unhandled_input(ev: InputEvent) -> void:
 		elif ev.keycode == KEY_BRACKETLEFT:
 			enter_floor(floor_no - 1)
 		elif ev.keycode >= KEY_F1 and ev.keycode <= KEY_F7:
-			set_class(Heroes.ORDER[ev.keycode - KEY_F1])
+			if cls == "warrior" and not ev.shift_pressed:
+				var fi: int = ev.keycode - KEY_F1
+				if fi < WAR_ORDER.size() and sk_level(WAR_ORDER[fi]) > 0:
+					sk_right = WAR_ORDER[fi]
+					_war_skills()
+				elif fi < WAR_ORDER.size():
+					msg_text = "%s はレベル %d で覚える" % [WAR_SK[WAR_ORDER[fi]]["n"], int(WAR_SK[WAR_ORDER[fi]]["req"])]
+					msg_t = 2.0
+			else:
+				set_class(Heroes.ORDER[ev.keycode - KEY_F1])
 		elif ev.keycode == KEY_TAB:
 			set_class(Heroes.ORDER[(Heroes.ORDER.find(cls) + 1) % Heroes.ORDER.size()])
 		elif ev.keycode >= KEY_1 and ev.keycode <= KEY_4:
@@ -2031,9 +2078,17 @@ func _update_player(dt: float) -> void:
 		if leap_t <= 0.0:
 			ppos = leap_to
 			ptarget = ppos
-			var sk: Dictionary = skills[2]
-			hit_circle(ppos, sk["r"], sk["dmg"])
-			add_ring(ppos, sk["r"], 0.4, sk["col"])
+			if leap_wm > 0.0:
+				for li in query(ppos, 2.6):
+					strike(li, leap_wm, 1.0)
+				_strike_others(ppos, 2.2, leap_wm)
+				add_ring(ppos, 2.2, 0.4, Color(1.0, 0.86, 0.55))
+				shake = maxf(shake, 0.12)
+				leap_wm = 0.0
+			else:
+				var sk: Dictionary = skills[2]
+				hit_circle(ppos, sk["r"], sk["dmg"])
+				add_ring(ppos, sk["r"], 0.4, sk["col"])
 		return
 	if not moving:
 		return
@@ -2154,6 +2209,10 @@ func _update_enemies(dt: float) -> void:
 				e_slow[i] -= sdt
 				sp *= 0.35
 			e_cd[i] = maxf(0.0, e_cd[i] - sdt)
+			if e_stun[i] > 0.0:
+				e_stun[i] -= sdt
+				i += ENEMY_SLICES
+				continue
 			var er: float = e_rng[i]
 			if er > 0.0 and l2 < er * er * 0.72 and l2 < a2:
 				# 遠距離の敵：間合いで止まって弾を撃つ（ブラウザ版の射手・呪術師など）
@@ -2390,6 +2449,14 @@ func draw_actors(n: Node2D) -> void:
 	Heroes.draw(n, cls, c + Vector2(0, -lift), face, t_total, swing_t / 0.25 if swing_t > 0.0 else 0.0, moving, acol, wcol)
 	_draw_enemies(n, false)
 	_draw_village(n, false)
+	for tx2 in texts:
+		var u: float = 1.0 - float(tx2["life"]) / 1.1
+		var tp2: Vector2 = iso(tx2["p"]) + Vector2(0, -50.0 - 34.0 * u)
+		var tcol: Color = tx2["c"]
+		tcol.a = clampf(float(tx2["life"]) * 2.0, 0.0, 1.0)
+		var tw := font.get_string_size(tx2["t"], HORIZONTAL_ALIGNMENT_LEFT, -1, tx2["s"]).x
+		n.draw_string_outline(font, tp2 + Vector2(-tw * 0.5, 0), tx2["t"], HORIZONTAL_ALIGNMENT_LEFT, -1, tx2["s"], 3, Color(0, 0, 0, tcol.a * 0.85))
+		n.draw_string(font, tp2 + Vector2(-tw * 0.5, 0), tx2["t"], HORIZONTAL_ALIGNMENT_LEFT, -1, tx2["s"], tcol)
 	for pr in eprojs:
 		var pp: Vector2 = iso(pr["p"]) + Vector2(0, -22)
 		var tn: String = mon_types[pr["t"]]
@@ -2849,6 +2916,12 @@ func _drop_misc(at: Vector2, is_boss: bool, champ: bool) -> void:
 func _update_loot(dt: float) -> void:
 	for k in pot_cd:
 		pot_cd[k] = maxf(0.0, pot_cd[k] - dt)
+	var ti := texts.size() - 1
+	while ti >= 0:
+		texts[ti]["life"] -= dt
+		if texts[ti]["life"] <= 0.0:
+			texts.remove_at(ti)
+		ti -= 1
 	var i := loot.size() - 1
 	while i >= 0:
 		var l: Dictionary = loot[i]
@@ -2862,6 +2935,134 @@ func _update_loot(dt: float) -> void:
 				msg_t = 1.5
 				loot.remove_at(i)
 		i -= 1
+
+func ftext(at: Vector2, t: String, col: Color, size: int = 13) -> void:
+	texts.append({"p": at, "t": t, "c": col, "s": size, "life": 1.1})
+	if texts.size() > 60:
+		texts.remove_at(0)
+
+func sk_level(id: String) -> int:
+	if not WAR_SK.has(id) or plvl < int(WAR_SK[id]["req"]):
+		return 0
+	if id != "power":
+		return 1
+	var others := 0
+	for k in WAR_ORDER:
+		if k != "power" and plvl >= int(WAR_SK[k]["req"]):
+			others += 1
+	return 1 + maxi(0, plvl - 1 - others)
+
+func sk_mana(id: String, l: int) -> float:
+	match id:
+		"power":
+			return 2.0 + 0.4 * l
+		"whirl":
+			return 5.0 + 0.5 * l
+		"leap":
+			return 5.0 + 0.4 * l
+		"warcry":
+			return 6.0 + 0.6 * l
+		"quake":
+			return 10.0 + 0.8 * l
+	return 0.0
+
+func _war_sk(id: String) -> Dictionary:
+	if id == "attack":
+		return {"id": "attack", "n": "通常攻撃", "kind": "w", "mp": 0.0, "cd": 0.62 * float(pst["atkT"]), "col": Color(1, 0.9, 0.7), "lv": 1}
+	var d: Dictionary = WAR_SK[id]
+	var l := maxi(1, sk_level(id))
+	return {"id": id, "n": d["n"], "kind": "w", "mp": sk_mana(id, l), "cd": float(d["cast"]) * float(pst["atkT"]), "col": d["col"], "lv": l}
+
+## 戦士の技の割当：左=通常攻撃、右=選んだ技(F1〜F5で選ぶ)、E=次に使える範囲技
+func _war_skills() -> void:
+	if cls != "warrior":
+		return
+	if sk_level(sk_right) <= 0:
+		sk_right = "power"
+	var e_id := "power"
+	for k in ["quake", "whirl", "warcry", "leap"]:
+		if sk_level(k) > 0 and k != sk_right:
+			e_id = k
+			break
+	skills = [_war_sk("attack"), _war_sk(sk_right), _war_sk(e_id)]
+
+## 命中・会心・ダメージ（ブラウザ版 playerStrike と同じ式）
+func strike(i: int, mult: float, ar_m: float) -> bool:
+	if e_alive[i] == 0:
+		return false
+	var ex: Array = MonData.EXT.get(mon_types[e_type[i]], [10.0, 30.0, 1.0])
+	var mdef: float = float(ex[0]) * (1.0 + float(area_lvl) * 0.07)
+	var ar: float = float(pst["ar"]) * ar_m
+	var ch := clampf(1.2 * ar / (ar + mdef) * 2.0 * float(plvl) / float(plvl + area_lvl), 0.05, 0.95)
+	if rng.randf() > ch:
+		ftext(e_pos[i], "ミス", Color(0.67, 0.67, 0.67), 12)
+		return false
+	var d: float = rng.randf_range(float(pst["dMin"]), float(pst["dMax"])) * mult * (1.0 + float(pst["ed"]) / 100.0)
+	var crit: bool = rng.randf() < float(pst["crit"]) / 100.0
+	if crit:
+		d *= 2.0
+	d = maxf(1.0, round(d))
+	ftext(e_pos[i], ("会心 " if crit else "") + str(int(d)), Color(1, 1, 1), 18 if crit else 13)
+	if d >= e_max[i] * 0.1:
+		e_stun[i] = maxf(e_stun[i], 0.25)
+	hurt(i, d / maxf(dmg_mult, 0.001))
+	return true
+
+func _strike_others(c: Vector2, r: float, mult: float) -> void:
+	var d: float = rng.randf_range(float(pst["dMin"]), float(pst["dMax"])) * mult * (1.0 + float(pst["ed"]) / 100.0)
+	if not boss.is_empty() and boss["alive"] and boss["p"].distance_to(c) <= r + 1.2:
+		ftext(boss["p"], str(int(round(d))), Color(1, 1, 1))
+		boss_hurt(d / maxf(dmg_mult, 0.001))
+	for sp in specials:
+		if sp["hp"] > 0.0 and sp["p"].distance_to(c) <= r + 0.9:
+			ftext(sp["p"], str(int(round(d))), Color(1, 1, 1))
+			special_hurt(sp, d / maxf(dmg_mult, 0.001))
+
+func _war_cast(sk: Dictionary, target: Vector2, dir: Vector2, ang: float) -> void:
+	var id: String = sk["id"]
+	var l: int = sk["lv"]
+	var col: Color = sk["col"]
+	if id == "attack" or id == "power":
+		# 単体：向いている方向のいちばん近い敵
+		var best := -1
+		var bd := 2.1
+		for i in query(ppos, 2.1):
+			var v := e_pos[i] - ppos
+			if absf(angle_difference(ang, v.angle())) <= 1.2 and v.length() < bd:
+				bd = v.length()
+				best = i
+		var mult := 1.0 if id == "attack" else 1.5 + 0.2 * float(l - 1)
+		if best >= 0:
+			strike(best, mult, 1.0 if id == "attack" else 1.5)
+		else:
+			_strike_others(ppos + dir * 1.2, 0.9, mult)
+		add_ring(ppos, 1.9, 0.22, col, ang, 1.6 if id == "attack" else 2.0)
+	elif id == "whirl":
+		var wm := 0.8 + 0.08 * float(l - 1) + 0.04 * float(sk_level("power"))
+		for i in query(ppos, 2.5):
+			strike(i, wm, 1.0)
+		_strike_others(ppos, 2.1, wm)
+		add_ring(ppos, 2.2, 0.4, col)
+	elif id == "warcry":
+		var r := 4.0 + 0.15 * float(l)
+		for i in query(ppos, r):
+			e_stun[i] = maxf(e_stun[i], 1.5 + 0.2 * float(l))
+		add_ring(ppos, r, 0.5, col)
+		shake = maxf(shake, 0.15)
+	elif id == "quake":
+		var qm := 1.0 + 0.12 * float(l)
+		for i in query(ppos, 4.2):
+			if strike(i, qm, 1.0) and e_alive[i] == 1:
+				e_stun[i] = maxf(e_stun[i], 0.8 + 0.05 * float(l))
+		_strike_others(ppos, 4.2, qm)
+		add_ring(ppos, 4.2, 0.45, col)
+		shake = maxf(shake, 0.25)
+	elif id == "leap":
+		leap_from = ppos
+		leap_to = clamp_target(ppos, target, 7.0)
+		leap_t = 0.28
+		leap_wm = 0.9 + 0.1 * float(l)
+		moving = false
 
 func xp_need(l: int) -> float:
 	return round(40.0 * pow(float(l), 1.6))
@@ -3171,6 +3372,20 @@ class Hud extends Control:
 				draw_rect(Rect2(br.position.x, br.position.y + br.size.y * (1.0 - pf), br.size.x, br.size.y * pf), Color(0, 0, 0, 0.62))
 			draw_string(font, br.position + Vector2(4, 13), str(bi + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 0.7, 0.42))
 			draw_string(font, br.position + Vector2(0, br.size.y - 4.0), str(bn), HORIZONTAL_ALIGNMENT_RIGHT, br.size.x - 4.0, 12, Color(1, 1, 1) if bn > 0 else Color(0.5, 0.5, 0.5))
+		if main.cls == "warrior":
+			for wi in main.WAR_ORDER.size():
+				var wid: String = main.WAR_ORDER[wi]
+				var wr := Rect2(ox + 327.2 + float(wi + 1) * 51.2, oy + 627.1, 46.6, 46.6)
+				var wl: int = main.sk_level(wid)
+				var wc: Color = main.WAR_SK[wid]["col"]
+				if wl > 0:
+					draw_rect(wr.grow(-2.0), Color(wc.r * 0.35, wc.g * 0.35, wc.b * 0.35, 0.95))
+					draw_circle(wr.get_center(), 12.0, Color(wc.r, wc.g, wc.b, 0.5))
+					if wid == main.sk_right:
+						draw_rect(wr, Color(0.9, 0.5, 0.35), false, 2.0)
+				var wn: String = main.WAR_SK[wid]["n"]
+				draw_string(font, Vector2(wr.position.x - 4.0, wr.end.y - 4.0), wn.substr(0, 3) if wl > 0 else "Lv%d" % int(main.WAR_SK[wid]["req"]), HORIZONTAL_ALIGNMENT_CENTER, wr.size.x + 8.0, 10, Color(1.0, 0.95, 0.82) if wl > 0 else Color(0.5, 0.46, 0.4))
+				draw_string(font, wr.position + Vector2(3, 11), "F%d" % (wi + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.85, 0.7, 0.42))
 		var xn: float = main.xp_need(main.plvl)
 		draw_rect(Rect2(ox + 245.7, oy + 700.2, 789.0, 9.3), Color(0.03, 0.02, 0.02))
 		draw_rect(Rect2(ox + 245.7, oy + 700.2, 789.0 * clampf(main.pxp / maxf(xn, 1.0), 0.0, 1.0), 9.3), Color(0.82, 0.65, 0.3))
