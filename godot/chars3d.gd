@@ -120,7 +120,7 @@ static func villager(id: int) -> Dictionary:
 	return build(p)
 
 ## 状態に合わせてアニメを切り替える
-static func animate(rig: Dictionary, mv: bool, sw: float, dt: float) -> void:
+static func animate(rig: Dictionary, mv: bool, sw: float, dt: float, spd: float = 3.0) -> void:
 	var ap: AnimationPlayer = rig["anim"]
 	if ap == null:
 		return
@@ -137,6 +137,15 @@ static func animate(rig: Dictionary, mv: bool, sw: float, dt: float) -> void:
 		return
 	elif mv:
 		want = "walk"
+	if not rig.has("var"):
+		rig["var"] = 0.85 + randf() * 0.3
 	if rig["cur"] != want:
 		rig["cur"] = want
-		ap.play(want, 0.15, 1.7 if want == "walk" else 1.0)
+		ap.play(want, 0.15, 1.0)
+		if want == "walk" or want == "idle":
+			ap.seek(randf() * ap.current_animation_length, true)
+	if want == "walk":
+		# 実際の移動の速さに合わせて足の回転を変える（個体ごとに少しずつ違う）
+		ap.speed_scale = clampf(spd / 3.0, 0.5, 2.6) * float(rig["var"])
+	elif want == "idle":
+		ap.speed_scale = float(rig["var"])

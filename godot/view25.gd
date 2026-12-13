@@ -383,18 +383,21 @@ func _put(e: Dictionary, pos: Vector2, yaw: float, y: float, mv: bool, sw: float
 	e["ph"] = float(e["ph"]) + dist * 4.4
 	# 敵は数フレームに1回しか位置が更新されない（負荷対策）ので、見た目の位置をなめらかに追わせる
 	var vp: Vector2 = e.get("vis", pos)
+	var vp0: Vector2 = vp
 	if not bool(e.get("vinit", false)) or vp.distance_to(pos) > 3.0:
 		vp = pos
 		e["vinit"] = true
 	else:
 		vp = vp.lerp(pos, 1.0 - exp(-16.0 * dt))
 	e["vis"] = vp
-	rt.position = Vector3(vp.x, y, vp.y)
+	var vsp: float = vp.distance_to(vp0) / maxf(dt, 0.0001)
+	e["sp"] = lerpf(float(e.get("sp", 0.0)), vsp, 1.0 - exp(-8.0 * dt))
+	rt.position = Vector3(vp.x, y + main._ground_z(vp) / 45.0, vp.y)
 	rt.rotation.y = lerp_angle(rt.rotation.y, yaw, 1.0 - exp(-14.0 * dt))
 	rt.scale = Vector3.ONE * sc
 	var moving := mv or dist > 0.004
 	if e["rig"].has("glb"):
-		Chars.animate(e["rig"], moving, sw, dt)
+		Chars.animate(e["rig"], moving, sw, dt, float(e["sp"]))
 	else:
 		Models.pose(e["rig"], float(e["ph"]), moving, sw, main.t_total, off)
 
@@ -406,7 +409,7 @@ func sync_entities(dt: float) -> void:
 	var cls: String = main.cls
 	var hc: Dictionary = main.Heroes.CLASSES[cls]
 	var pe := _rig("p", "p:" + cls, func(): return _hero3(cls, hc))
-	_put(pe, main.ppos, _yaw_screen(main.face), main.pz / 45.0, main.moving, main.swing_t / 0.25 if main.swing_t > 0.0 else 0.0, dt)
+	_put(pe, main.ppos, _yaw_screen(main.face), (main.pz - main._ground_z(main.ppos) + (sin((1.0 - main.leap_t / 0.28) * PI) * 46.0 if main.leap_t > 0.0 else 0.0)) / 45.0, main.moving, main.swing_t / 0.25 if main.swing_t > 0.0 else 0.0, dt)
 	var mi := 0
 	for m in main.mact:
 		var mcl: String = m["cls"]
