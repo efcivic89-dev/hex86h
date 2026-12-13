@@ -6747,6 +6747,19 @@ func _update_loot(dt: float) -> void:
 			_area(ao["p"], ao["r"], ao["lo"], ao["hi"], ao["el"], ao["col"], ao["stun"])
 			sfx("boom")
 			sparks(ao["p"], ao["col"], 26, 6.0)
+			var aoel: String = String(ao.get("el", "phys"))
+			var aoc: Color = ao["col"]
+			add_ring(ao["p"], float(ao["r"]), 0.45, aoc)
+			add_ring(ao["p"], float(ao["r"]) * 1.35, 0.7, aoc.lerp(Color(1, 1, 1), 0.5))
+			if aoel == "fire":
+				sparks(ao["p"], Color(1.0, 0.55, 0.15), 22, 3.5)
+				sparks(ao["p"], Color(1.0, 0.9, 0.5), 10, 7.0)
+			elif aoel == "cold":
+				sparks(ao["p"], Color(0.85, 0.96, 1.0), 24, 5.5)
+			elif aoel == "light":
+				sparks(ao["p"], Color(1.0, 1.0, 0.9), 22, 8.0)
+			elif aoel == "pois":
+				sparks(ao["p"], Color(0.55, 0.95, 0.3), 18, 2.5)
 			shake = maxf(shake, 0.18)
 			aoes.remove_at(ai)
 		ai -= 1
