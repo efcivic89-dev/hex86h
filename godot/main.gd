@@ -40,6 +40,10 @@ var cds := [0.0, 0.0, 0.0]
 var kills := 0
 var atk_target := -1
 var leap_t := 0.0
+var pz := 0.0      # 高さ（ワープ台座に乗る・ジャンプ）
+var pvz := 0.0
+var pz_air := false
+var test_jump_t := -1.0
 var leap_from := Vector2.ZERO
 var leap_to := Vector2.ZERO
 var orbit_t := 0.0
@@ -535,6 +539,8 @@ func _ready() -> void:
 			diff = int(a.substr(7))
 		elif a.begins_with("--ui="):
 			test_ui = a.substr(5)
+		elif a.begins_with("--jump="):
+			test_jump_t = float(a.substr(7))
 		elif a.begins_with("--off="):
 			var po := a.substr(6).split(",")
 			test_off = Vector2(float(po[0]), float(po[1]))
@@ -804,7 +810,9 @@ func _ready() -> void:
 		ppos = ppos + Vector2(8, 0)
 		use_ticket()
 		ppos = ppos + Vector2(4, 0)
-	if test_off != Vector2.ZERO:
+	if test_off == Vector2(99, 99):
+		ppos = wp_pos()
+	elif test_off != Vector2.ZERO:
 		ppos = ppos + test_off
 	if test_ev == "dread":
 		test_ev = ""
@@ -4967,6 +4975,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 			quest_open = false
 			char_open = false
 			shop_open = false
+		elif ev.keycode == KEY_SPACE:
+			_jump()
 		elif ev.keycode == KEY_A:
 			_auto_cycle()
 		elif ev.keycode == KEY_O:
@@ -5139,7 +5149,50 @@ func _pause_click(p: Vector2) -> void:
 		if snd != null:
 			snd.set_mood("title")
 
+## 地面の高さ（ワープポイントの三段の台座）
+func _ground_z(p: Vector2) -> float:
+	if mode != "" or not _in_village():
+		return 0.0
+	var d := p.distance_to(wp_pos())
+	if d < 0.8:
+		return 25.0
+	if d < 1.06:
+		return 18.0
+	if d < 1.33:
+		return 9.0
+	return 0.0
+
+func _update_z(dt: float) -> void:
+	if test_jump_t >= 0.0 and t_total >= test_jump_t:
+		test_jump_t = -1.0
+		_jump()
+	var gz := _ground_z(ppos)
+	if pz_air:
+		pvz -= 900.0 * dt
+		pz += pvz * dt
+		if pz <= gz and pvz <= 0.0:
+			pz = gz
+			pvz = 0.0
+			pz_air = false
+			sparks(ppos, Color(0.8, 0.75, 0.65), 5, 1.5)
+	else:
+		if pz < gz:
+			pz = minf(gz, pz + 170.0 * dt)
+		elif pz > gz + 3.0:
+			pz_air = true   # 台座の端から降りる：落下
+			pvz = 0.0
+		else:
+			pz = gz
+
+func _jump() -> void:
+	if pz_air or php <= 0.0:
+		return
+	pvz = 330.0
+	pz_air = true
+	sfx("hit")
+
 func _process(dt: float) -> void:
+	_update_z(dt)
 	if minimap != null:
 		minimap.visible = not title_open
 	if pause_open or help_open or title_open:
@@ -6168,7 +6221,12 @@ func draw_actors(n: Node2D) -> void:
 	_draw_village(n, true)
 	_draw_wobjs(n, true)
 	_draw_enemies(n, true)
-	Heroes.draw(n, cls, c + Vector2(0, -lift), face, t_total, swing_t / 0.25 if swing_t > 0.0 else 0.0, moving, acol, wcol)
+	var gzv := _ground_z(ppos)
+	var air_h: float = maxf(0.0, pz - gzv)
+	n.draw_set_transform(c + Vector2(0, -gzv), 0.0, Vector2(1.0, 0.42))
+	n.draw_circle(Vector2.ZERO, 15.0 * (1.0 - minf(0.45, (air_h + lift) / 160.0)), Color(0, 0, 0, 0.5 * (1.0 - minf(0.6, (air_h + lift) / 140.0))))
+	n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	Heroes.draw(n, cls, c + Vector2(0, -lift - pz), face, t_total, swing_t / 0.25 if swing_t > 0.0 else 0.0, moving, acol, wcol, false)
 	_draw_enemies(n, false)
 	_draw_allies(n)
 	_draw_mercs(n)

@@ -165,7 +165,7 @@ static func hand_px(cls: String, d: int, f: int) -> Vector2:
 	return res
 
 ## 画面座標 c（足元）にキャラを描く。face は画面上の向き(ラジアン)、swing は攻撃モーション(0〜1)
-static func draw(n: CanvasItem, cls: String, c: Vector2, face: float, t: float, swing: float, moving: bool, acol: Color = Color(0, 0, 0, 0), wcol: Color = Color(0, 0, 0, 0)) -> void:
+static func draw(n: CanvasItem, cls: String, c: Vector2, face: float, t: float, swing: float, moving: bool, acol: Color = Color(0, 0, 0, 0), wcol: Color = Color(0, 0, 0, 0), shadow: bool = true) -> void:
 	var d: Dictionary = CLASSES[cls]
 	var col: Color = d["col"]
 	var trim: Color = d["trim"]
@@ -176,9 +176,10 @@ static func draw(n: CanvasItem, cls: String, c: Vector2, face: float, t: float, 
 	var dir := Vector2(cos(face), sin(face) * 0.5)
 	var bob := sin(t * 11.0) * 1.6 if moving else sin(t * 2.0) * 0.6
 	# 影
-	n.draw_set_transform(c, 0.0, Vector2(1.0, 0.42))
-	n.draw_circle(Vector2.ZERO, 15.0, Color(0, 0, 0, 0.5))
-	n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if shadow:
+		n.draw_set_transform(c, 0.0, Vector2(1.0, 0.42))
+		n.draw_circle(Vector2.ZERO, 15.0, Color(0, 0, 0, 0.5))
+		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var tex: Texture2D = sheet(cls)
 	var f := c + Vector2(0, -2.0 + bob * 0.4)
 	var spr_hand := Vector2.ZERO
