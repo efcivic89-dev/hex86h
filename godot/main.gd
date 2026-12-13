@@ -213,6 +213,10 @@ const HELP := [["左クリック", "移動 ／ 敵を攻撃 ／ 村人・倉庫�
 	["F1〜F7", "技を右ボタンに登録（能力・技の画面で行をクリックしても同じ）"], ["1〜4 ／ Q ／ W", "ベルトのポーション（1生命・2マナ・3活力・4大生命。Q=生命 W=マナ）"],
 	["I ／ C ／ S", "持ち物 ／ 能力 ／ 技"], ["X", "武器セットの切替（持ち物で Shift+クリックで予備に装備）"], ["T", "タウンポータルの巻物を使う"], ["G", "切符を使う（牛の牧場）"],
 	["Tab", "職業の切替"], ["Esc", "画面を閉じる ／ 一時停止"], ["H", "この操作方法"], ["F9", "FPS などの表示"]]
+var cave_exit := Vector2.ZERO  # 洞窟の出口（入った場所）
+var cave_armed := false        # 出口から一度離れたら有効
+var cave_lock := false         # 洞窟から出た直後、入口から離れるまで再突入しない
+const HIDN := ["", "洞窟の主 ガルム", "洞窟の主 カーヌ", "毒牙の洞主 ヴェノ", "氷牙の洞主 ユキヒメ", "業炎の洞主 イグニス", "星喰いの洞主 ステラ"]
 var traps: Array = []     # 罠 {p, k(F=炎 S=棘 G=毒霧), s, st, fired}
 var decals: Array = []    # 血痕 {p, r, a, s}
 var maoes: Array = []  # 敵の範囲攻撃（隕石・毒液・地割れ）：予告のあと落ちる
@@ -612,6 +616,12 @@ func _ready() -> void:
 		sell_bag(10)
 		bag_sort(bag)
 		stash_open = false
+	elif test_ui == "cave":
+		plvl = 30
+		bonus_vit = 100
+		recalc()
+		php = pmaxhp
+		enter_special("cave")
 	elif test_ui == "allsk":
 		plvl = 50
 		for tid in sk_ids():
@@ -668,8 +678,10 @@ func enter_floor(f: int) -> void:
 		pal = {"fl": Color(0.30, 0.40, 0.22), "wl": Color(0.14, 0.10, 0.07), "en": Color(1, 1, 1), "bg": Color(0.06, 0.08, 0.05)}
 	elif mode == "ghost":
 		pal = {"fl": Color(0.16, 0.24, 0.26), "wl": Color(0.05, 0.09, 0.10), "en": Color(0.6, 1.0, 0.85), "bg": Color(0.02, 0.05, 0.06)}
+	elif mode == "cave":
+		pal = {"fl": Color(0.2, 0.2, 0.22), "wl": Color(0.07, 0.07, 0.09), "en": Color(0.9, 0.8, 0.8), "bg": Color(0.02, 0.02, 0.03)}
 	RenderingServer.set_default_clear_color(pal["bg"])
-	rng.seed = 20261213 + floor_no * 131 + diff * 7919 + (99991 if mode != "" else 0)
+	rng.seed = 20261213 + floor_no * 131 + diff * 7919 + (99991 if mode != "" else 0) + (4421 if mode == "cave" else 0)
 	train = {}
 	gate_on = false
 	ground.clear()
@@ -680,16 +692,20 @@ func enter_floor(f: int) -> void:
 	rifts.clear()
 	boss = {}
 	stairs_on = false
-	area_lvl = Areas.area_lvl(floor_no, diff)
+	area_lvl = Areas.area_lvl(floor_no, diff) + (2 if mode == "cave" else 0)
 	drop_bonus = 1.0 + float(floor_no) * 0.12 + float(diff) * 0.8
 	if mode == "":
 		_gen_map()
+	elif mode == "cave":
+		_gen_cave()
 	else:
 		_gen_special()
 	_build_floor()
 	_build_enemies()
 	_spawn_boss()
 	wobjs.clear()
+	traps.clear()
+	decals.clear()
 	shop_open = false
 	wp_open = false
 	if mode == "":
@@ -784,15 +800,18 @@ func _spawn_boss() -> void:
 	var bn: String = a[3]
 	if mode == "cow":
 		bn = "牛王"
-		bd = ["cow", 9.0, 1.8, ["charge", "quake", "summon"]]
+		bd = ["cow", 10.0, 2.2, []]
 	elif mode == "ghost":
 		bn = "幽冥の車掌"
-		bd = ["wraith", 14.0, 2.2, ["curse", "summon", "nova", "pull"]]
+		bd = ["reaper2" if MonData.MT.has("reaper2") else "wraith", 6.0, 1.9, []]
+	elif mode == "cave":
+		bn = HIDN[int(a[0])]
+		bd = [bd[0], float(bd[1]) * 1.25, float(bd[2]) * 1.15, bd[3]]
 	# makeMon(type, mlvl+2, {boss, hpM, dmgM})
-	var ml := area_lvl + 2
+	var ml := area_lvl + 2 + (5 if mode == "ghost" else 0)
 	var mt: Dictionary = MonData.MT[bd[0]]
 	var ex: Array = MonData.EXT.get(bd[0], [10.0, 30.0, 1.0])
-	var mx: float = round(float(mt["hp"]) * (1.0 + 0.16 * float(ml - 1)) * Areas.DHP[diff] * float(bd[1])) * (3.0 if mode == "ghost" else 1.0)
+	var mx: float = round(float(mt["hp"]) * (1.0 + 0.16 * float(ml - 1)) * Areas.DHP[diff] * float(bd[1]))
 	var dm: float = (float(mt["dmg"][0]) + float(mt["dmg"][1])) * 0.5 * (1.0 + 0.07 * float(ml - 1)) * Areas.DDMG[diff] * float(bd[2])
 	boss = {"p": boss_c, "hp": mx, "max": mx, "name": bn, "alive": true, "nova": 4.0, "tele": 0.0, "type": bd[0], "dmg": dm, "spd": float(mt["spd"]) * 1.2,
 		"rng": float(mt["rng"]), "acd": float(mt["cd"]), "cd": 1.0, "ar": float(ex[1]) * (1.0 + float(ml) * 0.06), "sp": bd[3], "spT": rng.randf_range(3.0, 5.0), "cs": "", "own": [],
@@ -899,7 +918,17 @@ func boss_hurt(d: float) -> void:
 		gain_xp(round((8.0 + float(area_lvl + 2) * 4.0) * 12.0))
 		_drop_misc(boss["p"], true, false)
 		stairs_on = true
-		_qst()["bd"] = true
+		if mode == "":
+			_qst()["bd"] = true
+		elif mode == "cave":
+			# 洞窟の主の戦利品（hidLoot）
+			_qst()["hd"] = true
+			for k in 3:
+				ground.append({"p": boss["p"] + Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0)), "item": Items.gen(rng, area_lvl + 3, {"mf": float(pst.get("mf", 0.0)) + 80.0, "minRar": "rare" if k == 0 else "magic"})})
+			gold += int(round(rng.randf_range(80.0, 160.0) * (1.0 + float(area_lvl) * 0.6)))
+			if _qst()["acc"]:
+				msg_text = "【クエスト達成】洞窟の主 ― 村長に報告しよう"
+				msg_t = 4.0
 		ground.append({"p": boss["p"] + Vector2(1.5, 0.5), "item": Items.make_scroll()})
 		msg_text = "%s を倒した！  階段が現れた" % boss["name"]
 		msg_t = 4.0
@@ -1493,7 +1522,7 @@ func _qst() -> Dictionary:
 	return qs[k]
 
 func quest_need(i: int) -> int:
-	return [16 + floor_no * 2, 3, 1 + (1 if floor_no >= 8 else 0), 1][i]
+	return [16 + floor_no * 2, 3, 1, 1][i]
 
 func quest_prog(i: int) -> int:
 	var st := _qst()
@@ -1502,15 +1531,26 @@ func quest_prog(i: int) -> int:
 	if i == 1:
 		return mini(chests_n - int(st.get("c0", 0)), quest_need(1)) if st["acc"] else 0
 	if i == 2:
-		return mini(sp_kills - int(st["s0"]), quest_need(2)) if st["acc"] else 0
+		return 1 if (st["acc"] and st.get("hd", false)) else 0
 	return 1 if (st["acc"] and st["bd"]) else 0
 
 func quest_text(i: int) -> String:
 	var a: Array = Areas.area(floor_no)
-	return ["この辺りに湧く魔物を%d体倒す", "打ち捨てられた宝箱を%d個開ける", "影の者を%d体倒す", a[3] + " を倒す"][i] % ([quest_need(i)] if i < 3 else [])
+	if i == 2:
+		return "近くの洞窟の主を倒す（洞窟は村の%s）" % cave_dir()
+	return ["この辺りに湧く魔物を%d体倒す", "打ち捨てられた宝箱を%d個開ける", "", a[3] + " を倒す"][i] % ([quest_need(i)] if i < 2 else [])
+
+## 村から見た洞窟の方角（画面上の向き。ブラウザ版 dirText）
+func cave_dir() -> String:
+	for o in wobjs:
+		if o["kind"] == "cave":
+			var d: Vector2 = o["p"] - village_c
+			var a := fposmod(rad_to_deg(atan2(d.x + d.y, d.x - d.y)) + 360.0 + 22.5, 360.0)
+			return ["右", "右下", "下", "左下", "左", "左上", "上", "右上"][int(a / 45.0)] + "方向"
+	return "どこか"
 
 func quest_title(i: int) -> String:
-	return ["①魔物退治", "②宝探し", "③影狩り", "④この地の脅威"][i]
+	return ["①魔物退治", "②宝探し", "③洞窟の主", "④この地の脅威"][i]
 
 ## 報酬（ブラウザ版 vqReward）：金貨・経験値・装備
 func quest_gold(i: int) -> int:
@@ -1626,6 +1666,9 @@ func _spawn_wobjs() -> void:
 	for k in nsh:
 		var r2: Rect2i = cand[(k * 3 + 1) % cand.size()]
 		wobjs.append({"kind": "shrine", "type": SHRINE_T[rng.randi() % SHRINE_T.size()], "p": Vector2(r2.position.x + 1.0 + rng.randf() * float(r2.size.x - 2), r2.position.y + 1.0 + rng.randf() * float(r2.size.y - 2)), "used": false})
+	if mode == "" and cand.size() > 2:
+		var cr: Rect2i = cand[cand.size() / 2]
+		wobjs.append({"kind": "cave", "p": Vector2(cr.get_center()) + Vector2(0.5, 0.5), "open": false, "used": false})
 	# 罠（ブラウザ版 spawnExtras）：3.6秒周期で予告→作動。屋外は種類が変わる
 	traps.clear()
 	decals.clear()
@@ -1665,6 +1708,8 @@ func _update_traps() -> void:
 			tp["fired"] = false
 
 func _draw_ground_fx(n: Node2D) -> void:
+	if mode == "cave":
+		_draw_portal(n, cave_exit, Color(0.7, 0.6, 1.0))
 	for dc in decals:
 		var dp: Vector2 = dc["p"]
 		if absf(dp.x - ppos.x) + absf(dp.y - ppos.y) > 30.0:
@@ -1718,6 +1763,14 @@ func _draw_ground_fx(n: Node2D) -> void:
 func _update_wobjs() -> void:
 	_update_traps()
 	for o in wobjs:
+		if o["kind"] == "cave":
+			var cd: float = o["p"].distance_to(ppos)
+			if cd > 2.5:
+				cave_lock = false
+			elif cd < 1.2 and not cave_lock and mode == "":
+				enter_special("cave")
+				return
+			continue
 		if o["p"].distance_to(ppos) > 1.1:
 			continue
 		if o["kind"] == "chest" and not o["open"]:
@@ -1763,6 +1816,14 @@ func _draw_wobjs(n: Node2D, behind: bool) -> void:
 			continue
 		var ci := int(floor(wp.y)) * MW + int(floor(wp.x))
 		if expl.size() == MW * MH and expl[ci] == 0:
+			continue
+		if o["kind"] == "cave":
+			var ctx2 := obj_tex("cave")
+			if ctx2 != null:
+				n.draw_texture(ctx2, iso(wp) - Vector2(35, 70))
+			var cf := ThemeDB.fallback_font
+			n.draw_string_outline(cf, iso(wp) + Vector2(-40, -78), "洞窟", HORIZONTAL_ALIGNMENT_CENTER, 80, 12, 3, Color(0, 0, 0, 0.85))
+			n.draw_string(cf, iso(wp) + Vector2(-40, -78), "洞窟", HORIZONTAL_ALIGNMENT_CENTER, 80, 12, Color(0.7, 0.62, 1.0))
 			continue
 		var key := ("chest1" if o["open"] else "chest0") if o["kind"] == "chest" else ("shrine_used" if o["used"] else "shrine_" + String(o["type"]))
 		var tx := obj_tex(key)
@@ -2093,7 +2154,7 @@ const OUT_FLOORS := [1, 2, 4, 7, 8, 10, 11, 13, 16]
 
 ## ブラウザ版の地形タイル（床13種＋壁6種 or 木8種）をそのまま焼き出したアトラス
 func _tile_atlas() -> Texture2D:
-	var path := "res://assets/tiles/f%d.png" % floor_no
+	var path := "res://assets/tiles/f%d.png" % (3 if mode == "cave" else floor_no)
 	var t: Texture2D = null
 	if ResourceLoader.exists(path):
 		t = load(path)
@@ -2114,7 +2175,7 @@ func _build_floor() -> void:
 	if atlas == null:
 		_build_floor_plain()
 		return
-	var out: bool = OUT_FLOORS.has(floor_no)
+	var out: bool = OUT_FLOORS.has(floor_no) and mode != "cave"
 	var ts := TileSet.new()
 	ts.tile_shape = TileSet.TILE_SHAPE_ISOMETRIC
 	ts.tile_layout = TileSet.TILE_LAYOUT_DIAMOND_DOWN
@@ -2328,6 +2389,8 @@ func _build_enemies() -> void:
 		e_count = 420
 	elif mode == "ghost":
 		e_count = 240
+	elif mode == "cave":
+		e_count = 90
 	e_el.resize(e_count + 64)
 	e_el.fill(0)
 	e_type.resize(e_count + 64)
@@ -2392,7 +2455,7 @@ func _build_enemies() -> void:
 			continue
 		if Rect2(vrect).grow(7.0).has_point(Vector2(cx, cy)):
 			continue
-		if mode != "" and Vector2(cx, cy).distance_to(ppos) < 12.0:
+		if mode != "" and Vector2(cx, cy).distance_to(ppos) < (7.0 if mode == "cave" else 12.0):
 			continue
 		var ti: int = rng.randi() % mon_types.size()
 		var cnt := rng.randi_range(3, 7) + (2 if floor_no > 3 else 0)
@@ -2431,7 +2494,7 @@ func _build_enemies() -> void:
 			var tname: String = mon_types[ti]
 			var tx: Dictionary = MonTr.X.get(tname, {})
 			# 装備ちがい（applyVar）：群れは同じ装備になりやすい。精鋭は上位の装備
-			if int(tx.get("novar", 0)) == 0 and mode == "":
+			if int(tx.get("novar", 0)) == 0 and (mode == "" or mode == "cave"):
 				var vi := _roll_vi(ml)
 				if is_ch:
 					vi = maxi(vi, 6 + rng.randi() % 4)
@@ -2448,7 +2511,7 @@ func _build_enemies() -> void:
 			var tr = tx.get("tr", null)
 			if tr != null:
 				tr = tr.duplicate(true)
-			elif mode == "" and (is_ch or rng.randf() < minf(0.15, 0.04 + float(floor_no) * 0.008)):
+			elif (mode == "" or mode == "cave") and (is_ch or rng.randf() < minf(0.15, 0.04 + float(floor_no) * 0.008)):
 				var tk: String = ["fire", "cold", "light", "phys", "counter", "thorn", "reflect", "leech", "magic"][rng.randi() % 9]
 				if tk in ["fire", "cold", "light", "phys", "magic"]:
 					tr = {"imm": [tk]}
@@ -3015,7 +3078,7 @@ func hurt(i: int, dmg: float) -> void:
 				if ground.size() < 60:
 					ground.append({"p": e_pos[i] + Vector2(rng.randf_range(-0.5, 0.5), rng.randf_range(-0.5, 0.5)), "item": Items.gen(rng, area_lvl + 1, {"mf": float(pst.get("mf", 0.0)), "champ": true})})
 		_drop_misc(e_pos[i], false, e_el.size() > i and e_el[i] == 1)
-		if mode != "":
+		if mode == "cow" or mode == "ghost":
 			_special_drop(i)
 			return
 		if rng.randf() < 0.025 and ground.size() < 60:
@@ -4448,12 +4511,53 @@ func _gen_special() -> void:
 	ppos = Vector2(14.5, 14.5)
 	boss_c = Vector2(105.5, 105.5)
 
+## 洞窟：小さな迷宮。部屋を数個つないだ奥に主がいる（ブラウザ版 G.cave）
+func _gen_cave() -> void:
+	map.resize(MW * MH)
+	map.fill(0)
+	vrect = Rect2i(-60, -60, 8, 8)
+	fence.clear()
+	fence_set.clear()
+	gates.clear()
+	var rooms: Array[Rect2i] = []
+	var c := Vector2i(24, 60)
+	var n := rng.randi_range(6, 8)
+	for k in n:
+		var w := rng.randi_range(8, 12) if (k == 0 or k == n - 1) else rng.randi_range(6, 10)
+		var h := rng.randi_range(8, 12) if (k == 0 or k == n - 1) else rng.randi_range(6, 10)
+		var r := Rect2i(c.x - w / 2, c.y - h / 2, w, h)
+		for yy in range(r.position.y, r.end.y):
+			for xx in range(r.position.x, r.end.x):
+				map[yy * MW + xx] = 1
+		if k > 0:
+			# 前の部屋と幅3の通路でつなぐ
+			var a2 := rooms[k - 1].get_center()
+			var b2 := r.get_center()
+			for xx in range(mini(a2.x, b2.x), maxi(a2.x, b2.x) + 1):
+				for o in range(-1, 2):
+					map[(a2.y + o) * MW + xx] = 1
+			for yy in range(mini(a2.y, b2.y), maxi(a2.y, b2.y) + 1):
+				for o in range(-1, 2):
+					map[yy * MW + b2.x + o] = 1
+		rooms.append(r)
+		c += Vector2i(rng.randi_range(11, 14), rng.randi_range(-12, 12))
+		c.y = clampi(c.y, 16, MH - 16)
+		c.x = mini(c.x, MW - 16)
+	rooms_list = rooms
+	village_c = Vector2(-60.0, -60.0)
+	ppos = Vector2(rooms[0].get_center()) + Vector2(0.5, 0.5)
+	boss_c = Vector2(rooms[n - 1].get_center()) + Vector2(0.5, 0.5)
+	cave_exit = ppos + Vector2(-2.5, 0)
+	cave_armed = false
+
 func enter_special(kind: String) -> void:
 	ret_floor = floor_no
 	ret_pos = ppos
 	mode = kind
 	enter_floor(floor_no)
-	if kind == "cow":
+	if kind == "cave":
+		msg_text = "洞窟 ― 奥に主が潜んでいる"
+	elif kind == "cow":
 		msg_text = "牛の牧場 ― 無数の牛たち。奥に牛王がいる"
 	else:
 		msg_text = "幽冥の線路 ― 強敵ばかり。奥の車掌を倒せば切符が手に入る"
@@ -4462,6 +4566,7 @@ func enter_special(kind: String) -> void:
 func leave_special() -> void:
 	var f := ret_floor
 	var rp := ret_pos
+	cave_lock = mode == "cave"
 	mode = ""
 	enter_floor(f)
 	ppos = _safe_pos(rp)
@@ -4492,6 +4597,13 @@ func use_ticket() -> void:
 
 func _update_gate(dt: float) -> void:
 	gate_cd = maxf(0.0, gate_cd - dt)
+	if mode == "cave":
+		if ppos.distance_to(cave_exit) > 3.0:
+			cave_armed = true
+		elif cave_armed and ppos.distance_to(cave_exit) < 1.1:
+			leave_special()
+			msg_text = "洞窟を出た"
+			return
 	if gate_on and gate_cd <= 0.0 and mode == "" and ppos.distance_to(gate_p) < 1.2:
 		gate_on = false
 		enter_special("cow")
@@ -4706,6 +4818,8 @@ func _update_dark(dt: float) -> void:
 	var a: float = minf(0.84, float(am[3]) + 0.2) if am[4] else (0.74 if floor_no == Areas.FLOORS else 0.79)
 	if mode == "ghost":
 		a = 0.82
+	elif mode == "cave":
+		a = 0.86
 	var tgt := 0.8 if _in_village() else 1.0
 	dark_k += (tgt - dark_k) * minf(1.0, dt * 3.0)
 	var vs := get_viewport().get_visible_rect().size
@@ -5997,7 +6111,7 @@ func _draw_boss(n: Node2D, font: Font) -> void:
 		n.draw_arc(Vector2.ZERO, 5.0 * 45.25, 0.0, TAU, 64, Color(1.0, 0.3, 0.1, 0.9), 3.0)
 		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var btx: Texture2D = _boss_tex()
-	if btx != null and mode == "":
+	if btx != null and (mode == "" or mode == "cave"):
 		var bd2: Vector2 = ppos - boss["p"]
 		var dd: int = posmod(int(round(bd2.angle() / (PI / 4.0))), 8)
 		var bf := 2 if boss["tele"] > 0.0 else (int(fposmod(t_total * 3.0, 2.0)) if bd2.length() > 1.8 and bd2.length() < 16.0 else 0)
@@ -6291,7 +6405,9 @@ class Hud extends Control:
 			draw_rect(Rect2(Vector2.ZERO, vs), Color(0.6, 0.0, 0.0, minf(0.5, main.flash * 1.4)))
 		var ar: Array = Areas.area(main.floor_no)
 		var albl := "%s ACT%d %s" % [Areas.DIFF_N[main.diff], ar[0], ar[1]]
-		if main.mode == "cow":
+		if main.mode == "cave":
+			albl = "洞窟"
+		elif main.mode == "cow":
 			albl = "牛の牧場"
 		elif main.mode == "ghost":
 			albl = "幽冥の線路"
@@ -6303,7 +6419,11 @@ class Hud extends Control:
 			var bt := "ACT%d　%s" % [ar[0], ar[1]]
 			var b2: String = ar[2]
 			var b3: String = Areas.VNAME[ar[0]] + "（村）"
-			if main.mode == "cow":
+			if main.mode == "cave":
+				bt = "洞窟"
+				b2 = "暗闇の奥に、主の気配がする"
+				b3 = "入口の光から外へ戻れる"
+			elif main.mode == "cow":
 				bt = "牛の牧場"
 				b2 = "モォォ……　何かがおかしい"
 				b3 = "無数の牛たち。奥の牛王を倒せ（すべての装備が落ちる）"
