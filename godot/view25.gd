@@ -416,27 +416,65 @@ func _build_trees(near: PackedByteArray, base: Color) -> void:
 	var MW: int = main.MW
 	var MH: int = main.MH
 	var map: PackedByteArray = main.map
-	# 松の木のメッシュ（幹＋三段の円錐）
-	var tm := SurfaceTool.new()
-	tm.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var trunk := Color(0.2, 0.13, 0.08)
-	_cone(tm, Vector3(0, 0, 0), 0.13, 0.12, 0.8, trunk, 6)
-	var leaf := Color(0.55, 0.75, 0.5)
-	_cone(tm, Vector3(0, 0.5, 0), 0.95, 0.05, 1.1, leaf * 0.85, 9)
-	_cone(tm, Vector3(0, 1.1, 0), 0.75, 0.04, 1.0, leaf, 9)
-	_cone(tm, Vector3(0, 1.65, 0), 0.52, 0.02, 0.95, leaf * 1.15, 9)
-	var mesh := tm.commit()
-	var insts: Array = []
-	var density := 0.78
+	# 枯れ木：形の違う8種類（曲がった幹・折れた木・切り株・枝だらけの木など）
+	var meshes: Array = []
+	for vi in 8:
+		var rg := RandomNumberGenerator.new()
+		rg.seed = 9100 + vi * 77
+		var tm := SurfaceTool.new()
+		tm.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var col := Color(0.62, 0.56, 0.5)
+		if vi == 7:
+			# 切り株
+			_limb(tm, Vector3.ZERO, Vector3(0.1, 1, 0.05).normalized(), 0.55, 0.34, 0.24, col, 7)
+			_limb(tm, Vector3(0, 0.3, 0), Vector3(1, 0.3, 0.2).normalized(), 0.6, 0.14, 0.06, col, 5)
+		elif vi == 6:
+			# 折れて倒れかけた幹
+			_limb(tm, Vector3.ZERO, Vector3(0.35, 1, 0.1).normalized(), 1.5, 0.22, 0.14, col, 6)
+			_limb(tm, Vector3(0.5, 1.4, 0.15), Vector3(0.9, 0.35, 0.2).normalized(), 1.1, 0.14, 0.05, col, 5)
+			_branch(tm, rg, Vector3(0.3, 0.9, 0.1), Vector3(-0.8, 0.5, 0.3).normalized(), 0.9, 0.06, 2, col)
+		else:
+			var h := 2.2 + rg.randf() * 1.4
+			var lean := Vector3(rg.randf_range(-0.3, 0.3), 1.0, rg.randf_range(-0.3, 0.3)).normalized()
+			var p := Vector3.ZERO
+			var segs := 3 + (vi % 2)
+			var r := 0.2 + rg.randf() * 0.08
+			for s in segs:
+				var d := (lean + Vector3(rg.randf_range(-0.25, 0.25), 0, rg.randf_range(-0.25, 0.25))).normalized()
+				var l := h / float(segs)
+				var r2 := r * 0.72
+				_limb(tm, p, d, l, r, r2, col, 6)
+				p += d * l
+				# 途中から枝が出る
+				if s >= 1:
+					var nb := 2 + rg.randi() % 2
+					for b in nb:
+						var ang := rg.randf() * TAU
+						var bd := Vector3(cos(ang) * 0.9, 0.25 + rg.randf() * 0.7, sin(ang) * 0.9).normalized()
+						_branch(tm, rg, p - d * l * rg.randf() * 0.6, bd, 0.8 + rg.randf() * 0.9 - 0.12 * s, r2 * 0.55, 3, col)
+				r = r2
+			# 先端は折れて尖る or 二股
+			if vi % 3 == 0:
+				_branch(tm, rg, p, Vector3(0.5, 1, 0.1).normalized(), 0.8, r * 0.6, 2, col)
+				_branch(tm, rg, p, Vector3(-0.5, 1, -0.2).normalized(), 0.7, r * 0.6, 2, col)
+			else:
+				_limb(tm, p, lean, 0.35, r, 0.01, col, 5)
+			# 根元の張り出し
+			for k in 3:
+				var ra := rg.randf() * TAU
+				_limb(tm, Vector3(0, 0.25, 0), Vector3(cos(ra), -0.4, sin(ra)).normalized(), 0.55, 0.1, 0.03, col, 4)
+		meshes.append(tm.commit())
+	var groups: Array = []
+	for i in 8:
+		groups.append([])
+	var density := 0.5
 	for y in MH:
 		for x in MW:
 			if map[y * MW + x] == 1:
 				continue
-			# 歩ける場所からの近さで密度を変える
 			var nr := int(near[y * MW + x])
-			var far := false
 			if nr == 0:
-				# 2〜4マス先まで見て、近ければ疎らに植える
+				var far := false
 				for oy in range(-4, 5, 2):
 					for ox in range(-4, 5, 2):
 						var nx := x + ox
@@ -446,28 +484,65 @@ func _build_trees(near: PackedByteArray, base: Color) -> void:
 				if not far:
 					continue
 			var h := _hash(x, y)
-			if h > (density if nr == 1 else 0.35):
+			if h > (density if nr == 1 else 0.28):
 				continue
-			var jx := (_hash(x + 11, y) - 0.5) * 0.8
-			var jy := (_hash(x, y + 17) - 0.5) * 0.8
-			var sc := 0.62 + 0.5 * _hash(x + 3, y + 7)
-			insts.append([Vector3(x + 0.5 + jx, 0.0, y + 0.5 + jy), sc, _hash(x + 31, y + 5)])
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	mm.mesh = mesh
-	mm.instance_count = insts.size()
-	for i in insts.size():
-		var it: Array = insts[i]
-		var sc2: float = it[1]
-		var bs := Basis(Vector3.UP, float(it[2]) * TAU).scaled(Vector3(sc2, sc2 * (0.9 + 0.4 * float(it[2])), sc2))
-		mm.set_instance_transform(i, Transform3D(bs, it[0]))
-		var tint := 0.55 + 0.5 * float(it[2])
-		mm.set_instance_color(i, Color(0.2 * tint + base.r * 0.1, 0.34 * tint, 0.17 * tint + base.b * 0.1))
-	var mi := MultiMeshInstance3D.new()
-	mi.multimesh = mm
-	mi.material_override = tree_mat
-	geo.add_child(mi)
+			var jx := (_hash(x + 11, y) - 0.5) * 0.9
+			var jy := (_hash(x, y + 17) - 0.5) * 0.9
+			var sc := 0.5 + 0.4 * _hash(x + 3, y + 7)
+			var vi2 := int(_hash(x + 77, y + 13) * 8.0) % 8
+			groups[vi2].append([Vector3(x + 0.5 + jx, 0.0, y + 0.5 + jy), sc, _hash(x + 31, y + 5)])
+	for gi in 8:
+		var insts: Array = groups[gi]
+		if insts.is_empty():
+			continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = meshes[gi]
+		mm.instance_count = insts.size()
+		for i in insts.size():
+			var it: Array = insts[i]
+			var sc2: float = it[1]
+			var rot := float(it[2]) * TAU
+			var bs := Basis(Vector3.UP, rot).scaled(Vector3(sc2, sc2 * (0.85 + 0.35 * float(it[2])), sc2))
+			mm.set_instance_transform(i, Transform3D(bs, it[0]))
+			var tint := 0.45 + 0.45 * float(it[2])
+			mm.set_instance_color(i, Color(0.3 * tint + 0.06, 0.25 * tint + 0.05, 0.2 * tint + 0.04))
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = tree_mat
+		geo.add_child(mi)
+
+## 先細りの枝（円柱）
+func _limb(st: SurfaceTool, p: Vector3, d: Vector3, l: float, r0: float, r1: float, col: Color, seg: int) -> void:
+	var up := Vector3.UP if absf(d.y) < 0.95 else Vector3.RIGHT
+	var ax := d.cross(up).normalized()
+	var az := d.cross(ax).normalized()
+	var top := p + d * l
+	for i in seg:
+		var a0 := float(i) / float(seg) * TAU
+		var a1 := float(i + 1) / float(seg) * TAU
+		var o0 := ax * cos(a0) + az * sin(a0)
+		var o1 := ax * cos(a1) + az * sin(a1)
+		var n := (o0 + o1).normalized()
+		var shade := 0.65 + 0.35 * (n.x * 0.5 + n.z * 0.4 + 0.5)
+		var cc := Color(col.r * shade, col.g * shade, col.b * shade)
+		for q in [p + o0 * r0, p + o1 * r0, top + o1 * r1, p + o0 * r0, top + o1 * r1, top + o0 * r1]:
+			st.set_normal(n)
+			st.set_color(cc)
+			st.add_vertex(q)
+
+## ねじれた枝を再帰的に伸ばす
+func _branch(st: SurfaceTool, rg: RandomNumberGenerator, p: Vector3, d: Vector3, l: float, r: float, depth: int, col: Color) -> void:
+	var r1 := r * 0.45
+	_limb(st, p, d, l, r, r1, col, 4)
+	var e := p + d * l
+	if depth <= 0 or l < 0.25:
+		return
+	var n := 2 + (rg.randi() % 2)
+	for k in n:
+		var nd := (d + Vector3(rg.randf_range(-0.9, 0.9), rg.randf_range(-0.3, 0.6), rg.randf_range(-0.9, 0.9))).normalized()
+		_branch(st, rg, p + d * l * rg.randf_range(0.5, 1.0), nd, l * rg.randf_range(0.45, 0.7), r1 * 0.8, depth - 1, col)
 
 func _cone(st: SurfaceTool, pos: Vector3, r0: float, r1: float, h: float, col: Color, seg: int) -> void:
 	for i in seg:
