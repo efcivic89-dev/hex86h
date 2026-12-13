@@ -912,7 +912,11 @@ func _draw_village(n: Node2D, behind: bool) -> void:
 			continue
 		var tx := _vil_tex(o["i"])
 		if tx != null:
-			n.draw_texture(tx, iso(wp) - Vector2(o["ax"], o["ay"]))
+			if VilData.HI.has(o["i"]):
+				var sz: Vector2 = Vector2(VilData.META[o["i"]][2], VilData.META[o["i"]][3])
+				n.draw_texture_rect(tx, Rect2(iso(wp) - Vector2(o["ax"], o["ay"]), sz), false)
+			else:
+				n.draw_texture(tx, iso(wp) - Vector2(o["ax"], o["ay"]))
 		if o["kind"] == "bonfire":
 			var vc := iso(wp)
 			var fl := 1.0 + 0.2 * sin(t_total * 11.0)
