@@ -250,6 +250,18 @@ var cave_armed := false        # 出口から一度離れたら有効
 var cave_lock := false         # 洞窟から出た直後、入口から離れるまで再突入しない
 const HIDN := ["", "洞窟の主 ガルム", "洞窟の主 カーヌ", "毒牙の洞主 ヴェノ", "氷牙の洞主 ユキヒメ", "業炎の洞主 イグニス", "星喰いの洞主 ステラ"]
 # 天候（ブラウザ版 EV3.wx）：屋外だけ。雨・嵐(落雷)・濃霧・吹雪・砂嵐・灰燼の嵐
+var tod_t := 60.0           # 昼夜の時計（秒）
+var tod_nf := 0.0           # 夜の濃さ 0=昼 1=真夜中
+var tod_dusk := 0.0         # 朝夕の赤み
+var tod_blood := false      # 血月の夜
+var tod_prev := ""
+var tod_sp := 8.0           # 亡霊の出現タイマー
+var tod_wh := 25.0          # 囁きタイマー
+var tod_jump := 50.0        # 背後の影タイマー
+var tod_night_no := -1
+var tod_scare := 0.0        # 恐怖の画面演出
+const TOD_CYCLE := 420.0
+const GHOSTS := ["nightghost", "bloodghost"]
 var wx_k := "clear"
 var wx_a := 0.0
 var wx_nx := 20.0
@@ -557,6 +569,11 @@ func _ready() -> void:
 			test_ev = a.substr(5)
 		elif a.begins_with("--auto="):
 			auto_mode = int(a.substr(7))
+		elif a.begins_with("--tod="):
+			tod_t = float(a.substr(6)) * TOD_CYCLE
+			tod_nf = 1.0 if float(a.substr(6)) > 0.7 else 0.0
+			tod_sp = 0.5
+			tod_jump = 3.0
 		elif a.begins_with("--merc="):
 			merc_on = Array(a.substr(7).split(","))
 		elif a == "--touch":
@@ -3031,6 +3048,103 @@ func wx_set(k: String) -> void:
 	if k == "storm" or k == "blizzard" or k == "sandstorm" or k == "emberstorm":
 		tone("sine", 70.0, 48.0, 1.4, 0.07)
 
+## ---- 昼夜（朝・昼・夕・夜）と、夜だけに現れる怪異 ----
+func _outdoor() -> bool:
+	return OUT_FLOORS.has(floor_no) and mode == "" and not _in_village()
+
+func tod_name() -> String:
+	var f := fposmod(tod_t / TOD_CYCLE, 1.0)
+	if f < 0.18:
+		return "朝"
+	if f < 0.55:
+		return "昼"
+	if f < 0.70:
+		return "夕"
+	return "夜"
+
+func _update_tod(dt: float) -> void:
+	tod_t += dt
+	var f := fposmod(tod_t / TOD_CYCLE, 1.0)
+	# 夜の濃さ：夕方に向けて暗くなり、夜明けに戻る
+	var nf := clampf((f - 0.60) / 0.12, 0.0, 1.0) * (1.0 - clampf((f - 0.95) / 0.05, 0.0, 1.0))
+	if f < 0.05:
+		nf = maxf(nf, 1.0 - f / 0.05)
+	tod_nf += (nf - tod_nf) * minf(1.0, dt * 2.0)
+	tod_dusk = maxf(0.0, 1.0 - absf(f - 0.64) / 0.1) + maxf(0.0, 1.0 - absf(f - 0.04) / 0.06) * 0.6
+	tod_scare = maxf(0.0, tod_scare - dt * 1.2)
+	var nm := tod_name()
+	if nm != tod_prev:
+		if tod_prev != "" and _outdoor():
+			var tm := {"朝": "夜が明けた。朝日が昇る…", "昼": "陽が高くなった", "夕": "空が赤く染まっていく…日が暮れる", "夜": "夜が来た。何かが、目を覚ます…"}
+			msg_text = tm.get(nm, "")
+			msg_t = 3.0
+		if nm == "夜":
+			tod_night_no += 1
+			tod_blood = rng.randf() < 0.4
+			if tod_blood and _outdoor():
+				msg_text = "月が血の色に染まった…血月の夜だ"
+				msg_t = 4.0
+				tod_scare = 1.0
+				tone("sawtooth", 90.0, 40.0, 2.0, 0.1)
+		if nm != "夜":
+			tod_blood = false
+		tod_prev = nm
+	if not _outdoor() or php <= 0.0:
+		return
+	var night := tod_nf > 0.55
+	# 夜明けに亡霊は消える
+	if not night:
+		for i in e_count:
+			if e_alive[i] == 1 and GHOSTS.has(mon_types[e_type[i]]):
+				e_alive[i] = 0
+				sparks(e_pos[i], Color(0.7, 0.85, 1.0), 8, 2.0)
+		return
+	# 亡霊の出現
+	tod_sp -= dt
+	if tod_sp <= 0.0:
+		tod_sp = rng.randf_range(5.0, 9.0) * (0.55 if tod_blood else 1.0)
+		var cnt := 0
+		for i in e_count:
+			if e_alive[i] == 1 and GHOSTS.has(mon_types[e_type[i]]):
+				cnt += 1
+		if cnt < (9 if tod_blood else 5):
+			_spawn_ghost(rng.randf_range(9.0, 13.0))
+	# 囁き
+	tod_wh -= dt
+	if tod_wh <= 0.0:
+		tod_wh = rng.randf_range(22.0, 45.0)
+		var ws := ["…こっちへ来い…", "背後に、誰かいる", "冷たい手が肩に触れた気がした", "遠くで子供の笑い声がする…", "誰かが名前を呼んでいる", "霧の中で、何かが見ている", "足音が、もう一つ増えた"]
+		msg_text = ws[rng.randi() % ws.size()]
+		msg_t = 3.0
+		tone("sine", rng.randf_range(300.0, 520.0), rng.randf_range(120.0, 200.0), 1.8, 0.03)
+		tod_scare = maxf(tod_scare, 0.5)
+	# 背後の影（不意打ち）
+	tod_jump -= dt
+	if tod_jump <= 0.0:
+		tod_jump = rng.randf_range(55.0, 100.0)
+		var bd := Vector2.from_angle(face + PI + rng.randf_range(-0.6, 0.6))
+		var gi := _spawn_ghost(3.2, true)
+		if gi >= 0:
+			msg_text = "――背後に気配が！"
+			msg_t = 2.0
+			tod_scare = 1.0
+			shake = maxf(shake, 0.25)
+			tone("sawtooth", 600.0, 120.0, 0.6, 0.09)
+			tone("sine", 900.0, 200.0, 0.8, 0.06)
+
+func _spawn_ghost(dist: float, behind: bool = false) -> int:
+	for k in 12:
+		var ang := rng.randf() * TAU
+		var at := ppos + Vector2.from_angle(ang) * dist
+		if not walkable(at.x, at.y):
+			continue
+		var tn := "bloodghost" if (tod_blood and rng.randf() < 0.5) or rng.randf() < 0.12 else "nightghost"
+		var gi := spawn_enemy(tn, at, 1.0)
+		if gi >= 0:
+			e_stun[gi] = 0.0
+			return gi
+	return -1
+
 func _update_weather(dt: float) -> void:
 	var key := "%d:%s" % [floor_no, mode]
 	if wx_key != key:
@@ -5305,6 +5419,7 @@ func _process(dt: float) -> void:
 	_update_portal(dt)
 	_update_gate(dt)
 	_update_weather(dt)
+	_update_tod(dt)
 	_update_ills(dt)
 	_update_ev5(dt)
 	_update_ev4(dt)
@@ -6682,6 +6797,10 @@ func _update_dark(dt: float) -> void:
 		a = 0.82
 	elif mode == "cave":
 		a = 0.86
+	var nfx: float = tod_nf if _outdoor() else 0.0
+	var dsx: float = tod_dusk if _outdoor() else 0.0
+	if nfx > 0.0:
+		a = lerpf(a, minf(0.95, a + 0.3), nfx)
 	var tgt := 0.8 if _in_village() else 1.0
 	dark_k += (tgt - dark_k) * minf(1.0, dt * 3.0)
 	var vs := get_viewport().get_visible_rect().size
@@ -6748,7 +6867,12 @@ func _update_dark(dt: float) -> void:
 	while lp.size() < 40:
 		lp.append(Vector3(0, 0, 1))
 		lc.append(Color(0, 0, 0, 0))
-	dark_mat.set_shader_parameter("amb", Vector3(float(am[0]) / 255.0, float(am[1]) / 255.0, float(am[2]) / 255.0))
+	var ambv := Vector3(float(am[0]) / 255.0, float(am[1]) / 255.0, float(am[2]) / 255.0)
+	if nfx > 0.0:
+		ambv = ambv.lerp(Vector3(0.20, 0.03, 0.03) if tod_blood else Vector3(0.03, 0.05, 0.13), nfx)
+	if dsx > 0.0:
+		ambv = ambv.lerp(Vector3(0.30, 0.13, 0.07), clampf(dsx, 0.0, 1.0) * 0.5)
+	dark_mat.set_shader_parameter("amb", ambv)
 	if _in_village() and mode == "":
 		# 村は死に絶えた夜：暗く冷たい青緑の闇にする
 		a = minf(0.93, a + 0.1)
@@ -9027,7 +9151,7 @@ func gain_xp(v: float) -> void:
 func _mon_tex(t: String) -> Texture2D:
 	if mon_tex.has(t):
 		return mon_tex[t]
-	var path := "res://assets/mon/%s.webp" % t
+	var path := "res://assets/mon/%s.webp" % {"nightghost": "wraith", "bloodghost": "banshee"}.get(t, t)
 	var tx: Texture2D = null
 	if ResourceLoader.exists(path):
 		tx = load(path)
@@ -9086,6 +9210,11 @@ func _draw_enemies(n: Node2D, behind: bool) -> void:
 			n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		var dst := Rect2(s + Vector2(-80.0 * sc, -124.8 * sc), Vector2(160.0, 160.0) * sc)
 		var col := Color.WHITE
+		var ghostly: bool = GHOSTS.has(mon_types[e_type[i]])
+		if ghostly:
+			var bl: bool = mon_types[e_type[i]] == "bloodghost"
+			col = Color(1.0, 0.42, 0.42, 0.62) if bl else Color(0.65, 0.85, 1.0, 0.5 + 0.12 * sin(t_total * 3.0 + e_ph[i]))
+			dst.position.y -= 12.0 + 5.0 * sin(t_total * 2.2 + e_ph[i])
 		# 足元の接地影（層になった柔らかい影）
 		n.draw_set_transform(s + Vector2(0, 1), 0.0, Vector2(1.0, 0.45))
 		n.draw_circle(Vector2.ZERO, 17.0, Color(0, 0, 0, 0.14))
@@ -9511,6 +9640,8 @@ class Weather extends Control:
 			else:
 				var bx := vs.x * (0.15 + 0.7 * float(sd % 1000) / 1000.0)
 				_bolt(Vector2(bx, -20.0), Vector2(bx + float(sd % 100) - 50.0, vs.y * (0.35 + 0.27 * float(sd % 77) / 77.0)), sd, al)
+		if main.tod_scare > 0.01:
+			draw_rect(full, Color(0.5, 0.0, 0.0, minf(0.28, main.tod_scare * 0.2)))
 		if main.wx_flash > 0.01:
 			draw_rect(full, Color(0.84, 0.89, 1.0, minf(0.85, main.wx_flash * 0.85)))
 
@@ -9783,6 +9914,8 @@ class Hud extends Control:
 			albl = "牛の牧場"
 		elif main.mode == "ghost":
 			albl = "幽冥の線路"
+		if main._outdoor():
+			albl += "　【%s%s】" % [main.tod_name(), "・血月" if main.tod_blood and main.tod_nf > 0.5 else ""]
 		draw_string_outline(font, Vector2(vs.x - 314.0, 196.0), albl, HORIZONTAL_ALIGNMENT_RIGHT, 300.0, 14, 4, Color(0, 0, 0, 0.8))
 		draw_string(font, Vector2(vs.x - 314.0, 196.0), albl, HORIZONTAL_ALIGNMENT_RIGHT, 300.0, 14, Color(0.64, 0.6, 0.5))
 		var panel_up: bool = main.inv_open or main.quest_open or main.char_open or main.wp_open or main.pause_open or main.help_open or main.title_open
