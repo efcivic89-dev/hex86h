@@ -800,6 +800,13 @@ func _ready() -> void:
 		ppos = ppos + Vector2(8, 0)
 		use_ticket()
 		ppos = ppos + Vector2(4, 0)
+	if test_ev == "dread":
+		test_ev = ""
+		maoes.append({"p": ppos + Vector2(3.5, 0.5), "t": 4.0, "d0": 5.0, "r": 2.6, "lo": 1.0, "hi": 2.0, "el": "phys", "pois": false})
+		maoes.append({"p": ppos + Vector2(-3.5, -1.5), "t": 4.0, "d0": 5.0, "r": 2.2, "lo": 1.0, "hi": 2.0, "el": "fire", "pois": false})
+		maoes.append({"p": ppos + Vector2(0.5, -4.5), "t": 4.0, "d0": 5.0, "r": 2.2, "lo": 1.0, "hi": 2.0, "el": "cold", "pois": false})
+		eprojs.append({"p": ppos + Vector2(2, 3), "v": Vector2(0.01, 0.01), "life": 9.0, "dmg": 1.0, "t": 0, "el": "fire"})
+		eprojs.append({"p": ppos + Vector2(-2, 3), "v": Vector2(0.01, 0.01), "life": 9.0, "dmg": 1.0, "t": 0, "el": "phys"})
 	if test_ev != "":
 		fire_event(test_ev)
 	if near_n > 0:
@@ -4671,6 +4678,8 @@ func hit_circle(c: Vector2, r: float, dmg: float, slow: float = 0.0, pull: float
 
 func add_ring(c: Vector2, r: float, dur: float, col: Color, ang: float = 0.0, arc: float = 0.0) -> void:
 	rings.append({"p": c, "r": r, "t": 0.0, "dur": dur, "col": col, "ang": ang, "arc": arc})
+	if arc <= 0.0 or arc >= 6.0:
+		sparks(c, col.lerp(Color(1, 1, 1), 0.4), int(clampf(r * 5.0, 4.0, 14.0)), 3.0 + r)
 
 # ---------- スキル ----------
 func clamp_target(from: Vector2, to: Vector2, rng_max: float) -> Vector2:
@@ -6806,10 +6815,31 @@ func draw_fx(n: Node2D) -> void:
 		else:
 			for k in 5:
 				glow(n, pc + back * float(k) * 0.9, 22.0 - float(k) * 3.0, col, 0.75 - float(k) * 0.14)
-			glow(n, pc, 9.0, Color(1, 1, 1), 0.9)
+			for k in 6:
+				var sj := Vector2(sin(t_total * 31.0 + float(k) * 5.7), cos(t_total * 27.0 + float(k) * 3.1)) * (3.0 + float(k) * 1.6)
+				glow(n, pc + back * float(k) * 1.8 + sj, 4.5 - float(k) * 0.5, col.lerp(Color(1, 1, 1), 0.5), 0.8 - float(k) * 0.1)
+			glow(n, pc, 32.0, col, 0.18)
+			glow(n, pc, 9.0, Color(1, 1, 1), 0.95)
 	for pr in eprojs:
 		var ep: Vector2 = iso(pr["p"]) + Vector2(0, -22)
-		glow(n, ep, 20.0, Color(1.0, 0.45, 0.2), 0.6)
+		var pel: String = String(pr.get("el", "phys"))
+		var pc2 := Color(1.0, 0.35, 0.12) if pel == "fire" else (Color(0.45, 0.8, 1.0) if pel == "cold" else Color(0.85, 0.12, 0.2))
+		var eback: Vector2 = iso(pr["p"] - pr["v"] * 0.03) - iso(pr["p"])
+		for k in 7:
+			var jit := Vector2(sin(t_total * 21.0 + float(k) * 2.1), cos(t_total * 17.0 + float(k) * 1.3)) * float(k) * 0.9
+			glow(n, ep + eback * float(k) * 1.1 + jit, 24.0 - float(k) * 2.6, pc2, 0.5 - float(k) * 0.06)
+		glow(n, ep, 30.0, Color(pc2.r, pc2.g * 0.5, pc2.b * 0.5), 0.35 + 0.15 * sin(t_total * 25.0))
+		glow(n, ep, 10.0, Color(1.0, 0.85, 0.7), 0.95)
+	for mz in maoes:
+		var mk2: float = 1.0 - clampf(float(mz["t"]) / maxf(float(mz["d0"]), 0.01), 0.0, 1.0)
+		var mcc: Color = EL_COL.get(mz["el"], Color(0.9, 0.3, 0.2)) if String(mz["el"]) != "phys" else Color(0.9, 0.2, 0.15)
+		var mcen: Vector2 = iso(mz["p"])
+		glow(n, mcen, float(mz["r"]) * 52.0, mcc, 0.12 + 0.3 * mk2 * (0.6 + 0.4 * sin(t_total * 20.0)))
+		for k in 10:
+			var ph: float = fposmod(t_total * 0.7 + float(k) * 0.173, 1.0)
+			var ang: float = float(k) * 2.399 + t_total * 0.4
+			var rr2: float = float(mz["r"]) * 40.0 * (0.25 + 0.75 * fposmod(float(k) * 0.37, 1.0))
+			glow(n, mcen + Vector2(cos(ang) * rr2, sin(ang) * rr2 * 0.5 - ph * 70.0 * (0.5 + mk2)), 8.0 * (1.0 - ph), mcc, 0.7 * (1.0 - ph))
 	for r in rings:
 		var k2: float = float(r["t"]) / float(r["dur"])
 		var rc: Color = r["col"]
@@ -6817,12 +6847,31 @@ func draw_fx(n: Node2D) -> void:
 	for ao in aoes:
 		var ac: Color = ao["col"]
 		glow(n, iso(ao["p"]), float(ao["r"]) * 40.0, ac, 0.18 + 0.12 * sin(t_total * 18.0))
-		# 落ちてくる光の柱
+		# 落ちてくる光の柱（尾を引く）
 		var fall: float = clampf(float(ao["t"]) / 0.6, 0.0, 1.0)
-		glow(n, iso(ao["p"]) + Vector2(0, -260.0 * fall), 26.0, ac, 0.9)
+		var tip: Vector2 = iso(ao["p"]) + Vector2(0, -260.0 * fall)
+		for k in 8:
+			glow(n, tip + Vector2(0, -float(k) * 16.0), 26.0 - float(k) * 2.4, ac, 0.8 - float(k) * 0.09)
+		glow(n, tip, 12.0, Color(1, 1, 1), 0.95)
+		n.draw_line(tip, tip + Vector2(0, -140.0), Color(ac.r, ac.g, ac.b, 0.5), 3.0)
+		n.draw_line(tip, tip + Vector2(0, -140.0), Color(1, 1, 1, 0.7), 1.0)
+		n.draw_set_transform(iso(ao["p"]), 0.0, Vector2(1.0, 0.5))
+		n.draw_arc(Vector2.ZERO, float(ao["r"]) * 45.0, 0.0, TAU, 40, Color(ac.r, ac.g, ac.b, 0.7), 2.0)
+		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	for fd2 in fields:
 		var fc2: Color = fd2["col"]
 		glow(n, iso(fd2["p"]), float(fd2["r"]) * 44.0, fc2, 0.22 + 0.08 * sin(t_total * 7.0))
+		n.draw_set_transform(iso(fd2["p"]), 0.0, Vector2(1.0, 0.5))
+		n.draw_arc(Vector2.ZERO, float(fd2["r"]) * 45.0, 0.0, TAU, 48, Color(fc2.r, fc2.g, fc2.b, 0.55), 2.0)
+		for rk in 6:
+			var ra: float = t_total * 0.9 + float(rk) * TAU / 6.0
+			n.draw_line(Vector2(cos(ra), sin(ra)) * float(fd2["r"]) * 38.0, Vector2(cos(ra + 0.5), sin(ra + 0.5)) * float(fd2["r"]) * 45.0, Color(fc2.r, fc2.g, fc2.b, 0.6), 1.5)
+		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		for mt in 9:
+			var mph: float = fposmod(t_total * 0.6 + float(mt) * 0.113, 1.0)
+			var mang: float = float(mt) * 2.399
+			var mrr: float = float(fd2["r"]) * 40.0 * fposmod(float(mt) * 0.41, 1.0)
+			glow(n, iso(fd2["p"]) + Vector2(cos(mang) * mrr, sin(mang) * mrr * 0.5 - mph * 60.0), 7.0 * (1.0 - mph), fc2, 0.8 * (1.0 - mph))
 		for q2 in 4:
 			var fa := t_total * 1.3 + float(q2) * 1.57
 			glow(n, iso(fd2["p"] + Vector2.from_angle(fa) * float(fd2["r"]) * 0.6) + Vector2(0, -14.0 - 10.0 * sin(t_total * 5.0 + float(q2))), 14.0, fc2, 0.6)
@@ -6830,8 +6879,26 @@ func draw_fx(n: Node2D) -> void:
 		var ba: Vector2 = iso(bm["a"]) + Vector2(0, -26)
 		var bb: Vector2 = iso(bm["b"]) + Vector2(0, -26)
 		var bc: Color = bm["col"]
-		for k in 9:
-			glow(n, ba.lerp(bb, float(k) / 8.0), 20.0, bc, 0.5)
+		var bl: float = ba.distance_to(bb)
+		var seg: int = clampi(int(bl / 22.0), 3, 24)
+		var dirb: Vector2 = (bb - ba).normalized()
+		var nrm := Vector2(-dirb.y, dirb.x)
+		var fl: float = floor(t_total * 40.0)
+		var pts: PackedVector2Array = PackedVector2Array()
+		for k in seg + 1:
+			var u: float = float(k) / float(seg)
+			var amp: float = 9.0 * sin(u * PI)
+			var rj: float = sin(fl * 12.9898 + float(k) * 78.233) * 43758.5453
+			rj = (rj - floor(rj)) * 2.0 - 1.0
+			pts.append(ba.lerp(bb, u) + nrm * rj * amp)
+		for k in seg:
+			n.draw_line(pts[k], pts[k + 1], Color(bc.r, bc.g, bc.b, 0.35), 7.0)
+			n.draw_line(pts[k], pts[k + 1], Color(bc.r, bc.g, bc.b, 0.8), 3.0)
+			n.draw_line(pts[k], pts[k + 1], Color(1, 1, 1, 0.95), 1.2)
+		for k in 6:
+			glow(n, ba.lerp(bb, float(k) / 5.0), 22.0, bc, 0.35)
+		glow(n, ba, 26.0, Color(1, 1, 1), 0.5)
+		glow(n, bb, 24.0, bc, 0.7)
 	for q in parts:
 		var u: float = clampf(float(q["life"]) / float(q["max"]), 0.0, 1.0)
 		var qc: Color = q["c"]
@@ -8475,17 +8542,57 @@ func _draw_stall(n: Node2D, wp: Vector2, col: Color) -> void:
 		n.draw_colored_polygon(PackedVector2Array([q0 + h1, q1 + h1, r1 + h2, r0 + h2]), cc)
 	n.draw_line(d + h2, c + h2, col.darkened(0.4), 2.0)
 
+## 敵の範囲攻撃の予告：血だまり・回る五芒星・せり上がる牙
+func _draw_dread_circle(n: Node2D, ma: Dictionary) -> void:
+	var mk: float = clampf(float(ma["t"]) / maxf(float(ma["d0"]), 0.01), 0.0, 1.0)
+	var inv: float = 1.0 - mk
+	var mc: Color = EL_COL.get(ma["el"], Color(0.9, 0.75, 0.43)) if String(ma["el"]) != "phys" else Color(0.9, 0.3, 0.2)
+	var dark := Color(0.22, 0.0, 0.02).lerp(mc.darkened(0.55), 0.35)
+	var R: float = float(ma["r"]) * 45.25
+	var pu: float = 0.5 + 0.5 * sin(t_total * (10.0 + 18.0 * inv))
+	n.draw_set_transform(iso(ma["p"]), 0.0, Vector2(1.0, 0.5))
+	# 地面を染める暗い血だまり
+	n.draw_circle(Vector2.ZERO, R, Color(dark.r, dark.g, dark.b, 0.30 + 0.25 * inv))
+	n.draw_circle(Vector2.ZERO, R * 0.78, Color(dark.r * 0.6, dark.g * 0.6, dark.b * 0.6, 0.28 + 0.2 * inv))
+	# 外周の二重の輪
+	n.draw_arc(Vector2.ZERO, R, 0.0, TAU, 56, Color(mc.r, mc.g, mc.b, 0.55 + 0.4 * pu), 2.5)
+	n.draw_arc(Vector2.ZERO, R * 0.94, 0.0, TAU, 56, Color(0.1, 0.0, 0.0, 0.7), 1.5)
+	# 回る五芒星（逆回転で内側にも）
+	var rot: float = t_total * (0.8 + 1.8 * inv)
+	for ring_i in 2:
+		var rr: float = R * (0.86 if ring_i == 0 else 0.5)
+		var sgn: float = 1.0 if ring_i == 0 else -1.0
+		var pts: Array = []
+		for k in 5:
+			var a: float = rot * sgn + float(k) * TAU / 5.0 - PI * 0.5
+			pts.append(Vector2(cos(a), sin(a)) * rr)
+		for k in 5:
+			n.draw_line(pts[k], pts[(k + 2) % 5], Color(mc.r, mc.g, mc.b, 0.45 + 0.4 * pu), 1.6)
+		n.draw_arc(Vector2.ZERO, rr, 0.0, TAU, 40, Color(mc.r, mc.g, mc.b, 0.25 + 0.2 * inv), 1.2)
+	# 刻まれた呪文の印（短い線）
+	for k in 24:
+		var a2: float = float(k) / 24.0 * TAU - rot * 0.5
+		var v := Vector2(cos(a2), sin(a2))
+		var l1: float = R * (0.97 if k % 2 == 0 else 0.99)
+		var l2: float = R * (0.88 if k % 3 == 0 else 0.92)
+		n.draw_line(v * l1, v * l2, Color(mc.r, mc.g, mc.b, 0.7), 1.4)
+	# 迫る牙（時間が進むほど長くなる）
+	var teeth := 14
+	for k in teeth:
+		var a3: float = float(k) / float(teeth) * TAU + 0.2
+		var v2 := Vector2(cos(a3), sin(a3))
+		var h: float = (6.0 + 34.0 * pow(inv, 2.0)) * (0.7 + 0.3 * sin(float(k) * 12.9898))
+		var base: Vector2 = v2 * R * 0.82
+		var side := Vector2(-v2.y, v2.x) * 4.0
+		n.draw_colored_polygon(PackedVector2Array([base + side, base - side, base + v2 * -h * 0.0 + Vector2(0, -h * 2.0)]), Color(0.12, 0.02, 0.03, 0.85))
+	# 縮む収束輪
+	n.draw_arc(Vector2.ZERO, R * mk, 0.0, TAU, 48, Color(1.0, 0.92, 0.85, 0.85), 2.0)
+	n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
 func _draw_boss(n: Node2D, font: Font) -> void:
 	var bc := iso(boss["p"])
 	for ma in maoes:
-		# 範囲攻撃の予告（縮む輪）
-		var mk: float = clampf(float(ma["t"]) / maxf(float(ma["d0"]), 0.01), 0.0, 1.0)
-		var mc: Color = EL_COL.get(ma["el"], Color(0.9, 0.75, 0.43)) if String(ma["el"]) != "phys" else Color(0.9, 0.75, 0.43)
-		n.draw_set_transform(iso(ma["p"]), 0.0, Vector2(1.0, 0.5))
-		n.draw_circle(Vector2.ZERO, float(ma["r"]) * 45.25, Color(mc.r, mc.g, mc.b, 0.10 + 0.08 * sin(t_total * 16.0)))
-		n.draw_arc(Vector2.ZERO, float(ma["r"]) * 45.25, 0.0, TAU, 40, Color(mc.r, mc.g, mc.b, 0.85), 2.0)
-		n.draw_arc(Vector2.ZERO, float(ma["r"]) * 45.25 * mk, 0.0, TAU, 40, Color(1, 1, 1, 0.6), 1.5)
-		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		_draw_dread_circle(n, ma)
 	if false:
 		n.draw_set_transform(bc, 0.0, Vector2(1.0, 0.5))
 		n.draw_circle(Vector2.ZERO, 5.0 * 45.25, Color(1.0, 0.2, 0.1, 0.18 + 0.12 * sin(t_total * 20.0)))
