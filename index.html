@@ -14001,20 +14001,112 @@ OBJ2.bonfire=(o,x,y)=>{
   glow(x,y,70,'255,140,50',.25);NRM();addLight(x,y-12,260,'255,150,60',1);
   if(Math.random()<.2)pushP({k:'smoke',x:o.x,y:o.y,z:.4,vx:rnd(-.1,.1),vy:rnd(-.1,.1),vz:.8,life:.9,max:.9,sz:2,rgb:'255,170,70',al:.4,grav:0});
 };
+function paintCart(g){
+  g.save();g.translate(75,95);g.lineJoin='round';g.lineCap='round';
+  const N=vsNoise;
+  // 接地影＋血溜まり
+  g.fillStyle='rgba(0,0,0,.5)';g.beginPath();g.ellipse(2,7,50,15,0,0,6.2832);g.fill();
+  g.fillStyle='rgba(70,6,6,.55)';g.beginPath();g.ellipse(30,9,14,4,0,0,6.2832);g.fill();
+  const plank=(x0,y0,x1,y1,x2,y2,x3,y3,c,seed)=>{
+    g.fillStyle=c;g.beginPath();g.moveTo(x0,y0);g.lineTo(x1,y1);g.lineTo(x2,y2);g.lineTo(x3,y3);g.closePath();g.fill();
+    g.strokeStyle='rgba(0,0,0,.9)';g.lineWidth=1.1;g.stroke();
+  };
+  // 荷台の側面（左前面）板張り
+  const sideL=[[-36,-14],[0,-2],[0,-20],[-36,-32]];
+  const sideR=[[0,-2],[38,-20],[38,-38],[0,-20]];
+  const top=[[-36,-32],[0,-20],[38,-38],[0,-50]];
+  const wood=(pts,base,n,seed)=>{
+    g.save();g.beginPath();g.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<4;i++)g.lineTo(pts[i][0],pts[i][1]);g.closePath();
+    g.fillStyle=base;g.fill();g.clip();
+    // 板の継ぎ目と木目、腐り、汚れ
+    for(let i=1;i<n;i++){const k=i/n;const ax=pts[0][0]+(pts[3][0]-pts[0][0])*k,ay=pts[0][1]+(pts[3][1]-pts[0][1])*k,bx=pts[1][0]+(pts[2][0]-pts[1][0])*k,by=pts[1][1]+(pts[2][1]-pts[1][1])*k;
+      g.strokeStyle='rgba(0,0,0,.75)';g.lineWidth=1;g.beginPath();g.moveTo(ax,ay);g.lineTo(bx,by);g.stroke();
+      g.strokeStyle='rgba(255,220,160,.08)';g.lineWidth=.7;g.beginPath();g.moveTo(ax,ay+1);g.lineTo(bx,by+1);g.stroke();}
+    for(let i=0;i<46;i++){const u=N(seed+i),v=N(seed+i+90);const px=pts[0][0]+(pts[1][0]-pts[0][0])*u+(pts[3][0]-pts[0][0])*v,py=pts[0][1]+(pts[1][1]-pts[0][1])*u+(pts[3][1]-pts[0][1])*v;
+      g.strokeStyle='rgba(20,10,4,'+(.25+N(seed+i+200)*.3)+')';g.lineWidth=.6;g.beginPath();g.moveTo(px,py);g.lineTo(px+(N(seed+i+300)-.3)*9,py+(N(seed+i+400)-.5)*1.6);g.stroke();}
+    for(let i=0;i<7;i++){const u=N(seed+500+i),v=N(seed+600+i);const px=pts[0][0]+(pts[1][0]-pts[0][0])*u+(pts[3][0]-pts[0][0])*v,py=pts[0][1]+(pts[1][1]-pts[0][1])*u+(pts[3][1]-pts[0][1])*v;
+      g.fillStyle='rgba(30,45,20,.35)';g.beginPath();g.ellipse(px,py,3+N(seed+i)*3,1.4,0,0,6.2832);g.fill();}
+    // 血の染み
+    for(let i=0;i<3;i++){const u=.2+N(seed+700+i)*.6;const px=pts[3][0]+(pts[2][0]-pts[3][0])*u,py=pts[3][1]+(pts[2][1]-pts[3][1])*u;
+      const L=6+N(seed+800+i)*10;const gr=g.createLinearGradient(0,py,0,py+L);gr.addColorStop(0,'rgba(110,8,8,.75)');gr.addColorStop(1,'rgba(60,0,0,0)');g.fillStyle=gr;g.fillRect(px-1,py,2,L);}
+    g.restore();
+    g.strokeStyle='rgba(0,0,0,.95)';g.lineWidth=1.3;g.beginPath();g.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<4;i++)g.lineTo(pts[i][0],pts[i][1]);g.closePath();g.stroke();
+  };
+  // 車輪（奥）
+  const wheel=(cx,cy,r,back)=>{
+    g.save();g.translate(cx,cy);g.transform(1,-.5,0,1,0,0);g.scale(.8,1);
+    g.fillStyle=back?'#1a110a':'#2a1c12';g.strokeStyle='rgba(0,0,0,.95)';g.lineWidth=1.4;g.beginPath();g.arc(0,0,r,0,6.2832);g.fill();g.stroke();
+    // 鉄の輪
+    g.strokeStyle='#4a4c52';g.lineWidth=2.2;g.beginPath();g.arc(0,0,r-.5,0,6.2832);g.stroke();
+    g.strokeStyle='rgba(180,190,205,.35)';g.lineWidth=.7;g.beginPath();g.arc(0,0,r-1.4,-2.6,-.9);g.stroke();
+    // 錆
+    g.strokeStyle='rgba(150,70,20,.6)';g.lineWidth=1;for(let i=0;i<4;i++){const a=N(i+cx)*6.28;g.beginPath();g.arc(0,0,r-.5,a,a+.5);g.stroke();}
+    // スポーク（折れたものあり）
+    g.strokeStyle='#6a4a2a';g.lineWidth=1.9;
+    for(let i=0;i<10;i++){const a=i*.628+.2;if(i===3||i===7){g.beginPath();g.moveTo(0,0);g.lineTo(Math.cos(a)*r*.45,Math.sin(a)*r*.45);g.stroke();continue;}
+      g.beginPath();g.moveTo(0,0);g.lineTo(Math.cos(a)*(r-1),Math.sin(a)*(r-1));g.stroke();}
+    g.fillStyle='#3a3a40';g.strokeStyle='#000';g.lineWidth=1;g.beginPath();g.arc(0,0,3.2,0,6.2832);g.fill();g.stroke();
+    g.fillStyle='rgba(200,210,225,.4)';g.beginPath();g.arc(-.8,-.8,1,0,6.2832);g.fill();
+    g.restore();
+  };
+  wheel(26,-16,14,true);
+  // 本体
+  wood(sideL,'#4a3220',3,11);
+  wood(sideR,'#523824',3,41);
+  // 鉄帯と釘
+  const band=(pts,k)=>{const ax=pts[0][0]+(pts[1][0]-pts[0][0])*k,ay=pts[0][1]+(pts[1][1]-pts[0][1])*k,bx=pts[3][0]+(pts[2][0]-pts[3][0])*k,by=pts[3][1]+(pts[2][1]-pts[3][1])*k;
+    g.strokeStyle='#2e3036';g.lineWidth=2.6;g.beginPath();g.moveTo(ax,ay);g.lineTo(bx,by);g.stroke();
+    g.strokeStyle='rgba(170,180,195,.3)';g.lineWidth=.6;g.beginPath();g.moveTo(ax,ay-1);g.lineTo(bx,by-1);g.stroke();
+    g.fillStyle='#8a8f98';for(const m of [.12,.5,.88]){g.beginPath();g.arc(ax+(bx-ax)*m,ay+(by-ay)*m,.8,0,6.2832);g.fill();}};
+  band(sideL,.18);band(sideL,.82);band(sideR,.2);band(sideR,.8);
+  // 荷：干し草＋布袋＋骸骨
+  g.save();g.beginPath();g.moveTo(top[0][0],top[0][1]);for(let i=1;i<4;i++)g.lineTo(top[i][0],top[i][1]);g.closePath();g.fillStyle='#3a2616';g.fill();g.restore();
+  for(let i=0;i<70;i++){const rx=(N(i)*2-1)*27,ry=-37+(N(i+40)-.5)*7-Math.abs(rx)*.12;
+    g.strokeStyle=['#b89a48','#a88838','#cdb060','#8a7030'][i%4];g.lineWidth=.9+N(i+9)*.6;
+    g.beginPath();g.moveTo(rx,ry);g.lineTo(rx+(N(i+160)-.5)*12,ry-5-N(i+200)*9);g.stroke();}
+  // 山盛りの干し草のかたまり
+  g.fillStyle='#9a8038';g.beginPath();g.ellipse(-8,-42,18,7,-.05,0,6.2832);g.fill();
+  g.fillStyle='#b89a48';g.beginPath();g.ellipse(6,-45,14,6,.1,0,6.2832);g.fill();
+  for(let i=0;i<60;i++){const rx=(N(i+300)*2-1)*22,ry=-44+(N(i+340)-.5)*8;g.strokeStyle=['#d8bc60','#c4a850','#8a7030'][i%3];g.lineWidth=.7;g.beginPath();g.moveTo(rx,ry);g.lineTo(rx+(N(i+400)-.5)*10,ry-4-N(i+440)*8);g.stroke();}
+  // 頭蓋骨
+  g.save();g.translate(14,-50);
+  g.fillStyle='#d8d0b8';g.strokeStyle='rgba(0,0,0,.9)';g.lineWidth=1;g.beginPath();g.ellipse(0,0,6,5.4,0,0,6.2832);g.fill();g.stroke();
+  g.fillRect(-3,3,6,3.5);g.strokeRect(-3,3,6,3.5);
+  g.fillStyle='#120808';g.beginPath();g.ellipse(-2.4,-.6,1.7,1.9,0,0,6.2832);g.ellipse(2.4,-.6,1.7,1.9,0,0,6.2832);g.fill();
+  g.beginPath();g.moveTo(0,1.2);g.lineTo(-.9,2.8);g.lineTo(.9,2.8);g.fill();
+  g.strokeStyle='rgba(0,0,0,.7)';g.lineWidth=.6;for(const x of [-1.5,0,1.5]){g.beginPath();g.moveTo(x,3);g.lineTo(x,6.4);g.stroke();}
+  g.fillStyle='rgba(255,40,20,.9)';g.beginPath();g.arc(-2.4,-.6,.7,0,6.2832);g.arc(2.4,-.6,.7,0,6.2832);g.fill();
+  g.restore();
+  // 骨（積み荷から突き出す）
+  g.strokeStyle='#cfc7ae';g.lineWidth=2;for(const b of [[-22,-44,-30,-56],[-14,-46,-10,-58],[26,-48,32,-58]]){g.beginPath();g.moveTo(b[0],b[1]);g.lineTo(b[2],b[3]);g.stroke();g.fillStyle='#cfc7ae';g.beginPath();g.arc(b[2],b[3],1.6,0,6.2832);g.fill();}
+  // ぼろ布の袋
+  g.fillStyle='#4a3a36';g.strokeStyle='rgba(0,0,0,.9)';g.lineWidth=1;g.beginPath();g.moveTo(-26,-40);g.quadraticCurveTo(-34,-50,-24,-54);g.quadraticCurveTo(-14,-52,-16,-40);g.closePath();g.fill();g.stroke();
+  g.strokeStyle='rgba(0,0,0,.6)';g.lineWidth=.7;g.beginPath();g.moveTo(-22,-52);g.lineTo(-25,-42);g.moveTo(-19,-50);g.lineTo(-20,-42);g.stroke();
+  g.fillStyle='rgba(100,10,10,.55)';g.beginPath();g.ellipse(-22,-46,3,2,0,0,6.2832);g.fill();
+  // 縁の板（手前の縁）
+  g.strokeStyle='#2a1a0e';g.lineWidth=2.4;g.beginPath();g.moveTo(-36,-32);g.lineTo(0,-20);g.lineTo(38,-38);g.stroke();
+  g.strokeStyle='rgba(255,220,160,.12)';g.lineWidth=.6;g.beginPath();g.moveTo(-36,-33.2);g.lineTo(0,-21.2);g.lineTo(38,-39.2);g.stroke();
+  // 手前車輪
+  wheel(-16,-9,16,false);
+  // 横木と軸受
+  g.fillStyle='#1a1008';g.fillRect(-18,-12,3,5);
+  // 引き手（折れた柄）
+  g.strokeStyle='#2a1a0e';g.lineWidth=3.2;g.beginPath();g.moveTo(-36,-20);g.lineTo(-66,-4);g.stroke();
+  g.strokeStyle='rgba(255,220,160,.15)';g.lineWidth=.8;g.beginPath();g.moveTo(-36,-21);g.lineTo(-66,-5);g.stroke();
+  g.strokeStyle='#3a3c42';g.lineWidth=1.4;g.beginPath();g.moveTo(-60,-8);g.lineTo(-58,0);g.lineTo(-54,3);g.stroke();
+  for(let i=0;i<3;i++){g.beginPath();g.ellipse(-54+i*1,3+i*2.4,1.4,2,0,0,6.2832);g.stroke();}
+  // 蜘蛛の巣
+  g.strokeStyle='rgba(220,225,235,.32)';g.lineWidth=.5;g.beginPath();g.moveTo(-36,-32);g.lineTo(-24,-36);g.moveTo(-36,-32);g.lineTo(-30,-22);g.moveTo(-36,-32);g.lineTo(-24,-26);
+  g.moveTo(-31,-33.5);g.lineTo(-29,-27);g.moveTo(-27,-34.8);g.lineTo(-26,-28.5);g.stroke();
+  // 縁の苔と草
+  g.strokeStyle='#2a3a1c';g.lineWidth=1;for(let i=0;i<10;i++){const x=-30+i*7;g.beginPath();g.moveTo(x,5+N(i)*2);g.lineTo(x+(N(i+5)-.5)*3,-2-N(i+9)*4);g.stroke();}
+  g.restore();
+}
+
 OBJ2.cart=(o,x,y)=>{
-  const sp=vSprite('cart',150,120,g=>{g.save();g.translate(75,95);g.lineJoin='round';
-    g.fillStyle='rgba(0,0,0,.35)';g.beginPath();g.ellipse(2,6,44,14,0,0,6.2832);g.fill();
-    g.fillStyle='#4a3220';g.strokeStyle='rgba(0,0,0,.9)';g.lineWidth=1.3;
-    g.beginPath();g.moveTo(-34,-14);g.lineTo(0,-2);g.lineTo(36,-20);g.lineTo(36,-34);g.lineTo(0,-18);g.lineTo(-34,-30);g.closePath();g.fill();g.stroke();
-    g.fillStyle='#5a4228';g.beginPath();g.moveTo(-34,-30);g.lineTo(0,-18);g.lineTo(36,-34);g.lineTo(0,-46);g.closePath();g.fill();g.stroke();
-    // 干し草
-    g.fillStyle='#c8a850';for(let i=0;i<30;i++){const px=-24+Math.random()*0;const rx=(vsNoise(i)*2-1)*26,ry=-40+(vsNoise(i+40)-.5)*8-Math.abs(rx)*.0;g.beginPath();g.ellipse(rx,ry-4,4,2,vsNoise(i+80)*3,0,6.2832);g.fill();}
-    g.strokeStyle='#d8bc60';g.lineWidth=.8;for(let i=0;i<14;i++){const rx=(vsNoise(i+120)*2-1)*26;g.beginPath();g.moveTo(rx,-38);g.lineTo(rx+(vsNoise(i+160)-.5)*8,-48-vsNoise(i)*6);g.stroke();}
-    const w=(cx,cy,r)=>{g.save();g.translate(cx,cy);g.transform(1,-.5,0,1,0,0);g.scale(.8,1);g.fillStyle='#2a1c12';g.strokeStyle='rgba(0,0,0,.9)';g.lineWidth=1.3;g.beginPath();g.arc(0,0,r,0,6.2832);g.fill();g.stroke();g.strokeStyle='#6a4a2a';g.lineWidth=1.8;for(let i=0;i<8;i++){const a=i*.785;g.beginPath();g.moveTo(0,0);g.lineTo(Math.cos(a)*r,Math.sin(a)*r);g.stroke();}g.restore();};
-    w(-14,-10,15);w(24,-14,15);
-    g.strokeStyle='#3a2616';g.lineWidth=3;g.beginPath();g.moveTo(-34,-22);g.lineTo(-62,-6);g.stroke();
-    g.restore();});
+  const sp=vSprite('cart2',150,120,g=>paintCart(g));
   ctx.drawImage(sp.c,0,0,sp.c.width,sp.c.height,x-75,y-95,sp.w,sp.h);
+  if((o.v|0)%2===0){const t=G.t;ADD();glow(x+14,y-50,9,'255,40,20',.25+.1*Math.sin(t*3+o.x));NRM();}
 };
 OBJ2.banner=(o,x,y)=>{
   const t=G.t,c=['#8a1a1a','#1a3a8a','#6a1a8a'][(o.v|0)%3];shadow(x,y,8);
