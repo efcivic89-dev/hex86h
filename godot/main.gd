@@ -172,6 +172,8 @@ const GRADE_SHADER := """
 shader_type canvas_item;
 uniform sampler2D scr : hint_screen_texture, filter_linear;
 uniform vec2 px = vec2(0.00078, 0.00139);
+uniform float bright = 1.0;
+uniform float bloom = 1.0;
 float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 void fragment() {
 	vec2 uv = SCREEN_UV;
@@ -185,13 +187,14 @@ void fragment() {
 		vec3 s2 = texture(scr, uv + o * px * 11.0).rgb;
 		b += max(s1 - vec3(0.55), 0.0) * 0.75 + max(s2 - vec3(0.55), 0.0) * 0.5;
 	}
-	c += b * 0.11;
+	c += b * 0.11 * bloom;
 	// 色調: 影は青く、明部は暖かく、コントラストと彩度を少し上げる
 	float l = lum(c);
 	c = mix(c, c * vec3(0.93, 0.97, 1.07), smoothstep(0.35, 0.0, l));
 	c = mix(c, c * vec3(1.07, 1.0, 0.92), smoothstep(0.4, 0.9, l));
 	c = mix(vec3(l), c, 1.1);
 	c = (c - 0.5) * 1.06 + 0.5;
+	c *= bright;
 	COLOR = vec4(clamp(c, 0.0, 1.0), 1.0);
 }
 """
@@ -439,7 +442,7 @@ const AC_LV := [3, 5, 7, 10, 15]
 const AC_L := [["#ペット「ともしび」"], ["pet", "ペットを有効にする", "t"], ["prng", "拾う範囲（マス）", "s"], ["eqonly", "今装備できる物だけ拾う", "t"],
 	["#拾う物（ペット・オート共通）"], ["pk_gold", "金貨", "t"], ["goldMin", "金貨は最低額以上", "c"], ["pk_pot", "ポーション", "t"], ["pk_normal", "通常（白）装備", "t"], ["pk_magic", "魔法（青）装備", "t"],
 	["pk_rare", "レア（黄）装備", "t"], ["pk_unique", "ユニーク", "t"], ["pk_set", "セット", "t"], ["pk_elite", "エリート", "t"], ["pk_class", "職業専用", "t"]]
-const AC_R := [["#自動整理（約3秒ごと）"], ["always", "オート中以外も自動整理する", "t"], ["equip", "良い装備を拾ったら自動で交換", "t"], ["v25", "画面：2.5Dモード（試験版・PC向け）", "t"], ["autopts", "オート中は能力・技を自動で振る", "t"], ["autoskill", "オート中は覚えた技を自動で使い分ける", "t"], ["sell", "弱い装備を自動売却", "t"],
+const AC_R := [["#自動整理（約3秒ごと）"], ["always", "オート中以外も自動整理する", "t"], ["equip", "良い装備を拾ったら自動で交換", "t"], ["autopts", "オート中は能力・技を自動で振る", "t"], ["autoskill", "オート中は覚えた技を自動で使い分ける", "t"], ["sell", "弱い装備を自動売却", "t"],
 	["stash", "セット以上は倉庫へ", "t"], ["#自動売却の対象（弱い物だけ）"], ["sellN", "白（通常）", "t"], ["sellM", "青（魔法）", "t"], ["sellR", "黄（レア）", "t"], ["sellAllN", "白は全部売る", "t"], ["sellLv", "弱い基準（装備Lvが −n 以下）", "c"]]
 var auto_mode := 0          # 0=OFF 1=戦闘のみ 2=ボス直攻略 3=オール攻略
 const AUTO_N := ["OFF", "戦闘のみ", "ボス直攻略", "オール攻略"]
@@ -520,6 +523,123 @@ var st_page := 0
 var sold: Array = []     # 買い戻し（売った品 最大30個・48時間）[{it, p, t}]
 var shop_bb := false     # 店の一覧を買い戻しに切替
 
+var grade_mat: ShaderMaterial
+var set_open := false
+var set_tab := 0
+const SET_PATH := "user://settings.json"
+var gs := {"v25": false, "bright": 1.0, "dark": 1.0, "bloom": 1.0, "shadow": true, "res3d": 1.0, "shake": 1.0, "fps": 0,
+	"dmgin": 1.0, "ehp": 1.0, "xpm": 1.0, "tod": true, "ghost": true, "vol": 1.0, "mute": false}
+const SET_TABS := ["画面", "ゲーム", "音"]
+# [キー, 表示名, 種類(t=ON/OFF n=数値 c=選択), 最小, 最大, 刻み]
+const SET_R := [
+	[["v25", "2.5D表示（試験版・PC向け）", "t"], ["bright", "明るさ", "n", 0.6, 1.6, 0.1], ["dark", "闇の濃さ", "n", 0.4, 1.3, 0.1], ["bloom", "光のにじみ", "n", 0.0, 2.0, 0.25],
+	["shadow", "2.5D: 影", "t"], ["res3d", "2.5D: 描画の細かさ", "n", 0.5, 1.0, 0.25], ["shake", "画面の揺れ", "n", 0.0, 1.5, 0.25], ["fps", "フレーム上限", "c", [0, 30, 60, 120, 144]], ["full", "全画面", "t"]],
+	[["dmgin", "受けるダメージ", "n", 0.5, 2.0, 0.25], ["ehp", "敵の体力", "n", 0.5, 3.0, 0.25], ["xpm", "経験値", "n", 0.5, 3.0, 0.25], ["tod", "昼夜の変化", "t"], ["ghost", "夜の亡霊", "t"]],
+	[["vol", "音量", "n", 0.0, 1.0, 0.1], ["mute", "ミュート", "t"]]]
+
+func _gs_load() -> void:
+	if FileAccess.file_exists(SET_PATH):
+		var j = JSON.parse_string(FileAccess.get_file_as_string(SET_PATH))
+		if j is Dictionary:
+			for k in j:
+				if gs.has(k):
+					gs[k] = j[k]
+	_gs_apply()
+
+func _gs_save() -> void:
+	var f := FileAccess.open(SET_PATH, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(gs))
+
+func _gs_apply() -> void:
+	if grade_mat:
+		grade_mat.set_shader_parameter("bright", float(gs["bright"]))
+		grade_mat.set_shader_parameter("bloom", float(gs["bloom"]))
+	Engine.max_fps = int(gs["fps"])
+	var mb := AudioServer.get_bus_index("Master")
+	AudioServer.set_bus_volume_db(mb, linear_to_db(maxf(0.0001, float(gs["vol"]))))
+	AudioServer.set_bus_mute(mb, bool(gs["mute"]))
+
+func set_rows() -> Array:
+	return SET_R[set_tab]
+
+func set_panel() -> Rect2:
+	var vs := get_viewport().get_visible_rect().size
+	return Rect2(vs.x * 0.5 - 340.0, 70.0, 680.0, 570.0)
+
+func set_tab_rect(i: int) -> Rect2:
+	var p := set_panel()
+	return Rect2(p.position.x + 40.0 + float(i) * 200.0, p.position.y + 62.0, 190.0, 36.0)
+
+func set_row_y(i: int) -> float:
+	return set_panel().position.y + 116.0 + float(i) * 42.0
+
+func set_minus(i: int) -> Rect2:
+	return Rect2(set_panel().position.x + 400.0, set_row_y(i), 40.0, 34.0)
+
+func set_plus(i: int) -> Rect2:
+	return Rect2(set_panel().position.x + 600.0, set_row_y(i), 40.0, 34.0)
+
+func set_back() -> Rect2:
+	var p := set_panel()
+	return Rect2(p.position.x + 240.0, p.position.y + p.size.y - 56.0, 200.0, 40.0)
+
+func set_val_text(r: Array) -> String:
+	var k: String = r[0]
+	if k == "full":
+		return "ON" if get_window().mode == Window.MODE_FULLSCREEN else "OFF"
+	var v = gs[k]
+	match String(r[2]):
+		"t":
+			return "ON" if bool(v) else "OFF"
+		"c":
+			return "上限なし" if int(v) == 0 else "%d" % int(v)
+	if k == "ehp" or k == "dmgin" or k == "xpm":
+		return "x%.2f" % float(v)
+	return "%d%%" % int(round(float(v) * 100.0))
+
+func _set_step(r: Array, dir: int) -> void:
+	var k: String = r[0]
+	match String(r[2]):
+		"t":
+			if k == "full":
+				var w := get_window()
+				w.mode = Window.MODE_WINDOWED if w.mode == Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
+			else:
+				gs[k] = not bool(gs[k])
+		"n":
+			gs[k] = snappedf(clampf(float(gs[k]) + float(r[5]) * float(dir), float(r[3]), float(r[4])), 0.01)
+		"c":
+			var opts: Array = r[3]
+			var ix := opts.find(int(gs[k]))
+			ix = clampi(ix + dir, 0, opts.size() - 1)
+			gs[k] = opts[ix]
+	_gs_apply()
+	_gs_save()
+
+func _set_click(p: Vector2) -> void:
+	for i in SET_TABS.size():
+		if set_tab_rect(i).has_point(p):
+			set_tab = i
+			return
+	if set_back().has_point(p):
+		set_open = false
+		return
+	var rows := set_rows()
+	for i in rows.size():
+		var r: Array = rows[i]
+		if String(r[2]) == "t":
+			if Rect2(set_panel().position.x + 400.0, set_row_y(i), 240.0, 34.0).has_point(p):
+				_set_step(r, 1)
+				return
+		else:
+			if set_minus(i).has_point(p):
+				_set_step(r, -1)
+				return
+			if set_plus(i).has_point(p):
+				_set_step(r, 1)
+				return
+
 var v25 = null
 var v25_on := false
 var v25_test := false
@@ -559,6 +679,7 @@ func walkable(x: float, y: float) -> bool:
 	return map[iy * MW + ix] == 1 and not blk.has(iy * MW + ix)
 
 func _ready() -> void:
+	call_deferred("_gs_load")
 	rng.seed = 20261213
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="):
@@ -668,6 +789,7 @@ func _ready() -> void:
 	var gsh := Shader.new()
 	gsh.code = GRADE_SHADER
 	var gm := ShaderMaterial.new()
+	grade_mat = gm
 	gm.shader = gsh
 	grd.material = gm
 	dl.add_child(grd)
@@ -756,6 +878,9 @@ func _ready() -> void:
 		pause_open = true
 	elif test_ui == "help":
 		help_open = true
+	elif test_ui == "settings":
+		pause_open = true
+		set_open = true
 	if test_ui == "quest":
 		quest_open = true
 		quest_accept_all()
@@ -1026,11 +1151,38 @@ func _draw_village(n: Node2D, behind: bool) -> void:
 			continue
 		var tx := _vil_tex(o["i"])
 		if tx != null:
+			var ok: String = o["kind"]
+			var ph: float = wp.x * 1.7 + wp.y * 0.9
+			var base := iso(wp)
+			var rot := 0.0
+			var scl := Vector2.ONE
+			if ok == "npc":
+				# 村人：ゆっくり歩き回り、息づかいで体が揺れる。ときどき立ち止まる
+				var wv := sin(t_total * 0.35 + ph)
+				var mv := clampf(wv * 3.0, -1.0, 1.0)
+				var wo := Vector2(sin(t_total * 0.31 + ph) * 0.55, cos(t_total * 0.23 + ph * 1.3) * 0.4) * absf(mv)
+				if walkable(wp.x + wo.x, wp.y + wo.y):
+					base = iso(wp + wo)
+				var br := sin(t_total * 1.9 + ph)
+				scl = Vector2(1.0 - 0.006 * br, 1.0 + 0.014 * br)
+				rot = 0.012 * sin(t_total * 0.9 + ph * 2.0) + (0.025 * sin(t_total * 6.0) * absf(mv) if absf(wv) > 0.34 else 0.0)
+				base.y -= absf(sin(t_total * 6.0)) * 1.6 * absf(mv) if absf(wv) > 0.34 else 0.0
+			elif ok == "coach" or ok == "cart":
+				# 馬車：馬が足踏みして車体がわずかに揺れる
+				base.y += sin(t_total * 2.3 + ph) * 0.9
+				rot = 0.004 * sin(t_total * 1.6 + ph)
+				scl = Vector2(1.0, 1.0 + 0.004 * sin(t_total * 3.1 + ph))
+			elif ok == "banner":
+				rot = 0.03 * sin(t_total * 1.7 + ph) + 0.012 * sin(t_total * 3.9 + ph)
+			elif ok == "dead" or ok == "deadtree":
+				rot = 0.006 * sin(t_total * 0.8 + ph)
+			n.draw_set_transform(base, rot, scl)
 			if VilData.HI.has(o["i"]):
 				var sz: Vector2 = Vector2(VilData.META[o["i"]][2], VilData.META[o["i"]][3])
-				n.draw_texture_rect(tx, Rect2(iso(wp) - Vector2(o["ax"], o["ay"]), sz), false)
+				n.draw_texture_rect(tx, Rect2(-Vector2(o["ax"], o["ay"]), sz), false)
 			else:
-				n.draw_texture(tx, iso(wp) - Vector2(o["ax"], o["ay"]))
+				n.draw_texture(tx, -Vector2(o["ax"], o["ay"]))
+			n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		if o["kind"] == "bonfire":
 			var vc := iso(wp)
 			var fl := 1.0 + 0.2 * sin(t_total * 11.0)
@@ -2323,7 +2475,7 @@ func _update_events(dt: float) -> void:
 			ev_queue.remove_at(qi)
 			fire_event(qk)
 		qi -= 1
-	cam.offset = Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0)) * shake * 14.0
+	cam.offset = Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0)) * shake * 14.0 * float(gs["shake"])
 	# 次のイベントまでの間隔（村の中・ボス戦中は起こさない）
 	var boss_near: bool = (not boss.is_empty()) and boss["alive"] and ppos.distance_to(boss["p"]) < 16.0
 	if not _in_village() and not boss_near and specials.size() < 2:
@@ -3088,6 +3240,11 @@ func tod_name() -> String:
 	return "夜"
 
 func _update_tod(dt: float) -> void:
+	if not bool(gs["tod"]):
+		tod_nf = maxf(0.0, tod_nf - dt * 0.5)
+		tod_blood = false
+		tod_dusk = 0.0
+		return
 	tod_t += dt
 	var f := fposmod(tod_t / TOD_CYCLE, 1.0)
 	# 夜の濃さ：夕方に向けて暗くなり、夜明けに戻る
@@ -3158,6 +3315,8 @@ func _update_tod(dt: float) -> void:
 			tone("sine", 900.0, 200.0, 0.8, 0.06)
 
 func _spawn_ghost(dist: float, behind: bool = false) -> int:
+	if not bool(gs["ghost"]):
+		return -1
 	for k in 12:
 		var ang := rng.randf() * TAU
 		var at := ppos + Vector2.from_angle(ang) * dist
@@ -4287,7 +4446,7 @@ func spawn_enemy(tname: String, at: Vector2, hp_m: float, tr = null, src: int = 
 	e_acd[idx] = float(mt["cd"])
 	e_cd[idx] = rng.randf_range(0.4, 1.0)
 	e_dmg[idx] = (float(mt["dmg"][0]) + float(mt["dmg"][1])) * 0.5 * 0.65 * (1.0 + 0.07 * float(area_lvl - 1)) * Areas.DDMG[diff]
-	e_hp[idx] = float(mt["hp"]) * (1.0 + 0.16 * float(area_lvl - 1)) * Areas.DHP[diff] * hp_m
+	e_hp[idx] = float(mt["hp"]) * (1.0 + 0.16 * float(area_lvl - 1)) * Areas.DHP[diff] * hp_m * float(gs["ehp"])
 	e_max[idx] = e_hp[idx]
 	e_el[idx] = 0
 	e_mod[idx] = 0
@@ -4570,7 +4729,7 @@ func el_mul(el: String) -> float:
 func hurt_player(a: float, el: String = "phys") -> void:
 	if _in_village() or php <= 0.0:
 		return
-	var d := a
+	var d := a * float(gs["dmgin"])
 	if el != "phys":
 		d *= 1.0 - eff_res(el) / 100.0
 	elif float(pst.get("dmgRed", 0.0)) > 0.0:
@@ -5077,6 +5236,10 @@ func _unhandled_input(ev: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if (pause_open or help_open) and ev is InputEventKey and ev.pressed and not ev.echo:
+		if set_open:
+			if ev.keycode == KEY_ESCAPE:
+				set_open = false
+			return
 		if ev.keycode == KEY_ESCAPE or ev.keycode == KEY_H:
 			pause_open = false
 			help_open = false
@@ -5284,23 +5447,29 @@ func _title_click(p: Vector2) -> void:
 
 func pause_btn(k: int) -> Rect2:
 	var vs := get_viewport().get_visible_rect().size
-	return Rect2(vs.x * 0.5 - 150.0, 250.0 + float(k) * 52.0, 300.0, 42.0)
+	return Rect2(vs.x * 0.5 - 150.0, 215.0 + float(k) * 52.0, 300.0, 42.0)
 
 func _pause_click(p: Vector2) -> void:
+	if set_open:
+		_set_click(p)
+		return
 	if help_open:
 		help_open = false
 		return
 	if pause_btn(0).has_point(p):
 		pause_open = false
 	elif pause_btn(1).has_point(p):
-		help_open = true
+		set_open = true
 	elif pause_btn(2).has_point(p):
+		help_open = true
+	elif pause_btn(3).has_point(p):
 		var w := get_window()
 		w.mode = Window.MODE_WINDOWED if w.mode == Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
-	elif pause_btn(3).has_point(p):
-		var mb := AudioServer.get_bus_index("Master")
-		AudioServer.set_bus_mute(mb, not AudioServer.is_bus_mute(mb))
 	elif pause_btn(4).has_point(p):
+		gs["mute"] = not bool(gs["mute"])
+		_gs_apply()
+		_gs_save()
+	elif pause_btn(5).has_point(p):
 		# セーブしてタイトルへ
 		save_game(true)
 		pause_open = false
@@ -5446,8 +5615,8 @@ func _process(dt: float) -> void:
 	_update_gate(dt)
 	_update_weather(dt)
 	_update_tod(dt)
-	if bool(acfg.get("v25", false)) != v25_on and not v25_test:
-		_set_v25(bool(acfg.get("v25", false)))
+	if bool(gs["v25"]) != v25_on and not v25_test:
+		_set_v25(bool(gs["v25"]))
 	if v25_test and not v25_on:
 		_set_v25(true)
 	_update_ills(dt)
@@ -6915,7 +7084,7 @@ func _update_dark(dt: float) -> void:
 		# 村は死に絶えた夜：暗く冷たい青緑の闇にする
 		a = minf(0.93, a + 0.1)
 		dark_mat.set_shader_parameter("amb", Vector3(0.03, 0.045, 0.075))
-	dark_mat.set_shader_parameter("a", a * dark_k * (0.5 if v25_on else 1.0))
+	dark_mat.set_shader_parameter("a", minf(0.97, a * dark_k * (0.5 if v25_on else 1.0) * float(gs["dark"])))
 	dark_mat.set_shader_parameter("n", n)
 	dark_mat.set_shader_parameter("lp", lp)
 	dark_mat.set_shader_parameter("lc", lc)
@@ -9169,7 +9338,7 @@ func xp_need(l: int) -> float:
 func gain_xp(v: float) -> void:
 	if plvl >= LVMAX:
 		return
-	pxp += v * (1.0 + float(pst.get("xpP", 0.0)) / 100.0) * (1.25 if p_slc > 0.0 else 1.0)
+	pxp += v * float(gs["xpm"]) * (1.0 + float(pst.get("xpP", 0.0)) / 100.0) * (1.25 if p_slc > 0.0 else 1.0)
 	while pxp >= xp_need(plvl) and plvl < LVMAX:
 		pxp -= xp_need(plvl)
 		plvl += 1
@@ -9925,16 +10094,18 @@ class Hud extends Control:
 			if main.help_open:
 				_help_panel(font, vs)
 			else:
-				var pr2 := Rect2(vs.x * 0.5 - 190.0, 170.0, 380.0, 360.0)
+				var pr2 := Rect2(vs.x * 0.5 - 190.0, 135.0, 380.0, 430.0)
 				_stone(pr2, Color(0.06, 0.045, 0.04, 0.98), Color(0.5, 0.38, 0.2), 3.0)
 				draw_string(font, pr2.position + Vector2(0, 50), "一時停止", HORIZONTAL_ALIGNMENT_CENTER, pr2.size.x, 26, Color(0.95, 0.8, 0.5))
 				var muted := AudioServer.is_bus_mute(AudioServer.get_bus_index("Master"))
-				var pn := ["ゲームに戻る", "操作方法", "全画面 ／ ウィンドウ 切替", "音: " + ("OFF" if muted else "ON"), "セーブしてタイトルへ"]
-				for pk in 5:
+				var pn := ["ゲームに戻る", "設定（画面・ゲーム・音）", "操作方法", "全画面 ／ ウィンドウ 切替", "音: " + ("OFF" if muted else "ON"), "セーブしてタイトルへ"]
+				for pk in 6:
 					var pb: Rect2 = main.pause_btn(pk)
 					var hov: bool = pb.has_point(main.hover_pos)
 					_stone(pb, Color(0.26, 0.18, 0.08) if hov else Color(0.14, 0.1, 0.07), Color(0.95, 0.78, 0.4) if hov else Color(0.5, 0.38, 0.2), 2.0)
 					draw_string(font, pb.position + Vector2(0, 27), pn[pk], HORIZONTAL_ALIGNMENT_CENTER, pb.size.x, 16, Color(0.95, 0.88, 0.7))
+				if main.set_open:
+					_settings_panel(font, vs)
 		var cn: String = Heroes.CLASSES[main.cls]["name"]
 		if main.dbg_hud:
 			draw_string(font, Vector2(x0 + 310, y0 + 24), "職業: " + cn + "  (Tab で変更)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.9, 0.85, 0.7))
@@ -9992,6 +10163,37 @@ class Hud extends Control:
 			_title(font, vs)
 			if main.help_open:
 				_help_panel(font, vs)
+	func _settings_panel(font: Font, vs: Vector2) -> void:
+		draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, 0.5))
+		var pr: Rect2 = main.set_panel()
+		_stone(pr, Color(0.06, 0.045, 0.04, 0.99), Color(0.5, 0.38, 0.2), 3.0)
+		draw_string(font, pr.position + Vector2(0, 44), "設定", HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, 26, Color(0.95, 0.8, 0.5))
+		for i in main.SET_TABS.size():
+			var tr: Rect2 = main.set_tab_rect(i)
+			var on: bool = i == main.set_tab
+			_stone(tr, Color(0.3, 0.2, 0.08) if on else Color(0.12, 0.09, 0.06), Color(0.95, 0.78, 0.4) if (on or tr.has_point(main.hover_pos)) else Color(0.5, 0.38, 0.2), 2.0)
+			draw_string(font, tr.position + Vector2(0, 24), main.SET_TABS[i], HORIZONTAL_ALIGNMENT_CENTER, tr.size.x, 16, Color(0.95, 0.88, 0.7))
+		var rows: Array = main.set_rows()
+		for i in rows.size():
+			var r: Array = rows[i]
+			var y: float = main.set_row_y(i)
+			draw_string(font, Vector2(pr.position.x + 40.0, y + 24.0), String(r[1]), HORIZONTAL_ALIGNMENT_LEFT, 340.0, 16, Color(0.9, 0.84, 0.68))
+			var vt: String = main.set_val_text(r)
+			if String(r[2]) == "t":
+				var br := Rect2(pr.position.x + 400.0, y, 240.0, 34.0)
+				var onn: bool = vt == "ON"
+				_stone(br, Color(0.14, 0.26, 0.1) if onn else Color(0.2, 0.08, 0.07), Color(0.95, 0.78, 0.4) if br.has_point(main.hover_pos) else Color(0.5, 0.38, 0.2), 2.0)
+				draw_string(font, br.position + Vector2(0, 24), vt, HORIZONTAL_ALIGNMENT_CENTER, br.size.x, 16, Color(0.7, 1.0, 0.6) if onn else Color(1.0, 0.62, 0.55))
+			else:
+				for bi in 2:
+					var br2: Rect2 = main.set_minus(i) if bi == 0 else main.set_plus(i)
+					_stone(br2, Color(0.26, 0.18, 0.08) if br2.has_point(main.hover_pos) else Color(0.14, 0.1, 0.07), Color(0.5, 0.38, 0.2), 2.0)
+					draw_string(font, br2.position + Vector2(0, 25), "−" if bi == 0 else "＋", HORIZONTAL_ALIGNMENT_CENTER, br2.size.x, 18, Color(0.95, 0.88, 0.7))
+				draw_string(font, Vector2(pr.position.x + 440.0, y + 24.0), vt, HORIZONTAL_ALIGNMENT_CENTER, 160.0, 16, Color(1.0, 0.9, 0.6))
+		var bk: Rect2 = main.set_back()
+		_stone(bk, Color(0.26, 0.18, 0.08) if bk.has_point(main.hover_pos) else Color(0.14, 0.1, 0.07), Color(0.5, 0.38, 0.2), 2.0)
+		draw_string(font, bk.position + Vector2(0, 27), "戻る（Esc）", HORIZONTAL_ALIGNMENT_CENTER, bk.size.x, 16, Color(0.95, 0.88, 0.7))
+
 	## 能力と技の画面（C / S キー）：ブラウザ版と同じく、レベルアップで得たポイントを自分で振る
 	func _char(font: Font) -> void:
 		var pr: Rect2 = main.char_panel()

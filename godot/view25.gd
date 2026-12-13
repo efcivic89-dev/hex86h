@@ -179,7 +179,9 @@ func update(dt: float) -> void:
 	var vs: Vector2 = main.get_viewport().get_visible_rect().size
 	var win := Vector2(main.get_window().size)
 	var sc: float = maxf(0.5, win.x / maxf(1.0, vs.x))
+	sc *= float(main.gs["res3d"])
 	var want := Vector2i(int(vs.x * sc), int(vs.y * sc))
+	sun.shadow_enabled = bool(main.gs["shadow"]) and not main.touch_mode
 	if sub.size != want:
 		sub.size = want
 	k = vs.x / float(want.x)
