@@ -734,6 +734,9 @@ func _ready() -> void:
 		php = pmaxhp
 		pmp = pmaxmp
 		_merc_spawn_all()
+	elif test_ui == "menu":
+		menu_open = true
+		stat_pts = 3
 	elif test_ui == "gate":
 		tickets = 2
 		ppos = ppos + Vector2(8, 0)
@@ -3254,8 +3257,21 @@ func pot_price(t: String) -> int:
 			return 70 + plvl * 14
 	return 55 + plvl * 12
 
+var menu_open := false   # 左上の三本線メニュー
+
+func ham_btn() -> Rect2:
+	return Rect2(14.0, 44.0, 46.0, 34.0)
+
+func menu_panel() -> Rect2:
+	return Rect2(14.0, 82.0, 168.0, 5.0 * 34.0 + 8.0)
+
+func _mrect(k: int) -> Rect2:
+	if not menu_open:
+		return Rect2(-1000.0, -1000.0, 1.0, 1.0)
+	return Rect2(18.0, 86.0 + float(k) * 34.0, 160.0, 30.0)
+
 func char_button() -> Rect2:
-	return Rect2(14, 112, 96, 30)
+	return _mrect(1)
 
 func sell_button() -> Rect2:
 	var pr := shop_panel()
@@ -3264,6 +3280,7 @@ func sell_button() -> Rect2:
 ## パネル上の欄（ポーション・技）をクリック／タップしたときの処理。処理したら true
 func _hud_tap(p: Vector2) -> bool:
 	if merc_btn().has_point(p):
+		menu_open = false
 		merc_open = true
 		inv_open = false
 		quest_open = false
@@ -3271,6 +3288,7 @@ func _hud_tap(p: Vector2) -> bool:
 		shop_open = false
 		return true
 	if auto_btn().has_point(p):
+		menu_open = false
 		_auto_cycle()
 		return true
 	for ek in 4:
@@ -5058,7 +5076,7 @@ func _process(dt: float) -> void:
 		if hd < hbest:
 			hbest = hd
 			hover_e = hi
-	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and leap_t <= 0.0 and not (inv_open and inv_panel().has_point(hover_pos)) and not inv_button().has_point(hover_pos) and not (quest_open and quest_panel().has_point(hover_pos)) and not char_open and not wp_open:
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and leap_t <= 0.0 and not (inv_open and inv_panel().has_point(hover_pos)) and not inv_button().has_point(hover_pos) and not ham_btn().has_point(hover_pos) and not (menu_open and menu_panel().has_point(hover_pos)) and not (quest_open and quest_panel().has_point(hover_pos)) and not char_open and not wp_open:
 		var g := inv_iso(get_global_mouse_position())
 		if atk_target >= 0 and e_alive[atk_target] == 1:
 			var ep := e_pos[atk_target]
@@ -5456,23 +5474,30 @@ func bb_button() -> Rect2:
 	return Rect2(pr.position.x + 8.0, pr.position.y + 306.0, 110.0, 22.0)
 
 func cloud_button() -> Rect2:
-	return Rect2(14.0, 78.0, 96.0, 30.0)
+	return _mrect(4)
 
 func inv_button() -> Rect2:
-	return Rect2(14.0, 44.0, 96.0, 30.0)
+	return _mrect(0)
 
 func _inv_mouse(ev: InputEventMouseButton) -> bool:
 	# true を返したらクリックは持ち物画面が処理した
 	var p := ev.position
 	if cloud != null and cloud.is_open():
 		return false
+	if ham_btn().has_point(p):
+		menu_open = not menu_open
+		return true
+	if menu_open and not menu_panel().has_point(p):
+		menu_open = false
 	if cloud != null and cloud_button().has_point(p):
+		menu_open = false
 		cloud.toggle()
 		return true
 	if wp_open:
 		_wp_mouse(p)
 		return true
 	if char_button().has_point(p):
+		menu_open = false
 		char_open = not char_open
 		if char_open:
 			inv_open = false
@@ -5494,6 +5519,7 @@ func _inv_mouse(ev: InputEventMouseButton) -> bool:
 		if ev.button_index == MOUSE_BUTTON_LEFT:
 			return true
 	if inv_button().has_point(p):
+		menu_open = false
 		inv_open = not inv_open
 		if inv_open:
 			quest_open = false
@@ -6861,9 +6887,13 @@ func char_panel() -> Rect2:
 	var vs := get_viewport().get_visible_rect().size
 	return Rect2(vs.x * 0.5 - 430.0, 92.0, 860.0, 480.0)
 
-func char_stat_btn(i: int) -> Rect2:
+func char_stat_card(i: int) -> Rect2:
 	var pr := char_panel()
-	return Rect2(pr.position.x + 232.0, pr.position.y + 62.0 + float(i) * 34.0, 26.0, 24.0)
+	return Rect2(pr.position.x + 16.0 + float(i % 2) * 138.0, pr.position.y + 94.0 + float(i / 2) * 72.0, 134.0, 66.0)
+
+func char_stat_btn(i: int) -> Rect2:
+	var c := char_stat_card(i)
+	return Rect2(c.end.x - 30.0, c.position.y + 5.0, 24.0, 22.0)
 
 func char_sk_row(i: int) -> Rect2:
 	var pr := char_panel()
@@ -7536,10 +7566,10 @@ func _merc_click(p: Vector2) -> void:
 			return
 
 func merc_btn() -> Rect2:
-	return Rect2(114.0, 44.0, 112.0, 30.0)
+	return _mrect(2)
 
 func auto_btn() -> Rect2:
-	return Rect2(114.0, 78.0, 112.0, 30.0)
+	return _mrect(3)
 
 func _auto_cycle() -> void:
 	auto_mode = (auto_mode + 1) % 4
@@ -8498,6 +8528,18 @@ class Hud extends Control:
 		draw_string(font, Vector2(ox + 245.7, oy + 697.0), "Lv %d   %d / %d" % [main.plvl, int(main.pxp), int(xn)], HORIZONTAL_ALIGNMENT_CENTER, 789.0, 12, Color(0.92, 0.86, 0.7))
 		var x0 := ox + 660.0
 		var y0 := oy + 572.0
+		var hbn: Rect2 = main.ham_btn()
+		var hov_h: bool = hbn.has_point(main.hover_pos)
+		draw_rect(hbn, Color(0.2, 0.14, 0.07, 0.95) if (main.menu_open or hov_h) else Color(0.12, 0.09, 0.07, 0.95))
+		draw_rect(hbn, Color(0.95, 0.78, 0.4) if main.menu_open else Color(0.5, 0.38, 0.2), false, 2.0)
+		for hl in 3:
+			draw_rect(Rect2(hbn.position + Vector2(11, 9 + hl * 7), Vector2(24, 3)), Color(0.95, 0.85, 0.6))
+		if main.stat_pts > 0 or main.skill_pts > 0:
+			draw_circle(hbn.position + Vector2(40, 6), 5.0, Color(1.0, 0.85, 0.2))
+		if main.menu_open:
+			var mp: Rect2 = main.menu_panel()
+			draw_rect(mp, Color(0.06, 0.045, 0.04, 0.97))
+			draw_rect(mp, Color(0.5, 0.38, 0.2), false, 2.0)
 		var cb: Rect2 = main.cloud_button()
 		var on: bool = main.cloud != null and main.cloud.logged_in()
 		draw_rect(cb, Color(0.12, 0.09, 0.07, 0.95))
@@ -8519,7 +8561,7 @@ class Hud extends Control:
 		var ab: Rect2 = main.auto_btn()
 		draw_rect(ab, Color(0.12, 0.09, 0.07, 0.95))
 		draw_rect(ab, Color(1.0, 0.6, 0.25) if main.auto_mode > 0 else Color(0.42, 0.32, 0.18), false, 2.0)
-		draw_string(font, ab.position + Vector2(8, 20), "オート:" + String(main.AUTO_N[main.auto_mode]), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.8, 0.5) if main.auto_mode > 0 else Color(0.95, 0.88, 0.7))
+		draw_string(font, ab.position + Vector2(8, 20), "オート: " + String(main.AUTO_N[main.auto_mode]) + " (A)", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.8, 0.5) if main.auto_mode > 0 else Color(0.95, 0.88, 0.7))
 		if main.merc_open:
 			_merc_panel(font, vs)
 		if main.inv_open:
@@ -8638,29 +8680,67 @@ class Hud extends Control:
 		draw_rect(pr, Color(0.06, 0.045, 0.04, 0.97))
 		draw_rect(pr, Color(0.5, 0.38, 0.2), false, 3.0)
 		var o := pr.position
-		draw_string(font, o + Vector2(22, 34), "能力  Lv %d" % main.plvl, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.95, 0.8, 0.5))
-		draw_string(font, o + Vector2(160, 34), "残り %d" % main.stat_pts, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.9, 0.4) if main.stat_pts > 0 else Color(0.6, 0.55, 0.45))
+		# 左：職業・経験値・能力点
+		draw_string(font, o + Vector2(16, 30), "能力", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.95, 0.8, 0.5))
+		draw_line(o + Vector2(14, 40), o + Vector2(288, 40), Color(0.3, 0.24, 0.14), 1.0)
+		var hb := Rect2(o + Vector2(16, 48), Vector2(272, 36))
+		draw_rect(hb, Color(0.1, 0.08, 0.06))
+		draw_rect(hb, Color(0.3, 0.24, 0.14), false, 1.0)
+		draw_string(font, hb.position + Vector2(8, 15), String(Heroes.CLASSES[main.cls]["name"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.97, 0.9, 0.72))
+		draw_string(font, hb.position + Vector2(70, 15), "Lv %d" % main.plvl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.85, 0.7, 0.4))
+		var xn: float = main.xp_need(main.plvl)
+		draw_rect(Rect2(hb.position + Vector2(8, 22), Vector2(150, 5)), Color(0.04, 0.03, 0.03))
+		draw_rect(Rect2(hb.position + Vector2(8, 22), Vector2(150.0 * clampf(main.pxp / maxf(xn, 1.0), 0.0, 1.0), 5)), Color(0.82, 0.65, 0.3))
+		var pt := Rect2(hb.position + Vector2(176, 3), Vector2(90, 30))
+		draw_rect(pt, Color(0.2, 0.15, 0.06) if main.stat_pts > 0 else Color(0.08, 0.065, 0.05))
+		draw_rect(pt, Color(1.0, 0.85, 0.35) if main.stat_pts > 0 else Color(0.3, 0.24, 0.14), false, 1.2)
+		draw_string(font, pt.position + Vector2(0, 12), "能力点", HORIZONTAL_ALIGNMENT_CENTER, pt.size.x, 10, Color(0.65, 0.58, 0.46))
+		draw_string(font, pt.position + Vector2(0, 27), str(main.stat_pts), HORIZONTAL_ALIGNMENT_CENTER, pt.size.x, 16, Color(1.0, 0.9, 0.4) if main.stat_pts > 0 else Color(0.7, 0.65, 0.55))
+		# 4 つの能力カード（色付きの縁）
 		var names := ["筋力", "敏捷", "体力", "知力"]
 		var vals := [main.p_str, main.p_dex, main.p_vit, main.p_ene]
+		var ccol := [Color(1.0, 0.6, 0.25), Color(0.5, 0.9, 0.55), Color(1.0, 0.45, 0.42), Color(0.5, 0.7, 1.0)]
+		var cdesc := ["ダメージ・装備条件", "命中率・防御力", "生命力", "マナ・魔法ダメージ"]
 		for i in 4:
-			var y := o.y + 80.0 + float(i) * 34.0
-			draw_string(font, Vector2(o.x + 26, y), names[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.85, 0.8, 0.68))
-			draw_string(font, Vector2(o.x + 130, y), str(vals[i]), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 1))
+			var cr: Rect2 = main.char_stat_card(i)
+			draw_rect(cr, Color(0.095, 0.075, 0.058))
+			draw_rect(cr, Color(0.28, 0.22, 0.13), false, 1.0)
+			draw_rect(Rect2(cr.position, Vector2(3, cr.size.y)), ccol[i])
+			draw_string(font, cr.position + Vector2(10, 19), names[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.9, 0.84, 0.7))
+			draw_string(font, cr.position + Vector2(10, 46), str(vals[i]), HORIZONTAL_ALIGNMENT_LEFT, -1, 24, ccol[i])
+			draw_string(font, cr.position + Vector2(64, 46), cdesc[i], HORIZONTAL_ALIGNMENT_LEFT, 66, 9, Color(0.58, 0.52, 0.42))
 			var b: Rect2 = main.char_stat_btn(i)
 			var on: bool = main.stat_pts > 0
 			draw_rect(b, Color(0.3, 0.22, 0.1) if on else Color(0.12, 0.1, 0.08))
 			draw_rect(b, Color(0.9, 0.75, 0.4) if on else Color(0.3, 0.26, 0.2), false, 1.5)
-			draw_string(font, b.position + Vector2(7, 18), "+", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1.0, 0.9, 0.5) if on else Color(0.4, 0.36, 0.3))
+			draw_string(font, b.position + Vector2(5, 17), "+", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1.0, 0.9, 0.5) if on else Color(0.4, 0.36, 0.3))
+		# 生命力・マナのバー
+		for bi in 2:
+			var by := o.y + 244.0 + float(bi) * 32.0
+			var cur: float = main.php if bi == 0 else main.pmp
+			var mx: float = main.pmaxhp if bi == 0 else main.pmaxmp
+			draw_string(font, Vector2(o.x + 16, by), "生命力" if bi == 0 else "マナ", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 0.8, 0.68))
+			draw_string(font, Vector2(o.x + 16, by), "%d / %d" % [int(ceil(cur)), int(mx)], HORIZONTAL_ALIGNMENT_RIGHT, 272, 12, Color(0.95, 0.9, 0.8))
+			draw_rect(Rect2(o.x + 16, by + 4, 272, 8), Color(0.04, 0.03, 0.03))
+			draw_rect(Rect2(o.x + 16, by + 4, 272.0 * clampf(cur / maxf(mx, 1.0), 0.0, 1.0), 8), Color(0.85, 0.2, 0.18) if bi == 0 else Color(0.2, 0.4, 0.9))
+			draw_rect(Rect2(o.x + 16, by + 4, 272, 8), Color(0.3, 0.24, 0.14), false, 1.0)
 		var ps: Dictionary = main.pst
 		var rs: Array = ps.get("res", [0, 0, 0])
 		var info := [
-			"生命力  %d / %d" % [int(ceil(main.php)), int(main.pmaxhp)], "マナ  %d / %d" % [int(ceil(main.pmp)), int(main.pmaxmp)],
-			"ダメージ  %d–%d  (+%d%%)" % [int(ps["dMin"]), int(ps["dMax"]), int(ps["ed"])], "命中率  %d" % int(ps["ar"]),
-			"防御力  %d" % int(ps.get("def", 0)), "ブロック率  %d%%" % int(ps.get("block", 0)), "会心率  %d%%" % int(ps["crit"]),
-			"耐性  火%d 冷%d 雷%d" % [int(rs[0]), int(rs[1]), int(rs[2])], "金貨  %dG" % main.gold
+			["ダメージ", "%d–%d" % [int(ps["dMin"]), int(ps["dMax"])]], ["ダメージ強化", "+%d%%" % int(ps["ed"])],
+			["命中率", "%d" % int(ps["ar"])], ["会心率", "%d%%" % int(ps["crit"])],
+			["防御力", "%d" % int(ps.get("def", 0))], ["ブロック率", "%d%%" % int(ps.get("block", 0))],
+			["火耐性", "%d%%" % int(rs[0])], ["冷耐性", "%d%%" % int(rs[1])],
+			["雷耐性", "%d%%" % int(rs[2])], ["金貨", "%dG" % main.gold]
 		]
+		draw_string(font, o + Vector2(16, 328), "戦闘能力", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.9, 0.78, 0.5))
 		for i in info.size():
-			draw_string(font, Vector2(o.x + 26, o.y + 232.0 + float(i) * 24.0), info[i], HORIZONTAL_ALIGNMENT_LEFT, 260, 14, Color(0.8, 0.76, 0.66))
+			var ir := Rect2(o.x + 16.0 + float(i % 2) * 138.0, o.y + 336.0 + float(i / 2) * 27.0, 134.0, 24.0)
+			draw_rect(ir, Color(0.085, 0.068, 0.055))
+			draw_rect(ir, Color(0.22, 0.18, 0.11), false, 1.0)
+			draw_string(font, ir.position + Vector2(6, 16), String(info[i][0]), HORIZONTAL_ALIGNMENT_LEFT, 70, 11, Color(0.68, 0.62, 0.5))
+			draw_string(font, ir.position + Vector2(0, 16), String(info[i][1]), HORIZONTAL_ALIGNMENT_RIGHT, 128, 12, Color(0.97, 0.92, 0.8))
+		draw_line(o + Vector2(294, 14), o + Vector2(294, pr.size.y - 14), Color(0.3, 0.24, 0.14), 1.0)
 		draw_string(font, o + Vector2(300, 34), "技", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.95, 0.8, 0.5))
 		draw_string(font, o + Vector2(340, 34), "残り %d    行をクリック=右クリックの技にする　＋=レベルを上げる" % main.skill_pts, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.9, 0.4) if main.skill_pts > 0 else Color(0.6, 0.55, 0.45))
 		var ids: Array = main.sk_ids()
