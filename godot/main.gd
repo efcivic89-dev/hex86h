@@ -215,7 +215,7 @@ var stick_o := Vector2.ZERO
 var stick_p := Vector2.ZERO
 var btn_touch := {}
 var last_dir := Vector2(1, 0)
-const TBTN := [[Vector2(1150, 505), 58.0], [Vector2(1030, 565), 44.0], [Vector2(1045, 440), 44.0]]
+const TBTN := [[Vector2(1150, 455), 58.0], [Vector2(1010, 545), 44.0], [Vector2(1035, 420), 44.0]]
 const SAVE_PATH := "user://save.dat"
 # 装備・持ち物
 var eq := {}
@@ -281,6 +281,7 @@ var parts: Array = []  # 火花などの粒子
 var snd: Node = null
 const Snd = preload("res://audio.gd")
 var shop_open := false
+var sell_mode := false
 var shop_stock: Array = []
 var wobjs: Array = []  # 宝箱・祠
 var obj_cache := {}
@@ -1383,8 +1384,36 @@ func pot_price(t: String) -> int:
 			return 70 + plvl * 14
 	return 55 + plvl * 12
 
+func char_button() -> Rect2:
+	return Rect2(14, 152, 96, 30)
+
+func sell_button() -> Rect2:
+	var pr := shop_panel()
+	return Rect2(pr.end.x - 96.0, pr.position.y + 6.0, 90.0, 24.0)
+
+## パネル上の欄（ポーション・技）をクリック／タップしたときの処理。処理したら true
+func _hud_tap(p: Vector2) -> bool:
+	var vs := get_viewport().get_visible_rect().size
+	var ox := (vs.x - 1280.0) * 0.5
+	var oy := vs.y - 720.0
+	for i in 4:
+		if Rect2(ox + 743.8 + float(i) * 53.5, oy + 625.9, 48.9, 48.9).has_point(p):
+			drink_pot(POT_T[i])
+			return true
+	var ids := sk_cast_ids()
+	for i in mini(7, ids.size()):
+		if Rect2(ox + 327.2 + float(i + 1) * 51.2, oy + 627.1, 46.6, 46.6).has_point(p):
+			if sk_level(ids[i]) > 0:
+				sk_right = ids[i]
+				_class_skills()
+			else:
+				msg_text = "%s はまだ覚えていない（C で技に振る）" % SkData.SK[ids[i]]["n"]
+				msg_t = 2.0
+			return true
+	return false
+
 func shop_panel() -> Rect2:
-	return Rect2(18.0, 160.0, 226.0, 400.0)
+	return Rect2(18.0, 192.0, 226.0, 400.0)
 
 func shop_row(i: int) -> Rect2:
 	var pr := shop_panel()
@@ -2188,6 +2217,13 @@ func _touch_input(ev: InputEvent) -> void:
 			get_viewport().push_input(mm_)
 			return
 		if ev.pressed:
+			if char_open or inv_open or quest_open or shop_open:
+				var pm := InputEventMouseButton.new()
+				pm.position = p
+				pm.button_index = MOUSE_BUTTON_LEFT
+				pm.pressed = true
+				if _inv_mouse(pm):
+					return
 			for s in 3:
 				if p.distance_to(TBTN[s][0]) <= TBTN[s][1] + 14.0:
 					btn_touch[ev.index] = s
@@ -2498,8 +2534,20 @@ func _inv_mouse(ev: InputEventMouseButton) -> bool:
 	if cloud != null and cloud_button().has_point(p):
 		cloud.toggle()
 		return true
+	if char_button().has_point(p):
+		char_open = not char_open
+		if char_open:
+			inv_open = false
+			quest_open = false
+			shop_open = false
+		return true
 	if char_open:
 		_char_mouse(p, ev.button_index == MOUSE_BUTTON_RIGHT)
+		return true
+	if ev.button_index == MOUSE_BUTTON_LEFT and _hud_tap(p):
+		return true
+	if shop_open and sell_button().has_point(p):
+		sell_mode = not sell_mode
 		return true
 	if shop_open and _shop_mouse(p):
 		return true
@@ -2516,9 +2564,9 @@ func _inv_mouse(ev: InputEventMouseButton) -> bool:
 		return false
 	for k in BAG_N:
 		if bag_rect(k).has_point(p):
-			if ev.button_index == MOUSE_BUTTON_LEFT:
+			if ev.button_index == MOUSE_BUTTON_LEFT and not (shop_open and sell_mode):
 				equip_from_bag(k)
-			elif ev.button_index == MOUSE_BUTTON_RIGHT:
+			elif ev.button_index == MOUSE_BUTTON_RIGHT or (shop_open and sell_mode):
 				if shop_open and bag[k] != null and not bag[k].get("tp", false):
 					gold += sell_price(bag[k])
 				bag[k] = null
@@ -4776,6 +4824,11 @@ class Hud extends Control:
 		draw_rect(ib, Color(0.12, 0.09, 0.07, 0.95))
 		draw_rect(ib, Color(0.42, 0.32, 0.18), false, 2.0)
 		draw_string(font, ib.position + Vector2(8, 20), "持ち物 (I)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.95, 0.88, 0.7))
+		var chb: Rect2 = main.char_button()
+		var pts_left: bool = main.stat_pts > 0 or main.skill_pts > 0
+		draw_rect(chb, Color(0.12, 0.09, 0.07, 0.95))
+		draw_rect(chb, Color(1.0, 0.85, 0.35) if pts_left else Color(0.42, 0.32, 0.18), false, 2.0)
+		draw_string(font, chb.position + Vector2(8, 20), "能力・技 (C)" if not pts_left else "能力・技 ＋", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.9, 0.5) if pts_left else Color(0.95, 0.88, 0.7))
 		if main.inv_open:
 			_inventory(font)
 		if main.quest_open:
@@ -4875,6 +4928,10 @@ class Hud extends Control:
 		draw_rect(pr, Color(0.06, 0.045, 0.04, 0.97))
 		draw_rect(pr, Color(0.5, 0.38, 0.2), false, 3.0)
 		draw_string(font, pr.position + Vector2(10, 24), "行商人ハルド", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.95, 0.8, 0.5))
+		var sb: Rect2 = main.sell_button()
+		draw_rect(sb, Color(0.35, 0.12, 0.08) if main.sell_mode else Color(0.12, 0.1, 0.08))
+		draw_rect(sb, Color(1.0, 0.6, 0.4) if main.sell_mode else Color(0.4, 0.32, 0.2), false, 1.5)
+		draw_string(font, sb.position + Vector2(0, 17), "売却中" if main.sell_mode else "売却モード", HORIZONTAL_ALIGNMENT_CENTER, sb.size.x, 12, Color(1.0, 0.85, 0.7))
 		var tip = null
 		for i in main.shop_stock.size():
 			var it = main.shop_stock[i]
@@ -4897,7 +4954,7 @@ class Hud extends Control:
 			if ptx != null:
 				draw_texture_rect(ptx, Rect2(b.position + Vector2(9, 0), Vector2(32, 32)), false)
 			draw_string(font, b.position + Vector2(0, 46), "%dG" % main.pot_price(main.POT_T[i]), HORIZONTAL_ALIGNMENT_CENTER, b.size.x, 11, Color(1.0, 0.89, 0.43))
-		draw_string(font, Vector2(pr.position.x + 8, pr.end.y - 68.0), "持ち物を右クリックで売却", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.65, 0.55))
+		draw_string(font, Vector2(pr.position.x + 8, pr.end.y - 68.0), "右クリック／売却モードで持ち物を売る", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.65, 0.55))
 		if tip != null:
 			_tip(font, tip)
 
