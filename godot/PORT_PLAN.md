@@ -59,3 +59,4 @@
 9. exe の縮小(ボス絵のインポートを lossy/小さく)、主人公より手前/奥の前後関係(ボス・木)
 
 - EV3 horror events (risen/bloodmoon/doll/mirror/parade/eye/crows/horseman) + spirit items (SLチケット/霊馬の手綱/妖精の粉/剣霊の護符, keys 5-8, 呪いの祝福) ported.
+- 池(沼・波紋・葦・鈍足)と時の番人(keeper: 死体巻き戻しAI)を移植。

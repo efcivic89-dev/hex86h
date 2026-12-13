@@ -132,7 +132,7 @@ var p_freeze := 0.0            # 呪縛の残り秒（動けない）
 var p_amp := 0.0               # 弱体の呪い（被ダメージ1.35倍）
 var p_cimm := 0.0              # 呪縛が解けた直後の抵抗時間
 var p_pull := {}               # 鎖で引き寄せられている {i, t}
-const AIK := {"charge": 1, "flit": 2, "blink": 3, "bomb": 4}
+const AIK := {"charge": 1, "flit": 2, "blink": 3, "bomb": 4, "keeper": 10}
 var p_slow := 0.0              # 鈍足の残り秒
 var p_pois_t := 0.0            # 毒の残り秒
 var p_pois_dps := 0.0
@@ -255,6 +255,8 @@ var ev4 := {}             # 恐怖イベント（弔いの鐘・這い出る手�
 const EV4_KINDS := ["bell", "hands", "shadowwall", "whisper", "coffin", "clock", "girl"]
 var ev5 := {}             # 不意のできごと（小鬼・賞金首・泉・流星・黄金の雨・太古の呪い・旅人）
 const EV5_KINDS := ["goblin", "bounty", "spring", "meteor", "goldrain", "blessing", "stampede", "lostgift", "wanderer", "curse"]
+var ponds: Array = []     # 沼・池 {p, r, ph, w}
+var pond_rip: Array = []
 var traps: Array = []     # 罠 {p, k(F=炎 S=棘 G=毒霧), s, st, fired}
 var decals: Array = []    # 血痕 {p, r, a, s}
 var maoes: Array = []  # 敵の範囲攻撃（隕石・毒液・地割れ）：予告のあと落ちる
@@ -696,6 +698,10 @@ func _ready() -> void:
 	elif test_ui == "field":
 		# 村の外で戦う試験用：高レベル・全技で主の部屋の近くから始める
 		ppos = boss_c + Vector2(0, 4)
+		if test_ev == "pond" and not ponds.is_empty():
+			ppos = Vector2(ponds[0]["p"]) + Vector2(3.5, 1.0)
+			ptarget = ppos
+			test_ev = ""
 		plvl = 45
 		bonus_vit = 150
 		bonus_str = 120
@@ -769,6 +775,7 @@ func enter_floor(f: int) -> void:
 	_spawn_boss()
 	wobjs.clear()
 	traps.clear()
+	ponds.clear()
 	decals.clear()
 	ills.clear()
 	ev5 = {}
@@ -2755,10 +2762,127 @@ func _spawn_wobjs() -> void:
 			if not walkable(tp.x, tp.y) or in_vr(tp) or tp.distance_to(village_c) < 5.0:
 				continue
 			traps.append({"p": tp, "k": kinds[rng.randi() % 3], "s": rng.randf(), "st": 0, "fired": false})
+	_gen_ponds()
 	shop_stock.clear()
 	var rars := ["normal", "magic", "magic", "magic", "magic", "rare", "rare", "rare"]
 	for k in 10:
 		shop_stock.append(Items.gen(rng, area_lvl + 1, {"rar": rars[rng.randi() % rars.size()]}))
+
+func _gen_ponds() -> void:
+	ponds.clear()
+	pond_rip.clear()
+	if mode != "" or rooms_list.size() < 2:
+		return
+	var sc := village_c
+	var want := 4 + rng.randi() % 4
+	var tries := 0
+	while ponds.size() < want and tries < 160:
+		tries += 1
+		var a := rng.randf() * TAU
+		var d := 26.0 + rng.randf() * float(MW) * 0.45
+		var q := sc + Vector2.from_angle(a) * d
+		var r := 2.2 + rng.randf() * 2.6
+		if q.x < 6.0 or q.y < 6.0 or q.x > MW - 6.0 or q.y > MH - 6.0:
+			continue
+		if q.distance_to(sc) < r + 13.0 or q.distance_to(boss_c) < r + 9.0 or q.distance_to(village_c) < r + 24.0:
+			continue
+		var ok := walkable(q.x, q.y)
+		for k in 12:
+			if not ok:
+				break
+			var aa := float(k) / 12.0 * TAU
+			ok = walkable(q.x + cos(aa) * r, q.y + sin(aa) * r)
+		for o in ponds:
+			if Vector2(o["p"]).distance_to(q) < float(o["r"]) + r + 3.0:
+				ok = false
+		for o in wobjs:
+			if Vector2(o["p"]).distance_to(q) < r + 2.0:
+				ok = false
+		if not ok:
+			continue
+		var w: Array = []
+		for k in 16:
+			w.append(0.88 + rng.randf() * 0.24)
+		ponds.append({"p": q, "r": r, "ph": rng.randf() * 6.28, "w": w})
+
+func pond_at(q: Vector2) -> bool:
+	for o in ponds:
+		if q.distance_to(o["p"]) < float(o["r"]) * 0.92:
+			return true
+	return false
+
+func _update_ponds(dt: float) -> void:
+	if ponds.is_empty():
+		return
+	if pond_at(ppos):
+		p_slow = maxf(p_slow, 0.25)
+		if moving and rng.randf() < dt * 7.0:
+			pond_rip.append({"p": ppos + Vector2(rng.randf_range(-0.3, 0.3), rng.randf_range(-0.3, 0.3)), "t": 0.0, "mx": 1.2})
+		if moving and rng.randf() < dt * 9.0:
+			sparks(ppos, Color(0.67, 0.82, 0.88, 0.5), 1, 1.2)
+	for o in ponds:
+		var q: Vector2 = o["p"]
+		if absf(q.x - ppos.x) < 24.0 and absf(q.y - ppos.y) < 24.0 and rng.randf() < dt * 0.9:
+			var rr: float = float(o["r"]) * 0.7
+			pond_rip.append({"p": q + Vector2(rng.randf_range(-rr, rr), rng.randf_range(-rr, rr)), "t": 0.0, "mx": 0.9 + rng.randf() * 0.6})
+	while pond_rip.size() > 40:
+		pond_rip.remove_at(0)
+	for i in range(pond_rip.size() - 1, -1, -1):
+		pond_rip[i]["t"] = float(pond_rip[i]["t"]) + dt
+		if float(pond_rip[i]["t"]) > float(pond_rip[i]["mx"]):
+			pond_rip.remove_at(i)
+
+func _pond_poly(o: Dictionary, k: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	var q: Vector2 = o["p"]
+	var w: Array = o["w"]
+	for i in 32:
+		var a := float(i) / 32.0 * TAU
+		var r: float = float(o["r"]) * k * float(w[(i >> 1) % 16]) * (1.0 + 0.03 * sin(t_total * 1.3 + float(i) * 2.0 + float(o["ph"])))
+		pts.append(iso(q + Vector2(cos(a), sin(a)) * r))
+	return pts
+
+func _draw_ponds(n: Node2D) -> void:
+	for o in ponds:
+		var q: Vector2 = o["p"]
+		if absf(q.x - ppos.x) > 26.0 or absf(q.y - ppos.y) > 26.0:
+			continue
+		var c := iso(q)
+		var rx: float = float(o["r"]) * 32.0 * 1.42
+		var ry: float = rx * 0.5
+		n.draw_colored_polygon(_pond_poly(o, 1.18), Color(0.12, 0.09, 0.055, 0.55))
+		n.draw_colored_polygon(_pond_poly(o, 1.06), Color(0.07, 0.10, 0.085, 0.75))
+		n.draw_colored_polygon(_pond_poly(o, 1.0), Color(0.09, 0.24, 0.28))
+		n.draw_colored_polygon(_pond_poly(o, 0.62), Color(0.17, 0.35, 0.38, 0.8))
+		n.draw_colored_polygon(_pond_poly(o, 0.3), Color(0.17, 0.35, 0.38, 0.45))
+		for k in 4:
+			var yy := c.y - ry * 0.5 + float(k) * ry * 0.35 + sin(t_total * 0.8 + float(k) + float(o["ph"])) * 2.0
+			n.draw_line(Vector2(c.x - rx * 0.6, yy), Vector2(c.x + rx * 0.6, yy), Color(0.59, 0.82, 0.88, 0.2), 1.6)
+		for r2 in pond_rip:
+			if Vector2(r2["p"]).distance_to(q) > float(o["r"]) + 1.0:
+				continue
+			var u: float = float(r2["t"]) / float(r2["mx"])
+			var rc := iso(r2["p"])
+			n.draw_set_transform(rc, 0.0, Vector2(1.0, 0.5))
+			n.draw_arc(Vector2.ZERO, 4.0 + u * 30.0, 0.0, TAU, 20, Color(0.75, 0.9, 0.94, 0.5 * (1.0 - u)), 1.0)
+			n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		for k in 5:
+			var a := t_total * 0.5 + float(k) * 1.3 + float(o["ph"])
+			var rr := 0.2 + 0.5 * fmod(float(k) * 0.37, 1.0)
+			var sp := iso(q + Vector2(cos(a), sin(a * 1.2)) * float(o["r"]) * rr)
+			var sv := sin(t_total * 3.0 + float(k) * 2.0 + float(o["ph"]))
+			if sv > 0.4:
+				n.draw_circle(sp, 2.0 + sv * 2.0, Color(0.7, 0.9, 1.0, (sv - 0.3) * 0.5))
+		n.draw_polyline(_pond_poly(o, 1.0) + PackedVector2Array([_pond_poly(o, 1.0)[0]]), Color(0.59, 0.82, 0.88, 0.28), 1.5)
+		for k in 9:
+			var a2 := float(k) / 9.0 * TAU + float(o["ph"])
+			var rr2: float = float(o["r"]) * (1.02 + 0.1 * sin(float(k) * 3.1))
+			var bp := iso(q + Vector2(cos(a2), sin(a2)) * rr2)
+			var sw := sin(t_total * 1.6 + float(k)) * 2.0
+			var h := 14.0 + float(k % 3) * 5.0
+			for j in [-1, 0, 1]:
+				n.draw_line(bp + Vector2(j * 2.0, 0), bp + Vector2(j * 4.0 + sw, -h + absf(j) * 3.0), Color(0.29, 0.35, 0.16), 1.4)
+			n.draw_circle(bp + Vector2(sw, -h + 1.0), 1.8, Color(0.35, 0.26, 0.16))
 
 func wx_pick() -> String:
 	var r := rng.randf()
@@ -2954,6 +3078,7 @@ func _update_traps() -> void:
 			tp["fired"] = false
 
 func _draw_ground_fx(n: Node2D) -> void:
+	_draw_ponds(n)
 	_draw_ills(n)
 	_draw_ev5(n)
 	_draw_ev4(n)
@@ -3012,6 +3137,7 @@ func _draw_ground_fx(n: Node2D) -> void:
 
 func _update_wobjs() -> void:
 	_update_traps()
+	_update_ponds(get_process_delta_time())
 	for o in wobjs:
 		if o["kind"] == "cave":
 			var cd: float = o["p"].distance_to(ppos)
@@ -3776,7 +3902,7 @@ func _build_enemies() -> void:
 			if tr != null and tr.has("barrier"):
 				tr["_bar"] = e_hp[placed] * float(tr["barrier"])
 			e_tr[placed] = tr
-			e_aik[placed] = int(AIK.get(String(tx.get("ai", "")), 0))
+			e_aik[placed] = int(AIK.get(String(tx.get("ai", "")), 10 if tname == "keeper" else 0))
 			e_max[placed] = e_hp[placed]
 			e_alive[placed] = 1
 			placed += 1
@@ -3862,7 +3988,7 @@ func spawn_enemy(tname: String, at: Vector2, hp_m: float, tr = null, src: int = 
 	e_vi[idx] = 0
 	e_odd[idx] = 0
 	e_tr[idx] = tr
-	e_aik[idx] = int(AIK.get(String(MonTr.X.get(tname, {}).get("ai", "")), 0))
+	e_aik[idx] = int(AIK.get(String(MonTr.X.get(tname, {}).get("ai", "")), 10 if tname == "keeper" else 0))
 	e_st.erase(idx)
 	e_stun[idx] = 0.3
 	e_slow[idx] = 0.0
@@ -3939,6 +4065,31 @@ func _enemy_ai(i: int, kind: int, sdt: float, d: float) -> bool:
 		_dark_tick(st, ["dread"], sdt, d)
 	elif tn0 == "faceless":
 		_dark_tick(st, ["blackout"], sdt, d)
+	if kind == 10:
+		# 時の番人：近くで倒れて5秒以内の死体を巻き戻して甦らせる
+		st["rwt"] = float(st.get("rwt", 0.0)) - sdt
+		if float(st["rwt"]) > 0.0:
+			return false
+		st["rwt"] = 0.35
+		for ci in corpses.size():
+			var c: Dictionary = corpses[ci]
+			if c.get("raised", false) or float(c["t"]) < 15.0 or p.distance_to(c["p"]) > 11.0:
+				continue
+			var ct: String = mon_types[int(c["type"])]
+			if ct == "keeper":
+				continue
+			var ni := spawn_enemy(ct, c["p"], 0.7)
+			if ni >= 0:
+				e_name[ni] = "巻き戻りし" + String(MonData.MT[ct]["n"])
+				corpses.remove_at(ci)
+				add_ring(e_pos[ni], 1.6, 0.7, Color(0.62, 0.88, 1.0))
+				add_ring(p, 1.0, 0.5, Color(0.78, 0.63, 0.31))
+				sfx("cast")
+				msg_text = "時が…巻き戻る"
+				msg_t = 1.5
+				st["rwt"] = 1.2
+			break
+		return false
 	if kind == 9:
 		# 宝担ぎの小鬼：自分から逃げ続ける（近いほど速い）
 		var away := (p - ppos).normalized()
