@@ -164,6 +164,33 @@ const AMB := [
 	[24, 6, 2, 0.56, true, 255, 110, 50], [12, 10, 9, 0.0, false, 255, 200, 130], [22, 3, 2, 0.66, false, 255, 85, 38],
 	[12, 4, 24, 0.6, true, 190, 140, 255], [10, 4, 22, 0.0, false, 200, 150, 255], [10, 4, 22, 0.0, false, 200, 150, 255]
 ]
+const GRADE_SHADER := """
+shader_type canvas_item;
+uniform sampler2D scr : hint_screen_texture, filter_linear;
+uniform vec2 px = vec2(0.00078, 0.00139);
+float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+void fragment() {
+	vec2 uv = SCREEN_UV;
+	vec3 c = texture(scr, uv).rgb;
+	// ブルーム: 明るい部分だけをにじませる
+	vec3 b = vec3(0.0);
+	for (int i = 0; i < 8; i++) {
+		float an = float(i) * 0.785398;
+		vec2 o = vec2(cos(an), sin(an));
+		vec3 s1 = texture(scr, uv + o * px * 5.0).rgb;
+		vec3 s2 = texture(scr, uv + o * px * 11.0).rgb;
+		b += max(s1 - vec3(0.55), 0.0) * 0.75 + max(s2 - vec3(0.55), 0.0) * 0.5;
+	}
+	c += b * 0.11;
+	// 色調: 影は青く、明部は暖かく、コントラストと彩度を少し上げる
+	float l = lum(c);
+	c = mix(c, c * vec3(0.93, 0.97, 1.07), smoothstep(0.35, 0.0, l));
+	c = mix(c, c * vec3(1.07, 1.0, 0.92), smoothstep(0.4, 0.9, l));
+	c = mix(vec3(l), c, 1.1);
+	c = (c - 0.5) * 1.06 + 0.5;
+	COLOR = vec4(clamp(c, 0.0, 1.0), 1.0);
+}
+"""
 const DARK_SHADER := """
 shader_type canvas_item;
 uniform vec3 amb = vec3(0.05);
@@ -574,6 +601,15 @@ func _ready() -> void:
 	dark_mat.shader = dsh
 	dark_rect.material = dark_mat
 	dl.add_child(dark_rect)
+	var grd := ColorRect.new()
+	grd.set_anchors_preset(Control.PRESET_FULL_RECT)
+	grd.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var gsh := Shader.new()
+	gsh.code = GRADE_SHADER
+	var gm := ShaderMaterial.new()
+	gm.shader = gsh
+	grd.material = gm
+	dl.add_child(grd)
 	var cl := CanvasLayer.new()
 	cl.layer = 2
 	add_child(cl)
