@@ -406,7 +406,7 @@ const MERC_CT := {"warrior": [1.5, 1.0, 0.75, 0.0, Color(1.0, 0.85, 0.5)], "assa
 # ---- 自動設定（ペット・拾う物・自動整理）----
 var acfg := {"pet": true, "prng": 9, "eqonly": false,
 	"pk_gold": true, "pk_pot": true, "pk_normal": false, "pk_magic": true, "pk_rare": true, "pk_unique": true, "pk_set": true, "pk_elite": true, "pk_class": true, "goldMin": 0,
-	"always": true, "equip": true, "sell": true, "stash": true, "sellN": true, "sellM": true, "sellR": false, "sellAllN": false, "sellLv": 7}
+	"always": true, "autopts": true, "equip": true, "sell": true, "stash": true, "sellN": true, "sellM": true, "sellR": false, "sellAllN": false, "sellLv": 7}
 var acfg_open := false
 var pet_p := Vector2.ZERO
 var pet_tg = null
@@ -418,7 +418,7 @@ const AC_LV := [3, 5, 7, 10, 15]
 const AC_L := [["#ペット「ともしび」"], ["pet", "ペットを有効にする", "t"], ["prng", "拾う範囲（マス）", "s"], ["eqonly", "今装備できる物だけ拾う", "t"],
 	["#拾う物（ペット・オート共通）"], ["pk_gold", "金貨", "t"], ["goldMin", "金貨は最低額以上", "c"], ["pk_pot", "ポーション", "t"], ["pk_normal", "通常（白）装備", "t"], ["pk_magic", "魔法（青）装備", "t"],
 	["pk_rare", "レア（黄）装備", "t"], ["pk_unique", "ユニーク", "t"], ["pk_set", "セット", "t"], ["pk_elite", "エリート", "t"], ["pk_class", "職業専用", "t"]]
-const AC_R := [["#自動整理（約3秒ごと）"], ["always", "オート中以外も自動整理する", "t"], ["equip", "良い装備を拾ったら自動で交換", "t"], ["sell", "弱い装備を自動売却", "t"],
+const AC_R := [["#自動整理（約3秒ごと）"], ["always", "オート中以外も自動整理する", "t"], ["equip", "良い装備を拾ったら自動で交換", "t"], ["autopts", "オート中は能力・技を自動で振る", "t"], ["sell", "弱い装備を自動売却", "t"],
 	["stash", "セット以上は倉庫へ", "t"], ["#自動売却の対象（弱い物だけ）"], ["sellN", "白（通常）", "t"], ["sellM", "青（魔法）", "t"], ["sellR", "黄（レア）", "t"], ["sellAllN", "白は全部売る", "t"], ["sellLv", "弱い基準（装備Lvが −n 以下）", "c"]]
 var auto_mode := 0          # 0=OFF 1=戦闘のみ 2=ボス直攻略 3=オール攻略
 const AUTO_N := ["OFF", "戦闘のみ", "ボス直攻略", "オール攻略"]
@@ -3349,6 +3349,8 @@ func pot_price(t: String) -> int:
 	return 55 + plvl * 12
 
 var menu_open := false   # 左上の三本線メニュー
+var merc_gear := {}     # 傭兵クラス別の装備 {クラス: {スロット: アイテム}}
+var mg_t := 0.0
 var ui_hold := false     # UIが押下を受け取った間は移動に回さない
 var kb_move := false     # 矢印キー移動中
 
@@ -5976,6 +5978,10 @@ func _update_enemies(dt: float) -> void:
 			p = e_pos[i]
 			d = ppos - p
 			l2 = d.length_squared()
+			var tm = _etarget(p, l2, a2)
+			if tm != null:
+				d = Vector2(tm["p"]) - p
+				l2 = d.length_squared()
 			var er: float = e_rng[i]
 			if er > 0.0 and l2 < er * er * 0.72 and l2 < a2:
 				# 遠距離の敵：間合いで止まって弾を撃つ（ブラウザ版の射手・呪術師など）
@@ -6001,10 +6007,13 @@ func _update_enemies(dt: float) -> void:
 				e_mv[i] = 2 if e_cd[i] > e_acd[i] - 0.3 else 0
 				if e_cd[i] <= 0.0:
 					e_cd[i] = e_acd[i]
-					var hp0 := php
-					_enemy_hit(e_type[i], e_dmg[i])
-					if e_mod[i] == 3 and php < hp0:
-						e_hp[i] = minf(e_max[i], e_hp[i] + (hp0 - php) * 0.5)
+					if tm != null:
+						_merc_hurt(tm, e_dmg[i] * rng.randf_range(0.6, 1.1))
+					else:
+						var hp0 := php
+						_enemy_hit(e_type[i], e_dmg[i])
+						if e_mod[i] == 3 and php < hp0:
+							e_hp[i] = minf(e_max[i], e_hp[i] + (hp0 - php) * 0.5)
 		i += ENEMY_SLICES
 	slice = (slice + 1) % ENEMY_SLICES
 	# 敵の弾
@@ -6014,6 +6023,12 @@ func _update_enemies(dt: float) -> void:
 		pr["p"] += pr["v"] * dt
 		pr["life"] -= dt
 		var gone: bool = pr["life"] <= 0.0 or not walkable(pr["p"].x, pr["p"].y)
+		if not gone and pr["p"].distance_to(ppos) >= 0.55:
+			for mm_a in mact:
+				if not mm_a["dead"] and Vector2(mm_a["p"]).distance_to(pr["p"]) < 0.6:
+					_merc_hurt(mm_a, float(pr["dmg"]))
+					gone = true
+					break
 		if not gone and pr["p"].distance_to(ppos) < 0.55:
 			var pfx := String(pr.get("fx", ""))
 			if pfx == "web":
@@ -8094,11 +8109,77 @@ func bag_tidy(quiet: bool) -> void:
 		msg_text = "整理できる物はありません（弱い装備なし）"
 		msg_t = 2.0
 
+# ---- オート中の能力値・技ポイント自動振り分け（職ごとの定番ビルド）----
+const AP_STAT := {"warrior": {"str": 3.0, "dex": 1.5, "vit": 4.0, "ene": 0.3}, "mage": {"str": 0.2, "dex": 1.0, "vit": 2.0, "ene": 5.0},
+	"healer": {"str": 1.0, "dex": 1.0, "vit": 3.0, "ene": 4.0}, "archer": {"str": 1.0, "dex": 5.0, "vit": 2.5, "ene": 0.3},
+	"assassin": {"str": 1.5, "dex": 4.5, "vit": 2.5, "ene": 0.2}, "necromancer": {"str": 0.2, "dex": 1.0, "vit": 2.5, "ene": 5.0},
+	"warlock": {"str": 0.2, "dex": 1.0, "vit": 2.5, "ene": 5.0}}
+const AP_SKILL := {
+	"warrior": {"power": 3.0, "whirl": 3.0, "quake": 2.5, "warcry": 1.2, "berserk": 1.5, "leap": 1.0, "mastery": 3.0, "iron": 2.5, "tough": 2.0, "guard": 1.0},
+	"mage": {"fire": 4.0, "meteor": 3.0, "frost": 2.0, "light": 2.0, "chain": 2.5, "teleport": 1.0, "frostarmor": 1.0, "meditate": 1.5, "elem": 1.5},
+	"healer": {"heal": 4.0, "holybolt": 2.0, "smite": 3.0, "sanctuary": 2.0, "divine": 2.0, "bless": 1.5, "mend": 1.5, "iron": 1.5, "tough": 1.5, "mastery": 1.0},
+	"archer": {"powershot": 3.0, "multishot": 4.0, "explarrow": 2.5, "rain": 2.0, "icearrow": 1.5, "poisonarrow": 1.5, "eagle": 2.0, "swift": 1.5, "evade": 0.8, "elem": 1.0},
+	"assassin": {"stab": 4.0, "shadowstep": 2.0, "fan": 3.0, "venom": 2.0, "sharpen": 3.0, "evasion": 1.5, "shadowveil": 1.0, "mastery": 2.0, "tough": 1.5},
+	"necromancer": {"bonespear": 3.0, "raise": 3.0, "skelwar": 2.0, "corpseexp": 1.5, "decay": 1.5, "drain": 2.0, "bonearmor": 1.0, "undeadmaster": 2.5, "meditate": 1.0, "elem": 1.0},
+	"warlock": {"w_hellbolt": 4.0, "w_hellmeteor": 3.0, "w_infernal": 2.5, "w_hellrain": 2.0, "w_flamewhip": 2.0, "w_imp": 2.0, "w_pactmaster": 1.5, "w_voidbolt": 2.5, "w_rift": 1.5, "w_doom": 1.5, "w_bloodpact": 1.0}}
+
+func _skill_can(id: String) -> bool:
+	if not SkData.SK.has(id) or plvl < int(SkData.SK[id]["req"]):
+		return false
+	if int(sk_lv.get(id, 0)) >= int(SkData.MAXLV.get(cls, {}).get(id, 20)):
+		return false
+	for pq in SkData.PRE.get(id, []):
+		if sk_level(String(pq[0])) < int(pq[1]) and SkData.SK.has(pq[0]):
+			return false
+	return true
+
+func _auto_points() -> void:
+	var n_st := 0
+	var n_sk := 0
+	var sw: Dictionary = AP_STAT.get(cls, AP_STAT["warrior"])
+	var guard := 60
+	while stat_pts > 0 and guard > 0:
+		guard -= 1
+		var bk := ""
+		var bv := 1e9
+		for k in sw:
+			var cur: float = float({"str": bonus_str, "dex": bonus_dex, "vit": bonus_vit, "ene": bonus_ene}[k])
+			var v: float = (cur + 1.0) / float(sw[k])
+			if v < bv:
+				bv = v
+				bk = k
+		if bk == "":
+			break
+		add_stat(bk)
+		n_st += 1
+	var kw: Dictionary = AP_SKILL.get(cls, {})
+	guard = 60
+	while skill_pts > 0 and guard > 0:
+		guard -= 1
+		var bid := ""
+		var bs := 1e9
+		for id in kw:
+			if not _skill_can(String(id)):
+				continue
+			var v2: float = (float(sk_lv.get(id, 0)) + 1.0) / float(kw[id])
+			if v2 < bs:
+				bs = v2
+				bid = String(id)
+		if bid == "":
+			break
+		add_skill(bid)
+		n_sk += 1
+	if n_st + n_sk > 0:
+		msg_text = "自動で振り分け：能力 +%d ／ 技 +%d" % [n_st, n_sk]
+		msg_t = 2.5
+
 func _update_auto_manage(dt: float) -> void:
 	am_t -= dt
 	if am_t > 0.0 or title_open or _in_village() and mode == "" and false:
 		return
 	am_t = 3.0
+	if bool(acfg.get("autopts", true)) and auto_mode > 0 and not title_open and not char_open and (stat_pts > 0 or skill_pts > 0):
+		_auto_points()
 	if not (bool(acfg["always"]) or auto_mode > 0):
 		return
 	if inv_open or shop_open or merc_open or char_open:
@@ -8115,7 +8196,10 @@ func _merc_make(c: String, idx: int) -> Dictionary:
 	var ct: Array = MERC_CT[c]
 	var hp := (70.0 + float(lv) * 15.0) * float(ct[0]) * (1.0 + 0.15 * float(diff))
 	var dm := (7.0 + float(lv) * 2.2) * float(ct[1]) * (1.0 + 0.2 * float(diff))
-	return {"cls": c, "name": MERC_NM.get(c, c), "lv": lv, "p": _safe_pos(ppos + Vector2(1.4 + float(idx), 0.8 - float(idx))), "hp": hp, "max": hp, "dm": dm,
+	if not merc_gear.has(c):
+		merc_gear[c] = {}
+	var gm: float = 1.0 + _merc_gear_pow(merc_gear[c]) / 300.0
+	return {"cls": c, "name": MERC_NM.get(c, c), "lv": lv, "p": _safe_pos(ppos + Vector2(1.4 + float(idx), 0.8 - float(idx))), "hp": hp * gm, "max": hp * gm, "dm": dm * gm, "dm0": dm, "mx0": hp, "eqm": merc_gear[c],
 		"cd": 0.5, "acd": float(ct[2]), "rng": float(ct[3]), "face": 0.0, "mv": 0, "sw": 0.0, "dead": false, "rev": 0.0, "hit": 0.0, "hcd": 1.0, "ph": rng.randf() * 6.0}
 
 func _merc_spawn_all() -> void:
@@ -8168,7 +8252,135 @@ func _auto_cycle() -> void:
 	msg_text = "オート：" + String(AUTO_N[auto_mode])
 	msg_t = 2.0
 
+## 敵の狙い先：プレイヤーより近い傭兵がいればそちらを狙う（いなければ null）
+func _etarget(p: Vector2, pl2: float, a2: float):
+	if mact.is_empty() or _in_village():
+		return null
+	var best = null
+	var bd := a2
+	for m in mact:
+		if m["dead"]:
+			continue
+		var dd: float = Vector2(m["p"]).distance_squared_to(p)
+		if dd < bd:
+			bd = dd
+			best = m
+	if best == null:
+		return null
+	if pl2 >= a2 or bd <= pl2 + 2.0:
+		return best
+	return null
+
+func _merc_hurt(a: Dictionary, din: float) -> void:
+	if a["dead"] or din <= 0.0:
+		return
+	a["hp"] = float(a["hp"]) - din
+	a["hit"] = 0.25
+	ftext(a["p"], str(int(din)), Color(1.0, 0.5, 0.4), 12)
+	if float(a["hp"]) <= 0.0:
+		a["dead"] = true
+		a["rev"] = 15.0
+		sparks(a["p"], Color(0.6, 0.85, 1.0), 12, 3.0)
+		msg_text = "%s が倒れた… 15秒後に復帰する" % a["name"]
+		msg_t = 2.5
+		sfx("die")
+
+## 傭兵の歩行：障害物を避けて斜めにも進み、詰まったら一定時間後に主人の近くへ戻る
+func _merc_step(a: Dictionary, dir: Vector2, spd: float, dt: float) -> void:
+	var ap: Vector2 = a["p"]
+	var moved := false
+	for ang in [0.0, 0.7, -0.7, 1.4, -1.4, 2.2, -2.2]:
+		var v: Vector2 = dir.rotated(ang) * spd * dt
+		var np: Vector2 = ap + v
+		if walkable(np.x, np.y) and not in_vr(np):
+			ap = np
+			moved = true
+			break
+		if absf(v.x) > 0.0001 and walkable(np.x, ap.y) and not in_vr(Vector2(np.x, ap.y)):
+			ap.x = np.x
+			moved = true
+			break
+		if absf(v.y) > 0.0001 and walkable(ap.x, np.y) and not in_vr(Vector2(ap.x, np.y)):
+			ap.y = np.y
+			moved = true
+			break
+	a["p"] = ap
+	a["mv"] = 1 if moved else 0
+	if moved:
+		a["stk"] = maxf(0.0, float(a.get("stk", 0.0)) - dt * 2.0)
+	else:
+		a["stk"] = float(a.get("stk", 0.0)) + dt
+	if float(a.get("stk", 0.0)) > 1.6 and ap.distance_to(ppos) > 3.5:
+		a["stk"] = 0.0
+		a["p"] = _safe_pos(ppos + Vector2(1.5, 1.0))
+		add_ring(a["p"], 1.4, 0.4, Color(0.7, 0.9, 1.0))
+
+## 傭兵の装備の強さ（点数の合計）
+func _merc_gear_pow(g: Dictionary) -> float:
+	var t := 0.0
+	for sl in g:
+		t += it_score(g[sl])
+	return minf(t, 600.0)
+
+func _merc_apply_gear(a: Dictionary) -> void:
+	var gm: float = 1.0 + _merc_gear_pow(a["eqm"]) / 300.0
+	var ratio: float = float(a["hp"]) / maxf(1.0, float(a["max"]))
+	a["max"] = float(a["mx0"]) * gm
+	a["hp"] = float(a["max"]) * ratio
+	a["dm"] = float(a["dm0"]) * gm
+
+## 自分が最優先：自分が使う（今の装備より良い）ものは取らず、余った良い装備を傭兵が着る
+func _player_wants(it: Dictionary) -> bool:
+	if not can_equip(it):
+		return false
+	var sl := String(it.get("slot", ""))
+	var pref: Array = Items.D.CLS[cls]["pref"] if Items.D.CLS.has(cls) else []
+	if (sl == "weapon" or sl == "shield") and pref.size() > 0 and not pref.has(String(it.get("t", ""))):
+		return false
+	var mn := 1e9
+	for s2 in (["ring", "ring2"] if sl == "ring" else [sl]):
+		var c = eq.get(s2, null)
+		mn = minf(mn, it_score(c) if c != null else 0.0)
+	return it_score(it) > mn
+
+func _merc_auto_gear() -> void:
+	if mact.is_empty():
+		return
+	for a in mact:
+		var g: Dictionary = a["eqm"]
+		var pref: Array = Items.D.CLS[a["cls"]]["pref"] if Items.D.CLS.has(a["cls"]) else []
+		var ch := 0
+		for slot in ["weapon", "shield", "helm", "armor", "gloves", "belt", "boots", "amulet", "ring", "ring2"]:
+			var sl: String = "ring" if slot == "ring2" else slot
+			var bs: float = it_score(g[slot]) if g.has(slot) else 0.0
+			var best := -1
+			for bi in bag.size():
+				var it = bag[bi]
+				if it == null or it.get("tp", false) or String(it.get("slot", "")) != sl:
+					continue
+				if (sl == "weapon" or sl == "shield") and pref.size() > 0 and not pref.has(String(it.get("t", ""))):
+					continue
+				var q := it_score(it)
+				if q <= bs * 1.03 or _player_wants(it):
+					continue
+				bs = q
+				best = bi
+			if best >= 0:
+				var old = g.get(slot, null)
+				g[slot] = bag[best]
+				bag[best] = old
+				ch += 1
+		if ch > 0:
+			_merc_apply_gear(a)
+			msg_text = "%s の装備を自動で更新した（%dか所）" % [a["name"], ch]
+			msg_t = 2.5
+			sfx("equip")
+
 func _update_mercs(dt: float) -> void:
+	mg_t -= dt
+	if mg_t <= 0.0:
+		mg_t = 4.0
+		_merc_auto_gear()
 	for a in mact:
 		var ct: Array = MERC_CT[a["cls"]]
 		if a["dead"]:
@@ -8225,13 +8437,8 @@ func _update_mercs(dt: float) -> void:
 			var dv: Vector2 = tp - ap
 			a["face"] = (iso(ap + dv.normalized()) - iso(ap)).angle()
 			if td > reach:
-				var np: Vector2 = ap + dv / maxf(td, 0.01) * 5.2 * dt
-				if walkable(np.x, ap.y):
-					ap.x = np.x
-				if walkable(ap.x, np.y):
-					ap.y = np.y
-				a["p"] = ap
-				a["mv"] = 1
+				_merc_step(a, dv / maxf(td, 0.01), 5.2, dt)
+				ap = a["p"]
 			elif float(a["cd"]) <= 0.0:
 				a["cd"] = a["acd"]
 				a["sw"] = 0.25
@@ -8249,37 +8456,39 @@ func _update_mercs(dt: float) -> void:
 						add_ring(tp, 1.5, 0.25, ct[4])
 				sparks(tp, ct[4], 4, 2.5)
 		else:
-			var dp: Vector2 = ppos - ap
-			if dp.length() > 2.8:
+			# 隊列：傭兵ごとに主人の周りの別々の持ち場へ（重なって団子にならない）
+			var mi := mact.find(a)
+			var sang := 0.9 + float(mi) * 2.1
+			var srad := 2.3 + 0.55 * float(mi % 3)
+			var slot: Vector2 = ppos + Vector2(cos(sang), sin(sang)) * srad
+			var dp: Vector2 = slot - ap
+			var dl := dp.length()
+			var far := ap.distance_to(ppos)
+			if dl > 0.9 or far > 6.0:
 				a["face"] = (iso(ap + dp.normalized()) - iso(ap)).angle()
-				var np2: Vector2 = ap + dp.normalized() * 5.6 * dt
-				if walkable(np2.x, ap.y):
-					ap.x = np2.x
-				if walkable(ap.x, np2.y):
-					ap.y = np2.y
-				a["p"] = ap
-				a["mv"] = 1
-		# 被弾：プレイヤーから離れた所で敵に殴られる
-		if float(a["hit"]) <= 0.0 and not _in_village():
-			var din := 0.0
-			var cnt := 0
-			for e2 in query(a["p"], 1.5):
-				if e_pos[e2].distance_to(ppos) > 2.2 and cnt < 2:
-					din += e_dmg[e2] * rng.randf_range(0.6, 1.0) * 0.6
-					cnt += 1
-			if not boss.is_empty() and boss["alive"] and Vector2(boss["p"]).distance_to(a["p"]) < 2.8 and Vector2(boss["p"]).distance_to(ppos) > 3.5:
-				din += float(boss["dmg"]) * 0.5
-			if din > 0.0:
-				a["hp"] = float(a["hp"]) - din
-				a["hit"] = 0.9
-				ftext(a["p"], str(int(din)), Color(1.0, 0.5, 0.4), 12)
-				if float(a["hp"]) <= 0.0:
-					a["dead"] = true
-					a["rev"] = 15.0
-					sparks(a["p"], Color(0.6, 0.85, 1.0), 12, 3.0)
-					msg_text = "%s が倒れた… 15秒後に復帰する" % a["name"]
-					msg_t = 2.5
-					sfx("die")
+				_merc_step(a, dp.normalized(), 5.6 if far < 7.0 else 8.0, dt)
+				ap = a["p"]
+			else:
+				a["stk"] = 0.0
+	# 傭兵どうしが重ならないよう押し合う
+	for i1 in mact.size():
+		var m1: Dictionary = mact[i1]
+		if m1["dead"]:
+			continue
+		for i2 in range(i1 + 1, mact.size()):
+			var m2: Dictionary = mact[i2]
+			if m2["dead"]:
+				continue
+			var dv2: Vector2 = Vector2(m2["p"]) - Vector2(m1["p"])
+			var dd2 := dv2.length()
+			if dd2 < 1.3:
+				var push: Vector2 = (dv2 / dd2 if dd2 > 0.01 else Vector2(1, 0.3).normalized()) * (1.3 - dd2) * 0.5
+				var q1: Vector2 = Vector2(m1["p"]) - push
+				var q2: Vector2 = Vector2(m2["p"]) + push
+				if walkable(q1.x, q1.y):
+					m1["p"] = q1
+				if walkable(q2.x, q2.y):
+					m2["p"] = q2
 
 func _draw_mercs(n: Node2D) -> void:
 	var font := ThemeDB.fallback_font

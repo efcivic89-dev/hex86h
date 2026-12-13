@@ -2125,7 +2125,7 @@ function updateMonsters(dt0){
     stalkTick(m,dt,d);
     {const A=m.ai||(m.cs?'charge':null);if(A&&AI[A]&&AI[A](m,dt,d))return;}
     if(exStep(m,dt,d))return;
-    if(G.ally.length){const A2=nearAlly(m,m.rng>0?Math.min(m.rng,5):4);if(A2){m.tgtT=(m.tgtT||0)-dt;const dA=dst(m.x,m.y,A2.x,A2.y);if(m.tgtT<=0){m.tgtT=rnd(1.2,2.6);m.tgtA=dA<d+.6||Math.random()<(A2.bot?.5:.3);}if(m.tgtA){const reach=m.rng>0?m.rng:.85+m.r+A2.r;m.face=Math.atan2(A2.y-m.y,A2.x-m.x);
+    if(G.ally.length){const A2=nearAlly(m,m.rng>0?Math.min(m.rng+1,7):6);if(A2){m.tgtT=(m.tgtT||0)-dt;const dA=dst(m.x,m.y,A2.x,A2.y);if(m.tgtT<=0){m.tgtT=rnd(.8,1.6);m.tgtA=dA<d+1.6||Math.random()<(A2.bot?.8:.65);}if(m.tgtA){const reach=m.rng>0?m.rng:.85+m.r+A2.r;m.face=Math.atan2(A2.y-m.y,A2.x-m.x);
       if(dA<=reach&&(m.rng<=0||onScr(m.x,m.y,30))){if(m.cd<=0){m.cd=m.atkCd*rnd(.9,1.15);hitAlly(A2,rnd(m.dmg[0],m.dmg[1])*(m.decay>0?.75:1));sparks(A2.x,A2.y,'255,130,90',4,3);if(m.rng>0)pulse(A2.x,A2.y,'255,130,90',70,.15,.5);}}
       else{const w=steer(m,A2.x,A2.y,.2);walk(m,w[0],w[1],m.spd*slow,dt);}
       return;}}}
@@ -4694,7 +4694,12 @@ function updateAllies(dt){
   botTick(dt);G.bfsN=0;G.scoutL=G.ally.filter(a=>!a.dead&&a.scout);
   if(!G.ally.length)return;
   for(const a of G.ally){
-    if(a.dead||a.remote)continue;a.flash-=dt;a.chill-=dt;a.moving=false;
+    if(a.dead||a.remote)continue;
+    // 詰まり検知：歩こうとしたのにほとんど進めない状態が続いたら、主人の近くへ戻す
+    if(a.moving&&a.px!==undefined&&Math.hypot(a.x-a.px,a.y-a.py)<.02*Math.max(.3,dt*60)){a.stk=(a.stk||0)+dt;}else a.stk=Math.max(0,(a.stk||0)-dt*2);
+    a.px=a.x;a.py=a.y;
+    if(a.stk>1.4&&!a.scout&&dst(a.x,a.y,P.x,P.y)>3.2){a.stk=0;const f=nearestFloor(P.x+rnd(-1.5,1.5),P.y+rnd(-1.5,1.5));if(f){a.x=f[0];a.y=f[1];allyFx(a.x,a.y);a.tgt=null;a.wind=0;}}
+    a.flash-=dt;a.chill-=dt;a.moving=false;
     if(a.exp&&G.t>a.exp){allyDie(a);continue;}
     if(a.stun>0){a.stun-=dt;continue;}
     if(a.scout){scoutAI(a,dt);continue;}
@@ -14995,7 +15000,7 @@ function showAuMode(){
 function showAuPick(){
   const k=AU.pk;const tg=(id,nm)=>'<button class="btn'+(k[id]!==0?'':' ghost')+'" data-act="au_tg" data-k="'+id+'" style="text-align:left">'+(k[id]!==0?'☑ ':'☐ ')+nm+'</button>';
   const rows=AUPK_LIST.map(([id,nm])=>{const c=RC[id]||'#e8e2d2';return '<button class="btn'+(k[id]?'':' ghost')+'" data-act="au_pk" data-k="'+id+'" style="text-align:left;'+(k[id]?'border-color:'+c:'')+'"><span style="color:'+c+'">'+(k[id]?'☑ ':'☐ ')+nm+'</span></button>';}).join('');
-  showOverlay('<div class="card wide" style="max-height:92vh;overflow:auto;max-width:760px"><h2>オートで拾う物</h2><div style="font-size:12px;color:#cdbf9f;margin-bottom:8px">チェックした種類だけオート攻略・オート戦闘が拾いに行きます。手動操作には影響しません。</div><div class="sub" style="margin:2px 0 4px">持ち物の自動整理（オート中、約6秒ごと）</div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:8px">'+tg('sell','弱い装備を自動売却')+tg('stash','セット以上は倉庫へ')+tg('equip','装備を自動で最強に')+'</div><div class="sub" style="margin:2px 0 4px">自動売却の対象（弱い物だけ売ります）</div><div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:6px">'+tg('sellN','白（通常）')+tg('sellM','青（魔法）')+tg('sellR','黄（レア）')+'</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px"><button class="btn ghost" data-act="au_sellLv">低レベル基準: 自分-'+(k.sellLv||7)+'以下</button><button class="btn'+(k.sellAllN?'':' ghost')+'" data-act="au_sellAllN">'+(k.sellAllN?'☑ ':'☐ ')+'白は強さに関係なく全部売る</button></div><div class="sub" style="margin:2px 0 4px">拾う物</div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:6px">'+rows+'</div><div class="btns"><button class="btn ghost" data-act="au_gm">金貨の下限: '+(k.goldMin||0)+'G</button><button class="btn ghost" data-act="au_pkall">魔法以上をON</button><button class="btn ghost" data-act="au_pkrare">レア以上のみ</button><button class="btn" data-act="au_pkback">戻る</button></div></div>');
+  showOverlay('<div class="card wide" style="max-height:92vh;overflow:auto;max-width:760px"><h2>オートで拾う物</h2><div style="font-size:12px;color:#cdbf9f;margin-bottom:8px">チェックした種類だけオート攻略・オート戦闘が拾いに行きます。手動操作には影響しません。</div><div class="sub" style="margin:2px 0 4px">持ち物の自動整理（オート中、約6秒ごと）</div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:8px">'+tg('sell','弱い装備を自動売却')+tg('stash','セット以上は倉庫へ')+tg('equip','装備を自動で最強に')+tg('spend','能力・技を自動で振る')+'</div><div class="sub" style="margin:2px 0 4px">自動売却の対象（弱い物だけ売ります）</div><div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:6px">'+tg('sellN','白（通常）')+tg('sellM','青（魔法）')+tg('sellR','黄（レア）')+'</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px"><button class="btn ghost" data-act="au_sellLv">低レベル基準: 自分-'+(k.sellLv||7)+'以下</button><button class="btn'+(k.sellAllN?'':' ghost')+'" data-act="au_sellAllN">'+(k.sellAllN?'☑ ':'☐ ')+'白は強さに関係なく全部売る</button></div><div class="sub" style="margin:2px 0 4px">拾う物</div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:6px">'+rows+'</div><div class="btns"><button class="btn ghost" data-act="au_gm">金貨の下限: '+(k.goldMin||0)+'G</button><button class="btn ghost" data-act="au_pkall">魔法以上をON</button><button class="btn ghost" data-act="au_pkrare">レア以上のみ</button><button class="btn" data-act="au_pkback">戻る</button></div></div>');
 }
 const AU_EL={fire:'fire',cold:'cold',light:'light',pois:'pois',psn:'pois',arcane:'arc',shadow:'arc',phys:'phys'};
 function auToggle(on,mode){
@@ -15189,7 +15194,7 @@ function auTick(dt){
   AU.t-=dt;if(AU.t>0)return;AU.t=.12;
   if(UI.left==='shop'||G.shopOpen){UI.left=null;UI.right=false;G.shopOpen=false;UI.dirty=true;}
   auPotions();
-  try{auSpend();}catch(e){}
+  try{if(AU.pk.spend!==0)auSpend();}catch(e){}
   if(G.t-(AU.tdT||0)>6){AU.tdT=G.t;try{if(AU.pk.equip!==0&&!(UI.left||UI.right))autoBest(true);}catch(e){}}
   /* 予兆回避 */
   const ob=AU.mode!=='fight'?auObjective():null;
