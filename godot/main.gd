@@ -1150,7 +1150,7 @@ func _spawn_npcs() -> void:
 ## 最高画質用：Blenderで描き込んだ村の部品（assets/hq/）。画像名と、足元の位置・大きさ（等倍ピクセル）
 var hq_meta := {}
 const HQ_VIL := {0: "house0", 1: "house1", 2: "house2", 3: "house3", 5: "house0", 6: "house1", 7: "house2", 8: "house3", 9: "house0", 10: "house1", 12: "house2", 13: "house3",
-	210: "tomb", 212: "tomb", 227: "grave0", 228: "grave1", 229: "grave2", 20: "lamp", 18: "cart"}
+	210: "tomb", 212: "tomb", 224: "tree0", 225: "tree1", 226: "tree2", 227: "grave0", 228: "grave1", 229: "grave2", 20: "lamp", 18: "cart"}
 
 func _hq_tex(i: int) -> Texture2D:
 	if not HQ_VIL.has(i):
@@ -1266,6 +1266,8 @@ func _draw_village(n: Node2D, behind: bool) -> void:
 		if String(o["kind"]) == "npc":
 			wp = o["cur"]
 		if absf(wp.x - ppos.x) + absf(wp.y - ppos.y) > 44.0:
+			continue
+		if hq_on and v25 != null and v25.has_prop(int(o["i"])):
 			continue
 		var tx := _vil_tex(o["i"])
 		if tx != null:
@@ -5851,6 +5853,14 @@ func _run_script() -> void:
 				ptarget = tgt
 				moving = true
 				atk_target = -1
+			"tgt":
+				var bd := 99.0
+				for ti2 in query(ppos, 14.0):
+					if e_alive[ti2] == 1 and e_pos[ti2].distance_to(ppos) < bd:
+						bd = e_pos[ti2].distance_to(ppos)
+						atk_target = ti2
+				if atk_target >= 0:
+					e_hp[atk_target] *= 0.6
 			"skill0": use_skill(0, tgt)
 			"right":
 				sk_right = String(xy[0]) if xy.size() > 0 else sk_right
@@ -9653,6 +9663,55 @@ func _msrc(tx: Texture2D, f: int, d: int) -> Rect2:
 	return Rect2(float(f) * c, float(d) * c, c, c)
 
 ## 敵：ブラウザ版の絵（8方向×歩行6コマ＋待機＋攻撃）を、主人公との前後関係を守って描く
+## 敵の特性（無効・反撃・棘…）のキー一覧
+func _trait_keys(i: int) -> Array:
+	var out: Array = []
+	var trd = e_tr[i]
+	if trd != null:
+		for im in trd.get("imm", []):
+			out.append(String(im))
+		for tk2 in MonTr.TRK:
+			if trd.has(tk2):
+				out.append(String(tk2))
+	if e_el.size() > i and e_el[i] == 1:
+		out.append("elite")
+	return out
+
+## 特性の小さなアイコン（字と色）
+func _trait_chip(k: String) -> Array:
+	var lab := {"phys": "物", "fire": "火", "cold": "冷", "light": "電", "magic": "魔", "counter": "反", "thorn": "棘", "reflect": "返", "leech": "吸", "heal": "癒", "split": "分", "aura": "灼", "regen": "再", "chillAura": "凍", "manaburn": "焼", "dblast": "爆", "barrier": "障", "evade": "避", "enrage": "怒", "summon": "召", "elite": "王"}
+	var col := {"phys": Color(0.75, 0.75, 0.78), "fire": Color(1.0, 0.5, 0.2), "cold": Color(0.55, 0.85, 1.0), "light": Color(1.0, 0.93, 0.35), "magic": Color(0.8, 0.55, 1.0), "elite": Color(1.0, 0.78, 0.25)}
+	return [String(lab.get(k, "特")), col.get(k, Color(0.72, 0.65, 0.95))]
+
+func _enemy_name(i: int) -> String:
+	if e_name.has(i):
+		return String(e_name[i])
+	var nm: String = MonData.MT[mon_types[e_type[i]]]["n"]
+	var vi2: int = e_vi[i]
+	nm = (nm + "隊長") if vi2 == 7 else (String(MonTr.VPRE[vi2]) + nm)
+	var el: bool = e_el.size() > i and e_el[i] == 1
+	if el and e_mod.size() > i and e_mod[i] > 0:
+		nm = CHN[e_mod[i]] + nm
+	elif el:
+		nm = "精鋭 " + nm
+	elif e_odd[i] == 1:
+		nm = "特異な" + nm
+	return nm
+
+## 頭上のゲージの上に並べる特性アイコン
+func _draw_trait_row(n: Node2D, keys: Array, cx: float, y: float) -> void:
+	if keys.is_empty():
+		return
+	var fnt := ThemeDB.fallback_font
+	var w := 15.0
+	var x0 := cx - float(keys.size()) * w * 0.5
+	for q in keys.size():
+		var ch: Array = _trait_chip(String(keys[q]))
+		var r := Rect2(x0 + float(q) * w, y, w - 1.5, 13.0)
+		n.draw_rect(r, Color(0.04, 0.03, 0.03, 0.82))
+		n.draw_rect(r, Color(ch[1].r, ch[1].g, ch[1].b, 0.9), false, 1.0)
+		n.draw_string(fnt, Vector2(r.position.x + 1.5, r.position.y + 11.0), String(ch[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, ch[1])
+
 func _draw_enemies(n: Node2D, behind: bool) -> void:
 	var ids := query(ppos, 19.0)
 	var pk := ppos.x + ppos.y
@@ -9713,6 +9772,7 @@ func _draw_enemies(n: Node2D, behind: bool) -> void:
 			var by := s.y - 62.0 * sc / 0.77 * 0.77 - 6.0
 			n.draw_rect(Rect2(s.x - bw * 0.5 - 1.0, by - 1.0, bw + 2.0, 5.0), Color(0, 0, 0, 0.7))
 			n.draw_rect(Rect2(s.x - bw * 0.5, by, bw * clampf(e_hp[i] / maxf(e_max[i], 1.0), 0.0, 1.0), 3.0), Color(0.86, 0.2, 0.15) if not el else Color(1.0, 0.75, 0.25))
+			_draw_trait_row(n, _trait_keys(i), s.x, by - 16.0)
 		if hov or el:
 			var fnt := ThemeDB.fallback_font
 			var nm: String = MonData.MT[mon_types[e_type[i]]]["n"]
@@ -10231,11 +10291,49 @@ class Hud extends Control:
 			if main.cds[s] > 0.0:
 				var f: float = clampf(main.cds[s] / maxf(sk["cd"], 0.01), 0.0, 1.0)
 				draw_arc(c, rr - 4.0, -PI / 2.0, -PI / 2.0 + TAU * f, 32, Color(0.2, 0.5, 1.0, 0.9), 6.0)
+	## 画面上部：指している／攻撃中の敵の名前・体力ゲージ・特性（ブラウザ版のターゲット表示）
+	func _draw_target(vs: Vector2, font: Font) -> void:
+		if main.mode == "" and main.floor_no == 0:
+			return
+		var ti: int = main.hover_e
+		if main.atk_target >= 0 and main.atk_target < main.e_alive.size() and main.e_alive[main.atk_target] == 1:
+			ti = main.atk_target
+		if ti < 0 or ti >= main.e_alive.size() or main.e_alive[ti] != 1:
+			return
+		var w := clampf(vs.x * 0.42, 200.0, 420.0)
+		var x := vs.x * 0.5 - w * 0.5
+		var y := 34.0
+		var keys: Array = main._trait_keys(ti)
+		var el: bool = main.e_el.size() > ti and main.e_el[ti] == 1
+		draw_rect(Rect2(x - 6.0, y - 20.0, w + 12.0, 58.0 if not keys.is_empty() else 38.0), Color(0.03, 0.02, 0.016, 0.78))
+		draw_rect(Rect2(x - 6.0, y - 20.0, w + 12.0, 58.0 if not keys.is_empty() else 38.0), Color(0.75, 0.25, 0.19) if el else Color(0.35, 0.27, 0.16), false, 1.5)
+		var nm: String = main._enemy_name(ti)
+		draw_string_outline(font, Vector2(x, y - 5.0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 3, Color(0, 0, 0, 0.9))
+		draw_string(font, Vector2(x, y - 5.0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.82, 0.4) if el else Color(0.95, 0.9, 0.82))
+		var ht := "%d / %d" % [maxi(0, int(ceil(main.e_hp[ti]))), int(main.e_max[ti])]
+		draw_string(font, Vector2(x, y - 5.0), ht, HORIZONTAL_ALIGNMENT_RIGHT, w, 12, Color(0.85, 0.8, 0.75))
+		var pct := clampf(main.e_hp[ti] / maxf(main.e_max[ti], 1.0), 0.0, 1.0)
+		draw_rect(Rect2(x, y, w, 10.0), Color.BLACK)
+		draw_rect(Rect2(x + 1.0, y + 1.0, (w - 2.0) * pct, 8.0), Color(0.88, 0.29, 0.22) if el else Color(0.85, 0.29, 0.22))
+		draw_rect(Rect2(x + 1.0, y + 1.0, (w - 2.0) * pct, 3.0), Color(1, 1, 1, 0.18))
+		var cx := x
+		for k in keys:
+			var ch: Array = main._trait_chip(String(k))
+			var lab: String = String(ch[0]) + " " + String(main.MonTr.TRN.get(k, "エリート" if k == "elite" else k))
+			var tw := font.get_string_size(lab, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 10.0
+			if cx + tw > x + w + 4.0:
+				break
+			var imm: bool = ["phys", "fire", "cold", "light", "magic"].has(k)
+			draw_rect(Rect2(cx, y + 14.0, tw, 17.0), Color(0.35, 0.12, 0.12, 0.85) if imm else Color(0.16, 0.16, 0.24, 0.85))
+			draw_string(font, Vector2(cx + 5.0, y + 27.0), lab, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, ch[1])
+			cx += tw + 4.0
+
 	func _draw() -> void:
 		var vs := get_viewport_rect().size
 		if main.touch_mode or OS.has_feature("mobile"):
 			_draw_touch(vs)
 		var font := ThemeDB.fallback_font
+		_draw_target(vs, font)
 		# ブラウザ版のHUD（石のパネル・体力玉・魔力玉）をそのまま使う
 		var ox := (vs.x - 1280.0) * 0.5
 		var oy := vs.y - 720.0

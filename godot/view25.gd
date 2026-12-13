@@ -179,6 +179,38 @@ func set_on(on: bool) -> void:
 		key = ""
 		foc = main.ppos
 
+const Props = preload("res://props3d.gd")
+const P3D := {0: "house0", 1: "house1", 2: "house2", 3: "house3", 5: "house0", 6: "house1", 7: "house2", 8: "house3", 9: "house0", 10: "house1", 12: "house2", 13: "house3",
+	210: "tomb", 212: "tomb", 224: "tree0", 225: "tree1", 226: "tree2", 227: "grave0", 228: "grave1", 229: "grave2", 20: "lamp", 18: "cart", 222: "church", 223: "tower"}
+var props := {}
+
+func has_prop(i: int) -> bool:
+	return hq and P3D.has(i) and Props.scene(P3D[i]) != null
+
+## 村の建物・街灯・墓・枯れ木を3Dモデルで置く（最高画質のとき）
+func sync_props() -> void:
+	if not hq or main.mode != "" or main.vil_objs.is_empty():
+		if not props.is_empty():
+			for k in props:
+				props[k].queue_free()
+			props.clear()
+		return
+	if not props.is_empty():
+		return
+	for o in main.vil_objs:
+		var id := int(o["i"])
+		if not P3D.has(id):
+			continue
+		var n: Node3D = Props.make(P3D[id])
+		if n == null:
+			continue
+		var wp: Vector2 = o["p"]
+		n.position = Vector3(wp.x, 0.0, wp.y)
+		if String(o["kind"]) == "deadtree" or String(o["kind"]) == "grave":
+			n.rotation.y = fmod(wp.x * 7.3 + wp.y * 3.1, TAU)
+		ent_root.add_child(n)
+		props["%d_%d_%d" % [id, int(wp.x * 10.0), int(wp.y * 10.0)]] = n
+
 func set_hq(on: bool) -> void:
 	if on == hq:
 		return
@@ -189,6 +221,9 @@ func set_hq(on: bool) -> void:
 		for k in rigs:
 			rigs[k]["rig"]["root"].queue_free()
 		rigs.clear()
+		for k in props:
+			props[k].queue_free()
+		props.clear()
 
 func _yaw_screen(face: float) -> float:
 	var a := cos(face) / 32.0
@@ -226,6 +261,7 @@ func _put(e: Dictionary, pos: Vector2, yaw: float, y: float, mv: bool, sw: float
 	Models.pose(e["rig"], float(e["ph"]), moving, sw, main.t_total, off)
 
 func sync_entities(dt: float) -> void:
+	sync_props()
 	for k in rigs:
 		rigs[k]["used"] = false
 	var cls: String = main.cls
