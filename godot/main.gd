@@ -244,18 +244,19 @@ var texts: Array = []
 var e_stun := PackedFloat32Array()
 var pst := {"dMin": 3.0, "dMax": 7.0, "ed": 15.0, "ar": 84.0, "crit": 0.0, "atkT": 0.82}
 var sk_right := "power"
+var sk_cache: Array = []
+var sk_cache_cls := ""
+var aoes: Array = []
+var beams: Array = []
+const SkData = preload("res://skdata.gd")
+const SK_KINDS := ["melee", "proj", "meteor", "nova", "beam", "cone", "chain", "cry", "quake", "leap", "tele", "heal", "arrow", "smite", "divine", "gx"]
+const GX_KINDS := ["volley", "nova", "cleave", "aoe"]
+const MELEE_CLS := ["warrior", "assassin", "healer"]
+const EL_OVR := {"fire": "fire", "meteor": "fire", "inferno": "fire", "frost": "cold", "light": "light", "chain": "light"}
+const EL_COL := {"phys": Color(1, 1, 1), "fire": Color(1.0, 0.6, 0.24), "cold": Color(0.56, 0.84, 1.0), "light": Color(1.0, 0.93, 0.4), "psn": Color(0.56, 0.88, 0.35), "arcane": Color(0.85, 0.66, 1.0)}
 var leap_wm := 0.0
 # 職ごとの初期武器のダメージ（ブラウザ版の初期装備）
 const START_DMG := {"warrior": [3, 7], "mage": [2, 5], "healer": [2, 5], "archer": [3, 7], "assassin": [2, 5], "necromancer": [1, 4], "warlock": [1, 4]}
-# 戦士の技（ブラウザ版 SK と同じ: 習得レベル・詠唱時間・色）
-const WAR_SK := {
-	"power": {"n": "パワーストライク", "req": 1, "cast": 0.7, "col": Color(1.0, 0.85, 0.6)},
-	"whirl": {"n": "旋風斬", "req": 6, "cast": 0.8, "col": Color(0.91, 0.86, 0.77)},
-	"leap": {"n": "跳躍撃", "req": 8, "cast": 0.6, "col": Color(1.0, 0.86, 0.55)},
-	"warcry": {"n": "戦吼", "req": 9, "cast": 0.7, "col": Color(1.0, 0.9, 0.63)},
-	"quake": {"n": "大地震", "req": 14, "cast": 0.8, "col": Color(1.0, 0.67, 0.35)}
-}
-const WAR_ORDER := ["power", "whirl", "leap", "warcry", "quake"]
 var plvl := 1
 var bonus_vit := 0
 var bonus_ene := 0
@@ -768,9 +769,8 @@ func recalc() -> void:
 	pst["dMax"] = float(sd[1]) + add
 	pst["ed"] = float(p_dex if cls == "archer" else p_str) * 0.5 + float(t["dpct"])
 	pst["ar"] = float(p_dex) * 4.0 + float(plvl) * 4.0
-	if cls == "warrior":
-		dmg_mult = 1.0
-		_war_skills()
+	dmg_mult = 1.0
+	_class_skills()
 	pmaxhp = round(base_hp + float(t["life"]) * 0.1)
 	pmaxmp = round(base_mp + float(t["mp"]) * 0.1)
 	php = clampf(rh, 0.0, 1.0) * pmaxhp
@@ -864,6 +864,7 @@ func set_class(c: String) -> void:
 	cls = c
 	var d: Dictionary = Heroes.CLASSES[c]
 	skills = d["skills"]
+	sk_right = SkData.TREE[c]["right"] if SkData.TREE.has(c) else "power"
 	var C: Dictionary = CLS.get(c, CLS["warrior"])
 	p_str = int(C["st"][0]) + (plvl - 1) * 0
 	p_dex = int(C["st"][1])
@@ -1663,7 +1664,7 @@ func use_skill(slot: int, target: Vector2) -> void:
 	swing_t = 0.25
 	var col: Color = sk["col"]
 	if is_w:
-		_war_cast(sk, target, dir, ang)
+		_cast(sk, target, dir, ang)
 		return
 	match sk["kind"]:
 		"arc":
@@ -1852,13 +1853,14 @@ func _unhandled_input(ev: InputEvent) -> void:
 		elif ev.keycode == KEY_BRACKETLEFT:
 			enter_floor(floor_no - 1)
 		elif ev.keycode >= KEY_F1 and ev.keycode <= KEY_F7:
-			if cls == "warrior" and not ev.shift_pressed:
+			if not ev.shift_pressed:
 				var fi: int = ev.keycode - KEY_F1
-				if fi < WAR_ORDER.size() and sk_level(WAR_ORDER[fi]) > 0:
-					sk_right = WAR_ORDER[fi]
-					_war_skills()
-				elif fi < WAR_ORDER.size():
-					msg_text = "%s はレベル %d で覚える" % [WAR_SK[WAR_ORDER[fi]]["n"], int(WAR_SK[WAR_ORDER[fi]]["req"])]
+				var fids := sk_ids()
+				if fi < fids.size() and sk_level(fids[fi]) > 0:
+					sk_right = fids[fi]
+					_class_skills()
+				elif fi < fids.size():
+					msg_text = "%s はレベル %d で覚える" % [SkData.SK[fids[fi]]["n"], int(SkData.SK[fids[fi]]["req"])]
 					msg_t = 2.0
 			else:
 				set_class(Heroes.ORDER[ev.keycode - KEY_F1])
@@ -2136,7 +2138,16 @@ func _update_effects(dt: float) -> void:
 				if p["hit"].has(e):
 					continue
 				p["hit"][e] = true
-				hurt(e, p["dmg"])
+				if p.has("pm"):
+					strike(e, float(p["pm"]), float(p["arM"]))
+					if p.has("xd") and e_alive[e] == 1:
+						deal(e, rng.randf_range(p["xd"][0], p["xd"][1]) * smult(), String(p.get("el", "fire")))
+					if p.has("chill") and e_alive[e] == 1:
+						e_slow[e] = maxf(e_slow[e], float(p["chill"]))
+				elif p.has("el"):
+					deal(e, float(p["dmg"]), String(p["el"]))
+				else:
+					hurt(e, p["dmg"])
 				if p["pierce"] > 0:
 					p["pierce"] -= 1
 				else:
@@ -2449,6 +2460,23 @@ func draw_actors(n: Node2D) -> void:
 	Heroes.draw(n, cls, c + Vector2(0, -lift), face, t_total, swing_t / 0.25 if swing_t > 0.0 else 0.0, moving, acol, wcol)
 	_draw_enemies(n, false)
 	_draw_village(n, false)
+	for ao2 in aoes:
+		var aoc: Vector2 = iso(ao2["p"])
+		var aocol: Color = ao2["col"]
+		n.draw_set_transform(aoc, 0.0, Vector2(1.0, 0.5))
+		n.draw_arc(Vector2.ZERO, float(ao2["r"]) * 45.25, 0.0, TAU, 40, Color(aocol.r, aocol.g, aocol.b, 0.8), 2.0)
+		n.draw_circle(Vector2.ZERO, float(ao2["r"]) * 45.25, Color(aocol.r, aocol.g, aocol.b, 0.12 + 0.1 * sin(t_total * 20.0)))
+		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	for bm in beams:
+		var ba: Vector2 = iso(bm["a"]) + Vector2(0, -26)
+		var bb: Vector2 = iso(bm["b"]) + Vector2(0, -26)
+		var bcol: Color = bm["col"]
+		var pts := PackedVector2Array([ba])
+		for q in range(1, 7):
+			pts.append(ba.lerp(bb, float(q) / 7.0) + Vector2(rng.randf_range(-7, 7), rng.randf_range(-7, 7)))
+		pts.append(bb)
+		n.draw_polyline(pts, Color(bcol.r, bcol.g, bcol.b, 0.5), 7.0)
+		n.draw_polyline(pts, Color(1, 1, 1, 0.95), 2.0)
 	for tx2 in texts:
 		var u: float = 1.0 - float(tx2["life"]) / 1.1
 		var tp2: Vector2 = iso(tx2["p"]) + Vector2(0, -50.0 - 34.0 * u)
@@ -2916,6 +2944,21 @@ func _drop_misc(at: Vector2, is_boss: bool, champ: bool) -> void:
 func _update_loot(dt: float) -> void:
 	for k in pot_cd:
 		pot_cd[k] = maxf(0.0, pot_cd[k] - dt)
+	var ai := aoes.size() - 1
+	while ai >= 0:
+		aoes[ai]["t"] -= dt
+		if aoes[ai]["t"] <= 0.0:
+			var ao: Dictionary = aoes[ai]
+			_area(ao["p"], ao["r"], ao["lo"], ao["hi"], ao["el"], ao["col"], ao["stun"])
+			shake = maxf(shake, 0.18)
+			aoes.remove_at(ai)
+		ai -= 1
+	var bi2 := beams.size() - 1
+	while bi2 >= 0:
+		beams[bi2]["t"] -= dt
+		if beams[bi2]["t"] <= 0.0:
+			beams.remove_at(bi2)
+		bi2 -= 1
 	var ti := texts.size() - 1
 	while ti >= 0:
 		texts[ti]["life"] -= dt
@@ -2941,50 +2984,98 @@ func ftext(at: Vector2, t: String, col: Color, size: int = 13) -> void:
 	if texts.size() > 60:
 		texts.remove_at(0)
 
+func sk_ok(id: String) -> bool:
+	if not SkData.SK.has(id):
+		return false
+	var S: Dictionary = SkData.SK[id]
+	if not SK_KINDS.has(S["kind"]):
+		return false
+	if S["kind"] == "gx" and not GX_KINDS.has(S["g"]["t"]):
+		return false
+	return true
+
+## その職で使える技（ブラウザ版のツリー順。まだ移していない種類の技は除く）
+func sk_ids() -> Array:
+	if sk_cache_cls == cls:
+		return sk_cache
+	var out: Array = []
+	for id in SkData.TREE.get(cls, {"ids": []})["ids"]:
+		if sk_ok(id):
+			out.append(id)
+	sk_cache = out
+	sk_cache_cls = cls
+	return out
+
 func sk_level(id: String) -> int:
-	if not WAR_SK.has(id) or plvl < int(WAR_SK[id]["req"]):
+	if id == "attack":
+		return 1
+	if not SkData.SK.has(id) or plvl < int(SkData.SK[id]["req"]):
 		return 0
-	if id != "power":
+	var rt: String = SkData.TREE[cls]["right"]
+	if id != rt:
 		return 1
 	var others := 0
-	for k in WAR_ORDER:
-		if k != "power" and plvl >= int(WAR_SK[k]["req"]):
+	for k in sk_ids():
+		if k != rt and plvl >= int(SkData.SK[k]["req"]):
 			others += 1
 	return 1 + maxi(0, plvl - 1 - others)
 
 func sk_mana(id: String, l: int) -> float:
-	match id:
-		"power":
-			return 2.0 + 0.4 * l
-		"whirl":
-			return 5.0 + 0.5 * l
-		"leap":
-			return 5.0 + 0.4 * l
-		"warcry":
-			return 6.0 + 0.6 * l
-		"quake":
-			return 10.0 + 0.8 * l
-	return 0.0
-
-func _war_sk(id: String) -> Dictionary:
 	if id == "attack":
-		return {"id": "attack", "n": "通常攻撃", "kind": "w", "mp": 0.0, "cd": 0.62 * float(pst["atkT"]), "col": Color(1, 0.9, 0.7), "lv": 1}
-	var d: Dictionary = WAR_SK[id]
-	var l := maxi(1, sk_level(id))
-	return {"id": id, "n": d["n"], "kind": "w", "mp": sk_mana(id, l), "cd": float(d["cast"]) * float(pst["atkT"]), "col": d["col"], "lv": l}
+		return 0.0
+	var m: Array = SkData.SK[id]["m"]
+	return float(m[0]) + float(m[1]) * float(l)
 
-## 戦士の技の割当：左=通常攻撃、右=選んだ技(F1〜F5で選ぶ)、E=次に使える範囲技
-func _war_skills() -> void:
-	if cls != "warrior":
+func sk_el(id: String) -> String:
+	if EL_OVR.has(id):
+		return EL_OVR[id]
+	var S: Dictionary = SkData.SK[id]
+	if S["kind"] == "gx":
+		return String(S["g"].get("el", "phys"))
+	return String(S.get("el", "phys"))
+
+func sk_color(id: String) -> Color:
+	if id == "attack":
+		return Color(1, 0.9, 0.7)
+	if EL_OVR.has(id):
+		return EL_COL[EL_OVR[id]]
+	var c: Array = SkData.SK[id]["col"]
+	return Color(float(c[0]), float(c[1]), float(c[2]))
+
+func smult() -> float:
+	return 1.0 + float(p_ene) * 0.6 / 100.0
+
+func _sk_melee(id: String) -> bool:
+	if id == "attack":
+		return MELEE_CLS.has(cls) or cls == "archer"
+	var S: Dictionary = SkData.SK[id]
+	var k: String = S["kind"]
+	if k == "gx":
+		return S["g"].has("m")
+	return k == "melee" or k == "cry" or k == "quake" or k == "leap" or k == "arrow"
+
+func _mk_sk(id: String) -> Dictionary:
+	var cast := 0.62
+	var nm := "通常攻撃"
+	if id != "attack":
+		cast = float(SkData.SK[id]["cast"])
+		nm = SkData.SK[id]["n"]
+	var l := maxi(1, sk_level(id))
+	return {"id": id, "n": nm, "kind": "w", "mp": sk_mana(id, l), "cd": cast * (float(pst["atkT"]) if _sk_melee(id) else 0.68), "col": sk_color(id), "lv": l}
+
+## 技の割当：左=通常攻撃、右=選んだ技(F1〜F7で選ぶ)、E=次に使える技
+func _class_skills() -> void:
+	if not SkData.TREE.has(cls):
 		return
-	if sk_level(sk_right) <= 0:
-		sk_right = "power"
-	var e_id := "power"
-	for k in ["quake", "whirl", "warcry", "leap"]:
-		if sk_level(k) > 0 and k != sk_right:
-			e_id = k
+	if sk_level(sk_right) <= 0 or not sk_ids().has(sk_right):
+		sk_right = SkData.TREE[cls]["right"]
+	var e_id: String = sk_right
+	var ids := sk_ids()
+	for k in range(ids.size() - 1, -1, -1):
+		if sk_level(ids[k]) > 0 and ids[k] != sk_right:
+			e_id = ids[k]
 			break
-	skills = [_war_sk("attack"), _war_sk(sk_right), _war_sk(e_id)]
+	skills = [_mk_sk("attack"), _mk_sk(sk_right), _mk_sk(e_id)]
 
 ## 命中・会心・ダメージ（ブラウザ版 playerStrike と同じ式）
 func strike(i: int, mult: float, ar_m: float) -> bool:
@@ -3005,64 +3096,270 @@ func strike(i: int, mult: float, ar_m: float) -> bool:
 	ftext(e_pos[i], ("会心 " if crit else "") + str(int(d)), Color(1, 1, 1), 18 if crit else 13)
 	if d >= e_max[i] * 0.1:
 		e_stun[i] = maxf(e_stun[i], 0.25)
-	hurt(i, d / maxf(dmg_mult, 0.001))
+	hurt(i, d)
 	return true
 
-func _strike_others(c: Vector2, r: float, mult: float) -> void:
-	var d: float = rng.randf_range(float(pst["dMin"]), float(pst["dMax"])) * mult * (1.0 + float(pst["ed"]) / 100.0)
+## 魔法など、必ず当たるダメージ（ブラウザ版 dealMon。属性ごとに数字の色が変わる）
+func deal(i: int, d: float, el: String) -> void:
+	if e_alive[i] == 0:
+		return
+	d = maxf(1.0, round(d))
+	ftext(e_pos[i], str(int(d)), EL_COL.get(el, Color(1, 1, 1)))
+	if d >= e_max[i] * 0.1:
+		e_stun[i] = maxf(e_stun[i], 0.25)
+	hurt(i, d)
+
+func _wroll(mult: float) -> float:
+	return rng.randf_range(float(pst["dMin"]), float(pst["dMax"])) * mult * (1.0 + float(pst["ed"]) / 100.0)
+
+func _others(c: Vector2, r: float, d: float) -> void:
+	d = maxf(1.0, round(d))
 	if not boss.is_empty() and boss["alive"] and boss["p"].distance_to(c) <= r + 1.2:
-		ftext(boss["p"], str(int(round(d))), Color(1, 1, 1))
-		boss_hurt(d / maxf(dmg_mult, 0.001))
+		ftext(boss["p"], str(int(d)), Color(1, 1, 1))
+		boss_hurt(d)
 	for sp in specials:
 		if sp["hp"] > 0.0 and sp["p"].distance_to(c) <= r + 0.9:
-			ftext(sp["p"], str(int(round(d))), Color(1, 1, 1))
-			special_hurt(sp, d / maxf(dmg_mult, 0.001))
+			ftext(sp["p"], str(int(d)), Color(1, 1, 1))
+			special_hurt(sp, d)
 
-func _war_cast(sk: Dictionary, target: Vector2, dir: Vector2, ang: float) -> void:
+func _strike_others(c: Vector2, r: float, mult: float) -> void:
+	_others(c, r, _wroll(mult))
+
+func _area(c: Vector2, r: float, lo: float, hi: float, el: String, col: Color, stun: float = 0.0, chill: float = 0.0) -> void:
+	for i in query(c, r + 0.4):
+		deal(i, rng.randf_range(lo, hi), el)
+		if e_alive[i] == 1:
+			if stun > 0.0:
+				e_stun[i] = maxf(e_stun[i], stun)
+			if chill > 0.0:
+				e_slow[i] = maxf(e_slow[i], chill)
+	_others(c, r, rng.randf_range(lo, hi))
+	add_ring(c, r, 0.4, col)
+
+func _dm(id: String, l: int) -> Array:
+	var S: Dictionary = SkData.SK[id]
+	var dm: Array = S["g"]["dm"] if (S["kind"] == "gx" and S["g"].has("dm")) else S.get("dm", [1, 0, 2, 0])
+	var sm := smult()
+	return [(float(dm[0]) + float(dm[1]) * float(l)) * sm, (float(dm[2]) + float(dm[3]) * float(l)) * sm]
+
+func _shoot(dir_ang: float, speed: float, dmg: float, el: String, col: Color, pierce: int, extra: Dictionary = {}) -> void:
+	var v := Vector2.from_angle(dir_ang)
+	var pr := {"p": ppos + v * 0.5, "v": v * speed, "life": 1.1 if extra.has("pm") else 1.6, "dmg": dmg, "r": 0.55, "pierce": pierce, "hit": {}, "boom": 0.0, "col": col, "line": extra.has("pm"), "el": el}
+	for k in extra:
+		pr[k] = extra[k]
+	projs.append(pr)
+
+## 技の発動（ブラウザ版 castSkill / gxCast の種類ごとの処理）
+func _cast(sk: Dictionary, target: Vector2, dir: Vector2, ang: float) -> void:
 	var id: String = sk["id"]
 	var l: int = sk["lv"]
 	var col: Color = sk["col"]
-	if id == "attack" or id == "power":
-		# 単体：向いている方向のいちばん近い敵
-		var best := -1
-		var bd := 2.1
-		for i in query(ppos, 2.1):
-			var v := e_pos[i] - ppos
-			if absf(angle_difference(ang, v.angle())) <= 1.2 and v.length() < bd:
-				bd = v.length()
-				best = i
-		var mult := 1.0 if id == "attack" else 1.5 + 0.2 * float(l - 1)
-		if best >= 0:
-			strike(best, mult, 1.0 if id == "attack" else 1.5)
+	if id == "attack":
+		if cls == "archer":
+			_shoot(ang, 16.0, _wroll(1.0), "phys", Color(0.92, 0.88, 0.75), 0, {"pm": 1.0, "arM": 1.0})
+		elif not MELEE_CLS.has(cls):
+			_shoot(ang, 17.0, maxf(1.0, _wroll(1.0) * smult()), "arcane", Color(0.78, 0.6, 1.0), 0)
 		else:
-			_strike_others(ppos + dir * 1.2, 0.9, mult)
-		add_ring(ppos, 1.9, 0.22, col, ang, 1.6 if id == "attack" else 2.0)
-	elif id == "whirl":
-		var wm := 0.8 + 0.08 * float(l - 1) + 0.04 * float(sk_level("power"))
-		for i in query(ppos, 2.5):
-			strike(i, wm, 1.0)
-		_strike_others(ppos, 2.1, wm)
-		add_ring(ppos, 2.2, 0.4, col)
-	elif id == "warcry":
-		var r := 4.0 + 0.15 * float(l)
-		for i in query(ppos, r):
-			e_stun[i] = maxf(e_stun[i], 1.5 + 0.2 * float(l))
-		add_ring(ppos, r, 0.5, col)
-		shake = maxf(shake, 0.15)
-	elif id == "quake":
-		var qm := 1.0 + 0.12 * float(l)
-		for i in query(ppos, 4.2):
-			if strike(i, qm, 1.0) and e_alive[i] == 1:
-				e_stun[i] = maxf(e_stun[i], 0.8 + 0.05 * float(l))
-		_strike_others(ppos, 4.2, qm)
-		add_ring(ppos, 4.2, 0.45, col)
-		shake = maxf(shake, 0.25)
-	elif id == "leap":
-		leap_from = ppos
-		leap_to = clamp_target(ppos, target, 7.0)
-		leap_t = 0.28
-		leap_wm = 0.9 + 0.1 * float(l)
-		moving = false
+			_melee_one(1.0, 1.0, ang, dir, col, 1.6)
+		return
+	var S: Dictionary = SkData.SK[id]
+	var el := sk_el(id)
+	match String(S["kind"]):
+		"melee":
+			if id == "whirl":
+				var wm := 0.8 + 0.08 * float(l - 1) + 0.04 * float(sk_level("power"))
+				for i in query(ppos, 2.5):
+					strike(i, wm, 1.0)
+				_strike_others(ppos, 2.1, wm)
+				add_ring(ppos, 2.2, 0.4, col)
+			elif id == "stab":
+				_melee_one(1.7 + 0.15 * float(l), 1.6, ang, dir, col, 1.4)
+			else:
+				_melee_one(1.5 + 0.2 * float(l - 1), 1.5, ang, dir, col, 2.0)
+		"proj":
+			var a := _dm(id, l)
+			_shoot(ang, 16.0, rng.randf_range(a[0], a[1]), el, col, int(S.get("pierce", 0)))
+		"meteor":
+			var a2 := _dm(id, l)
+			aoes.append({"p": clamp_target(ppos, target, 12.0), "t": 0.6, "r": 2.3, "lo": a2[0], "hi": a2[1], "el": "fire", "col": col, "stun": 0.0})
+		"nova":
+			var a3 := _dm(id, l)
+			_area(ppos, 3.6, a3[0], a3[1], "cold", col, 0.0, 2.5 + 0.3 * float(l))
+		"beam":
+			var a4 := _dm(id, l)
+			var ln := 10.0
+			var tt := 0.3
+			while tt < 10.0:
+				if not walkable(ppos.x + dir.x * tt, ppos.y + dir.y * tt):
+					ln = tt
+					break
+				tt += 0.3
+			for i in query(ppos + dir * ln * 0.5, ln * 0.5 + 1.5):
+				var rv := e_pos[i] - ppos
+				var al := rv.dot(dir)
+				if al > 0.0 and al <= ln + 0.4 and absf(rv.x * dir.y - rv.y * dir.x) < 1.0:
+					deal(i, rng.randf_range(a4[0], a4[1]), "light")
+			if not boss.is_empty() and boss["alive"]:
+				var bv: Vector2 = boss["p"] - ppos
+				if bv.dot(dir) > 0.0 and bv.dot(dir) <= ln + 1.0 and absf(bv.x * dir.y - bv.y * dir.x) < 1.6:
+					_others(boss["p"], 0.1, rng.randf_range(a4[0], a4[1]))
+			beams.append({"a": ppos, "b": ppos + dir * ln, "t": 0.18, "col": col})
+		"cone":
+			var a5 := _dm(id, l)
+			for i in query(ppos, 5.0):
+				var cv := e_pos[i] - ppos
+				if absf(angle_difference(ang, cv.angle())) < 0.62:
+					deal(i, rng.randf_range(a5[0], a5[1]), "fire")
+			_others(ppos + dir * 2.2, 1.4, rng.randf_range(a5[0], a5[1]))
+			add_ring(ppos, 4.5, 0.3, col, ang, 1.24)
+		"chain":
+			var a6 := _dm(id, l)
+			var nmax := mini(14, 3 + (l >> 2))
+			var cur := -1
+			var bd := 99.0
+			for i in query(ppos, 10.0):
+				var q: float = e_pos[i].distance_to(target) + e_pos[i].distance_to(ppos) * 0.3
+				if q < bd:
+					bd = q
+					cur = i
+			var from := ppos
+			var done := {}
+			var hops := 0
+			while cur >= 0 and hops < nmax:
+				done[cur] = true
+				beams.append({"a": from, "b": e_pos[cur], "t": 0.2, "col": col})
+				from = e_pos[cur]
+				deal(cur, rng.randf_range(a6[0], a6[1]), "light")
+				hops += 1
+				var nxt := -1
+				var nd := 5.0
+				for j in query(from, 5.0):
+					if not done.has(j) and e_pos[j].distance_to(from) < nd:
+						nd = e_pos[j].distance_to(from)
+						nxt = j
+				cur = nxt
+			if hops == 0:
+				_others(ppos + dir * 3.0, 3.0, rng.randf_range(a6[0], a6[1]))
+		"cry":
+			var r := 4.0 + 0.15 * float(l)
+			for i in query(ppos, r):
+				e_stun[i] = maxf(e_stun[i], 1.5 + 0.2 * float(l))
+			add_ring(ppos, r, 0.5, col)
+			shake = maxf(shake, 0.15)
+		"quake":
+			var qm := 1.0 + 0.12 * float(l)
+			for i in query(ppos, 4.2):
+				if strike(i, qm, 1.2) and e_alive[i] == 1:
+					e_stun[i] = maxf(e_stun[i], 0.8 + 0.05 * float(l))
+			_strike_others(ppos, 4.2, qm)
+			add_ring(ppos, 4.2, 0.45, col)
+			shake = maxf(shake, 0.25)
+		"leap":
+			leap_from = ppos
+			leap_to = clamp_target(ppos, target, 7.0)
+			leap_t = 0.28
+			leap_wm = 0.9 + 0.1 * float(l)
+			moving = false
+		"tele":
+			var to := ppos
+			if id == "teleport":
+				if target.distance_to(ppos) <= 15.0 and walkable(target.x, target.y):
+					to = target
+				else:
+					msg_text = "そこには移動できない"
+					msg_t = 1.2
+					pmp = minf(pmaxmp, pmp + float(sk["mp"]))
+					return
+			elif id == "evade" or id == "z_backstep":
+				to = clamp_target(ppos, ppos - dir * 6.0, 6.0)
+			else:
+				to = clamp_target(ppos, target, 8.0)
+			add_ring(ppos, 1.4, 0.3, col)
+			ppos = to
+			ptarget = to
+			moving = false
+			add_ring(ppos, 1.4, 0.3, col)
+			if id == "shadowstep" or id == "z_vanish":
+				var nb := -1
+				var nbd := 3.0
+				for i in query(ppos, 3.0):
+					if e_pos[i].distance_to(ppos) < nbd:
+						nbd = e_pos[i].distance_to(ppos)
+						nb = i
+				if nb >= 0:
+					strike(nb, 1.3 + 0.12 * float(l), 1.5)
+		"heal":
+			php = minf(pmaxhp, php + 20.0 + 9.0 * float(l) + pmaxhp * 0.08 + float(p_ene) * 0.6)
+			add_ring(ppos, 1.4, 0.6, Color(0.55, 1.0, 0.69))
+		"smite":
+			var sm := smult()
+			aoes.append({"p": clamp_target(ppos, target, 9.0), "t": 0.25, "r": 2.3, "lo": (14.0 + 9.0 * float(l)) * sm, "hi": (24.0 + 12.0 * float(l)) * sm, "el": "light", "col": col, "stun": 0.0})
+			php = minf(pmaxhp, php + pmaxhp * (0.04 + 0.004 * float(l)))
+		"divine":
+			var a7 := _dm(id, l)
+			_area(ppos, 5.0, a7[0], a7[1], "light", col, 0.5)
+			php = minf(pmaxhp, php + pmaxhp * (0.3 + 0.01 * float(l)))
+		"arrow":
+			var A: Dictionary = S["arr"]
+			var n := int(A["n"]) + (int(A["nl"]) if l >= 2 else 0)
+			var mult: float = float(A["mult"][0]) + float(A["mult"][1]) * float(l - 1)
+			var ex := {"pm": mult, "arM": float(A["arM"])}
+			if A.has("xd"):
+				ex["xd"] = [float(A["xd"][0][0]) + float(A["xd"][0][1]) * float(l - 1), float(A["xd"][1][0]) + float(A["xd"][1][1]) * float(l - 1)]
+				ex["boom"] = float(A["expl"])
+			if A.has("chill"):
+				ex["chill"] = float(A["chill"][0]) + float(A["chill"][1]) * float(l - 1)
+			for q in n:
+				_shoot(ang + (float(q) - float(n - 1) * 0.5) * float(A["spread"]), float(A["speed"]), _wroll(mult), String(A["el"]), col, int(A["pierce"]), ex)
+		"gx":
+			var g: Dictionary = S["g"]
+			var gd := _dm(id, l) if g.has("dm") else [1.0, 2.0]
+			match String(g["t"]):
+				"volley":
+					var gn := mini(15, int(g["n"]) + (int(floor(float(l) / float(g["nl"]))) if g.has("nl") else 0))
+					for q in gn:
+						_shoot(ang + ((float(q) - float(gn - 1) * 0.5) * float(g["sp"]) if gn > 1 else 0.0), float(g.get("v", 11)), rng.randf_range(gd[0], gd[1]), el, col, int(g.get("pierce", 0)))
+				"nova":
+					var gr := minf(14.0, float(g["R"]) + float(g.get("Rl", 0)) * float(l))
+					var before := php
+					_area(ppos, gr, gd[0], gd[1], el, col, float(g.get("ft", 0.0)) if g.get("fx", "") == "stun" else 0.0, float(g.get("ft", 0.0)) if g.get("fx", "") == "chill" else 0.0)
+					if g.has("heal"):
+						php = minf(pmaxhp, before + pmaxhp * 0.08)
+					shake = maxf(shake, float(g.get("sh", 0.15)))
+				"cleave":
+					var cr: float = g["R"]
+					var arc: float = g["arc"]
+					var cm: float = float(g["mu"][0]) + float(g["mu"][1]) * float(l)
+					for i in query(ppos, cr + 0.4):
+						var cv2 := e_pos[i] - ppos
+						if arc < 6.2 and absf(angle_difference(ang, cv2.angle())) > arc * 0.5:
+							continue
+						for h in int(g.get("hits", 1)):
+							strike(i, cm, float(g.get("arM", 1.2)))
+						if e_alive[i] == 1 and g.get("fx", "") == "stun":
+							e_stun[i] = maxf(e_stun[i], float(g.get("ft", 0.4)))
+					_strike_others(ppos + dir * cr * 0.5, cr * 0.6, cm)
+					add_ring(ppos, cr, 0.35, col, ang, arc)
+					shake = maxf(shake, float(g.get("sh", 0.0)))
+				"aoe":
+					var gc := clamp_target(ppos, target, float(g.get("rng", 9)))
+					for q in int(g.get("n", 1)):
+						var off := Vector2.from_angle(rng.randf() * TAU) * rng.randf() * float(g.get("sp", 0))
+						aoes.append({"p": gc + off, "t": float(g.get("dl", 0.4)) + float(q) * 0.12, "r": float(g.get("r", 2.0)), "lo": gd[0], "hi": gd[1], "el": el, "col": col, "stun": float(g.get("ft", 0.0)) if g.get("fx", "") == "stun" else 0.0})
+
+func _melee_one(mult: float, ar_m: float, ang: float, dir: Vector2, col: Color, arc: float) -> void:
+	var best := -1
+	var bd := 2.1
+	for i in query(ppos, 2.1):
+		var v := e_pos[i] - ppos
+		if absf(angle_difference(ang, v.angle())) <= 1.2 and v.length() < bd:
+			bd = v.length()
+			best = i
+	if best >= 0:
+		strike(best, mult, ar_m)
+	else:
+		_strike_others(ppos + dir * 1.2, 0.9, mult)
+	add_ring(ppos, 1.9, 0.22, col, ang, arc)
 
 func xp_need(l: int) -> float:
 	return round(40.0 * pow(float(l), 1.6))
@@ -3372,20 +3669,20 @@ class Hud extends Control:
 				draw_rect(Rect2(br.position.x, br.position.y + br.size.y * (1.0 - pf), br.size.x, br.size.y * pf), Color(0, 0, 0, 0.62))
 			draw_string(font, br.position + Vector2(4, 13), str(bi + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 0.7, 0.42))
 			draw_string(font, br.position + Vector2(0, br.size.y - 4.0), str(bn), HORIZONTAL_ALIGNMENT_RIGHT, br.size.x - 4.0, 12, Color(1, 1, 1) if bn > 0 else Color(0.5, 0.5, 0.5))
-		if main.cls == "warrior":
-			for wi in main.WAR_ORDER.size():
-				var wid: String = main.WAR_ORDER[wi]
-				var wr := Rect2(ox + 327.2 + float(wi + 1) * 51.2, oy + 627.1, 46.6, 46.6)
-				var wl: int = main.sk_level(wid)
-				var wc: Color = main.WAR_SK[wid]["col"]
-				if wl > 0:
-					draw_rect(wr.grow(-2.0), Color(wc.r * 0.35, wc.g * 0.35, wc.b * 0.35, 0.95))
-					draw_circle(wr.get_center(), 12.0, Color(wc.r, wc.g, wc.b, 0.5))
-					if wid == main.sk_right:
-						draw_rect(wr, Color(0.9, 0.5, 0.35), false, 2.0)
-				var wn: String = main.WAR_SK[wid]["n"]
-				draw_string(font, Vector2(wr.position.x - 4.0, wr.end.y - 4.0), wn.substr(0, 3) if wl > 0 else "Lv%d" % int(main.WAR_SK[wid]["req"]), HORIZONTAL_ALIGNMENT_CENTER, wr.size.x + 8.0, 10, Color(1.0, 0.95, 0.82) if wl > 0 else Color(0.5, 0.46, 0.4))
-				draw_string(font, wr.position + Vector2(3, 11), "F%d" % (wi + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.85, 0.7, 0.42))
+		var hids: Array = main.sk_ids()
+		for wi in mini(7, hids.size()):
+			var wid: String = hids[wi]
+			var wr := Rect2(ox + 327.2 + float(wi + 1) * 51.2, oy + 627.1, 46.6, 46.6)
+			var wl: int = main.sk_level(wid)
+			var wc: Color = main.sk_color(wid)
+			if wl > 0:
+				draw_rect(wr.grow(-2.0), Color(wc.r * 0.35, wc.g * 0.35, wc.b * 0.35, 0.95))
+				draw_circle(wr.get_center(), 12.0, Color(wc.r, wc.g, wc.b, 0.5))
+				if wid == main.sk_right:
+					draw_rect(wr, Color(0.9, 0.5, 0.35), false, 2.0)
+			var wn: String = main.SkData.SK[wid]["n"]
+			draw_string(font, Vector2(wr.position.x - 4.0, wr.end.y - 4.0), wn.substr(0, 3) if wl > 0 else "Lv%d" % int(main.SkData.SK[wid]["req"]), HORIZONTAL_ALIGNMENT_CENTER, wr.size.x + 8.0, 10, Color(1.0, 0.95, 0.82) if wl > 0 else Color(0.5, 0.46, 0.4))
+			draw_string(font, wr.position + Vector2(3, 11), "F%d" % (wi + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.85, 0.7, 0.42))
 		var xn: float = main.xp_need(main.plvl)
 		draw_rect(Rect2(ox + 245.7, oy + 700.2, 789.0, 9.3), Color(0.03, 0.02, 0.02))
 		draw_rect(Rect2(ox + 245.7, oy + 700.2, 789.0 * clampf(main.pxp / maxf(xn, 1.0), 0.0, 1.0), 9.3), Color(0.82, 0.65, 0.3))

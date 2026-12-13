@@ -14,6 +14,7 @@
 - 村: ブラウザ版の配置(vildata.gd)、家/像/屋台/荷車/旗/街灯/NPC の絵(assets/vil)、街灯の光
 - HUD: 石パネル・体力玉・魔力玉(assets/hud)
 - 戦闘(戦士): レベル/経験値、職の体力魔力式、命中・会心・武器ダメージ(playerStrike)、技 power/whirl/leap/warcry/quake(F1〜F5で右クリック技を選ぶ)、ダメージ数字、朦朧、ポーション、金貨、死亡時の処理
+- 技: 全147技のデータ(skdata.gd 自動生成)と共通エンジン(_cast)。対応済みの種類: melee/proj/meteor/nova/beam/cone/chain/cry/quake/leap/tele/heal/arrow/smite/divine と gx の volley/nova/cleave/aoe。7職すべて通常攻撃(近接/矢/魔力弾)＋F1〜F7で技選択
 - 幽霊列車、牛の牧場、幽冥の線路、タウンポータル、村長クエスト(簡易)
 
 ## 残り(上から順に)
@@ -21,7 +22,7 @@
    - CLS(職の初期能力 str/dex/vit/ene, hp0/hpV/hpL, mp0/mpE/mpL)、レベル/経験値(xpNeed=40*l^1.6)、能力値5/技1ポイント
    - recalc(装備の全mods)、dealMon(命中・会心・耐性)、hurtPlayer、敵の makeMon の式(hp/dmg/ar/def/xp)
    - いまの Godot 独自の数値(base_hp 1000 など)とスキル3個は廃止
-2. 技: SK 全部(職ごとのツリー、マナ、演出)、F1〜F8/左右クリック割当、オーラ
+2. 技の残り: passive(24)・buff(21)・aura(4)・zone・raise/skelwar/cexp/curse/drain/chaos(死霊術師)・gx の rush/field/heal/summon/sac/pull/beam/vortex、技ポイントの手動割り振り画面(S)、技の演出(wfx)、属性耐性
 3. アイテム: BASES/接辞/UNIQ/SETS/クラス専用、genItem、ツールチップ、持ち物250枠、商人、倉庫、ポーション(ベルト)、ゴールド
 4. 敵: champ(CHM/CHN)、特性(applyTraits)、ai(charge 等)、自爆・分裂・召喚、ボスの技(sp)
 5. 村の柵と門・行商人の絵、宝箱・祭壇・ワープポイント・洞窟・馬車の機能
