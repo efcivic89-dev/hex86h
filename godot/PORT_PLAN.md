@@ -24,6 +24,7 @@
 - 効果音(audio.gd): ブラウザ版 SFXD の14種とジングルをその場で合成。ミニマップの敵の点は視界内だけ
 - 光の演出の層(加算合成): 弾の光と尾、火花の粒子、輪・着弾・稲妻・松明・門・希少品の光、弾や輪が周囲を照らす
 - 恐怖イベント: 奇襲(ambush)・灯が消える(blackout)・追跡者(hunter)・悲鳴(shriek)・凝視する影(dash)・背後の影(behind)・幽霊列車、演出音(tone)
+- 技の残りの種類: 設置型(聖域・矢の雨・炎の壁/毒霧など field)、死霊術師(骸骨召喚・死体から従者・死体爆破・呪い・吸収・混乱は朦朧で代用)、召喚(小悪魔/魔犬/魔王の分身)と味方AI、突進(rush)・引き寄せ(pull)・光線(beam)・渦(vortex)・大治癒・血の契約
 - 幽霊列車、牛の牧場、幽冥の線路、タウンポータル、村長クエスト(簡易)
 
 ## 残り(上から順に)
@@ -31,7 +32,7 @@
    - CLS(職の初期能力 str/dex/vit/ene, hp0/hpV/hpL, mp0/mpE/mpL)、レベル/経験値(xpNeed=40*l^1.6)、能力値5/技1ポイント
    - recalc(装備の全mods)、dealMon(命中・会心・耐性)、hurtPlayer、敵の makeMon の式(hp/dmg/ar/def/xp)
    - いまの Godot 独自の数値(base_hp 1000 など)とスキル3個は廃止
-2. 技の残り: zone・elem(属性強化)・オーラの周囲効果・raise/skelwar/cexp/curse/drain/chaos(死霊術師)・gx の rush/field/heal/summon/sac/pull/beam/vortex、技ポイントの手動割り振り画面(S)、技の演出(wfx)、属性耐性
+2. 技の残り: 混乱(chaos)の寝返り、elem(属性強化)・オーラの周囲効果・敵が味方を狙う処理・raise/skelwar/cexp/curse/drain/chaos(死霊術師)・gx の rush/field/heal/summon/sac/pull/beam/vortex、技ポイントの手動割り振り画面(S)、技の演出(wfx)、属性耐性
 3. アイテムの残り: クラス専用(classItem)・究極装備(ult)、指輪2枠・予備武器(X)、持ち物250枠とブラウザ版の持ち物画面の見た目、商人(売買・買い戻し)、倉庫、属性耐性の適用(敵の属性攻撃)、移動速度(mspd)
 4. 敵の残り: 特性(applyVar/applyTraits: 回避・無効・反射・棘・分裂など)、ai(charge 等)、召喚、属性攻撃と耐性、ボスの技(sp)と復活、ミニマップの敵の点を視界内だけに
 5. 村の柵と門の絵、ワープポイント(登録と移動画面)・洞窟・馬車・倉庫・買い戻し・罠(trapF/S/G)・死者の祠

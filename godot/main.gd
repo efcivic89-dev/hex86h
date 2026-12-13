@@ -253,8 +253,8 @@ var sk_cache_cls := ""
 var aoes: Array = []
 var beams: Array = []
 const SkData = preload("res://skdata.gd")
-const SK_KINDS := ["buff", "passive", "aura", "melee", "proj", "meteor", "nova", "beam", "cone", "chain", "cry", "quake", "leap", "tele", "heal", "arrow", "smite", "divine", "gx"]
-const GX_KINDS := ["volley", "nova", "cleave", "aoe"]
+const SK_KINDS := ["buff", "passive", "aura", "melee", "proj", "meteor", "nova", "beam", "cone", "chain", "cry", "quake", "leap", "tele", "heal", "arrow", "smite", "divine", "gx", "zone", "skelwar", "raise", "cexp", "curse", "drain", "chaos"]
+const GX_KINDS := ["volley", "nova", "cleave", "aoe", "rush", "field", "heal", "summon", "sac", "pull", "beam", "vortex"]
 const MELEE_CLS := ["warrior", "assassin", "healer"]
 const EL_OVR := {"fire": "fire", "meteor": "fire", "inferno": "fire", "frost": "cold", "light": "light", "chain": "light"}
 const EL_COL := {"phys": Color(1, 1, 1), "fire": Color(1.0, 0.6, 0.24), "cold": Color(0.56, 0.84, 1.0), "light": Color(1.0, 0.93, 0.4), "psn": Color(0.56, 0.88, 0.35), "arcane": Color(0.85, 0.66, 1.0)}
@@ -268,6 +268,10 @@ var sk_lv := {}  # 技のレベル（手動で振る）
 var bufs := {}  # 発動中の強化技 id -> 残り秒
 var aura := ""
 var char_open := false
+var fields: Array = []  # 設置型の技（聖域・矢の雨・炎の壁など）
+var allies: Array = []  # 召喚した味方
+var corpses: Array = []  # 倒した敵の死体（死霊術師の技に使う）
+var e_curse := PackedFloat32Array()
 var blackout_t := 0.0
 var e_name := {}  # イベントで現れた敵の名前
 var ev_queue: Array = []  # 少し遅れて起こす演出 [残り秒, 種類]
@@ -493,6 +497,13 @@ func _ready() -> void:
 		gold = 900
 		shop_open = true
 		inv_open = true
+	elif test_ui == "allsk":
+		plvl = 50
+		for tid in sk_ids():
+			sk_lv[tid] = 2
+		recalc()
+		php = pmaxhp
+		pmp = pmaxmp
 	elif test_ui == "gate":
 		tickets = 2
 		ppos = ppos + Vector2(8, 0)
@@ -1841,6 +1852,11 @@ func _build_enemies() -> void:
 	e_cd.resize(e_count)
 	e_stun.resize(e_count)
 	e_stun.fill(0.0)
+	e_curse.resize(e_count)
+	e_curse.fill(0.0)
+	fields.clear()
+	allies.clear()
+	corpses.clear()
 	e_rng.resize(e_count)
 	e_dmg.resize(e_count)
 	e_acd.resize(e_count)
@@ -1975,10 +1991,13 @@ func query(c: Vector2, r: float) -> PackedInt32Array:
 func hurt(i: int, dmg: float) -> void:
 	if e_alive[i] == 0:
 		return
-	e_hp[i] -= dmg * dmg_mult
+	e_hp[i] -= dmg * dmg_mult * (1.27 if (e_curse.size() > i and e_curse[i] > 0.0) else 1.0)
 	if e_hp[i] <= 0.0:
 		e_alive[i] = 0
 		kills += 1
+		corpses.append({"p": e_pos[i], "hp": e_max[i], "t": 20.0, "type": e_type[i]})
+		if corpses.size() > 30:
+			corpses.remove_at(0)
 		sfx("die")
 		sparks(e_pos[i], Color(0.85, 0.12, 0.1), 12, 3.0)
 		var was_ch: bool = e_el.size() > i and e_el[i] == 1
@@ -2389,9 +2408,13 @@ func _run_script() -> void:
 			continue
 		_script_done[part] = true
 		var xy := f[2].split(",")
-		var tgt := ppos + Vector2(float(xy[0]), float(xy[1]))
+		var tgt := ppos + (Vector2(float(xy[0]), float(xy[1])) if xy.size() > 1 else Vector2(1, 0))
 		match f[1]:
 			"skill0": use_skill(0, tgt)
+			"right":
+				sk_right = String(xy[0]) if xy.size() > 0 else sk_right
+				_class_skills()
+				cds = [0.0, 0.0, 0.0]
 			"skill1": use_skill(1, tgt)
 			"skill2": use_skill(2, tgt)
 
@@ -2901,8 +2924,16 @@ func draw_actors(n: Node2D) -> void:
 	_draw_enemies(n, true)
 	Heroes.draw(n, cls, c + Vector2(0, -lift), face, t_total, swing_t / 0.25 if swing_t > 0.0 else 0.0, moving, acol, wcol)
 	_draw_enemies(n, false)
+	_draw_allies(n)
 	_draw_wobjs(n, false)
 	_draw_village(n, false)
+	for fd in fields:
+		var fcc: Vector2 = iso(fd["p"])
+		var fcol: Color = fd["col"]
+		n.draw_set_transform(fcc, 0.0, Vector2(1.0, 0.5))
+		n.draw_circle(Vector2.ZERO, float(fd["r"]) * 45.25, Color(fcol.r, fcol.g, fcol.b, 0.13 + 0.05 * sin(t_total * 6.0)))
+		n.draw_arc(Vector2.ZERO, float(fd["r"]) * 45.25, 0.0, TAU, 48, Color(fcol.r, fcol.g, fcol.b, 0.7), 2.0)
+		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	for ao2 in aoes:
 		var aoc: Vector2 = iso(ao2["p"])
 		var aocol: Color = ao2["col"]
@@ -3412,11 +3443,17 @@ func _update_loot(dt: float) -> void:
 	if bexp:
 		recalc()
 	_update_parts(dt)
+	_update_fields(dt)
 	var ai := aoes.size() - 1
 	while ai >= 0:
 		aoes[ai]["t"] -= dt
 		if aoes[ai]["t"] <= 0.0:
 			var ao: Dictionary = aoes[ai]
+			if ao.get("pull", false):
+				for vi in query(ao["p"], float(ao["r"])):
+					var vt: Vector2 = e_pos[vi].lerp(ao["p"], 0.8)
+					if walkable(vt.x, vt.y):
+						e_pos[vi] = vt
 			_area(ao["p"], ao["r"], ao["lo"], ao["hi"], ao["el"], ao["col"], ao["stun"])
 			sfx("boom")
 			sparks(ao["p"], ao["col"], 26, 6.0)
@@ -3502,6 +3539,12 @@ func draw_fx(n: Node2D) -> void:
 		# 落ちてくる光の柱
 		var fall: float = clampf(float(ao["t"]) / 0.6, 0.0, 1.0)
 		glow(n, iso(ao["p"]) + Vector2(0, -260.0 * fall), 26.0, ac, 0.9)
+	for fd2 in fields:
+		var fc2: Color = fd2["col"]
+		glow(n, iso(fd2["p"]), float(fd2["r"]) * 44.0, fc2, 0.22 + 0.08 * sin(t_total * 7.0))
+		for q2 in 4:
+			var fa := t_total * 1.3 + float(q2) * 1.57
+			glow(n, iso(fd2["p"] + Vector2.from_angle(fa) * float(fd2["r"]) * 0.6) + Vector2(0, -14.0 - 10.0 * sin(t_total * 5.0 + float(q2))), 14.0, fc2, 0.6)
 	for bm in beams:
 		var ba: Vector2 = iso(bm["a"]) + Vector2(0, -26)
 		var bb: Vector2 = iso(bm["b"]) + Vector2(0, -26)
@@ -4006,6 +4049,78 @@ func _cast(sk: Dictionary, target: Vector2, dir: Vector2, ang: float) -> void:
 			var a7 := _dm(id, l)
 			_area(ppos, 5.0, a7[0], a7[1], "light", col, 0.5)
 			php = minf(pmaxhp, php + pmaxhp * (0.3 + 0.01 * float(l)))
+		"zone":
+			var zc := clamp_target(ppos, target, 9.0)
+			if id == "sanctuary":
+				fields.append({"p": ppos, "r": 3.2, "t": 11.0, "tick": 0.0, "every": 1.0, "lo": 5.0 + 2.0 * float(l - 1), "hi": 5.0 + 2.0 * float(l - 1), "el": "light", "col": col, "heal": 0.014 + 0.002 * float(l - 1), "wm": 0.0, "chill": 0.0})
+			else:
+				fields.append({"p": zc, "r": 3.2, "t": 2.6, "tick": 0.0, "every": 0.22, "lo": 0.0, "hi": 0.0, "el": "phys", "col": col, "heal": 0.0, "wm": 0.44 + 0.04 * float(l - 1), "chill": 0.0})
+		"skelwar":
+			var life := 53.0 + 3.0 * float(l - 1)
+			_add_ally("skeleton", ppos + Vector2(1.2, 0.4), life, 1.0 + 0.1 * float(l), 1.0 + 0.08 * float(l), "骸骨兵")
+			_add_ally("archer", ppos + Vector2(-1.0, 0.8), life, 1.0 + 0.1 * float(l), 1.0 + 0.08 * float(l), "骸骨射手")
+			add_ring(ppos, 2.0, 0.5, col)
+		"raise":
+			var mxn := 3 + (l - 1)
+			var perm := 0
+			for al2 in allies:
+				if al2["life"] > 900.0:
+					perm += 1
+			var ci := _corpse_near(clamp_target(ppos, target, 10.0), 4.0)
+			if perm >= mxn:
+				msg_text = "従者はこれ以上増やせない（最大 %d体）" % mxn
+				msg_t = 2.0
+			elif ci < 0:
+				msg_text = "近くに死体がない"
+				msg_t = 1.5
+			else:
+				var cp: Dictionary = corpses[ci]
+				corpses.remove_at(ci)
+				_add_ally(mon_types[cp["type"]], cp["p"], 9999.0, 1.0 + 0.1 * float(l), 1.0 + 0.08 * float(l), "従者")
+				add_ring(cp["p"], 1.6, 0.5, col)
+		"cexp":
+			var ct := clamp_target(ppos, target, 10.0)
+			var done2 := 0
+			for q in 3:
+				var cj := _corpse_near(ct, 4.0)
+				if cj < 0:
+					break
+				var cq: Dictionary = corpses[cj]
+				corpses.remove_at(cj)
+				var cd2: float = float(cq["hp"]) * (0.38 + 0.03 * float(l - 1))
+				_area(cq["p"], 2.2, cd2, cd2, "fire", Color(1.0, 0.55, 0.2))
+				sparks(cq["p"], Color(1.0, 0.5, 0.2), 20, 6.0)
+				done2 += 1
+			if done2 == 0:
+				msg_text = "近くに死体がない"
+				msg_t = 1.5
+			else:
+				sfx("boom")
+		"curse":
+			var cc := clamp_target(ppos, target, 9.0)
+			for i in query(cc, 3.4):
+				e_curse[i] = maxf(e_curse[i], 8.0 + float(l - 1))
+			add_ring(cc, 3.4, 0.6, col)
+		"drain":
+			var a8 := _dm(id, l)
+			var dt2 := clamp_target(ppos, target, 9.0)
+			var bi3 := -1
+			var bd3 := 4.0
+			for i in query(dt2, 4.0):
+				if e_pos[i].distance_to(dt2) < bd3:
+					bd3 = e_pos[i].distance_to(dt2)
+					bi3 = i
+			if bi3 >= 0:
+				var dd3 := rng.randf_range(a8[0], a8[1])
+				beams.append({"a": ppos, "b": e_pos[bi3], "t": 0.25, "col": col})
+				deal(bi3, dd3, "arcane")
+				php = minf(pmaxhp, php + dd3 * 0.4)
+		"chaos":
+			var cr2 := 4.6 + 0.1 * float(l - 1)
+			var ct2 := clamp_target(ppos, target, 9.0)
+			for i in query(ct2, cr2):
+				e_stun[i] = maxf(e_stun[i], 6.5 + 0.5 * float(l - 1))
+			add_ring(ct2, cr2, 0.7, col)
 		"arrow":
 			var A: Dictionary = S["arr"]
 			var n := int(A["n"]) + (int(A["nl"]) if l >= 2 else 0)
@@ -4048,6 +4163,75 @@ func _cast(sk: Dictionary, target: Vector2, dir: Vector2, ang: float) -> void:
 					_strike_others(ppos + dir * cr * 0.5, cr * 0.6, cm)
 					add_ring(ppos, cr, 0.35, col, ang, arc)
 					shake = maxf(shake, float(g.get("sh", 0.0)))
+				"rush":
+					var rr2: float = g["R"]
+					var rm: float = float(g["mu"][0]) + float(g["mu"][1]) * float(l)
+					var end := ppos
+					var rt := 0.3
+					while rt <= rr2:
+						var np2 := ppos + dir * rt
+						if not walkable(np2.x, np2.y):
+							break
+						end = np2
+						rt += 0.3
+					var hitd := {}
+					var steps := maxi(1, int(ppos.distance_to(end) / 0.8))
+					for q in steps + 1:
+						for i in query(ppos.lerp(end, float(q) / float(steps)), 1.4):
+							if not hitd.has(i):
+								hitd[i] = true
+								if strike(i, rm, 1.2) and e_alive[i] == 1 and g.get("fx", "") == "stun":
+									e_stun[i] = maxf(e_stun[i], float(g.get("ft", 0.5)))
+					beams.append({"a": ppos, "b": end, "t": 0.2, "col": col})
+					ppos = end
+					ptarget = end
+					moving = false
+				"field":
+					var fc := clamp_target(ppos, target, float(g.get("rng", 9)))
+					fields.append({"p": fc, "r": float(g["r"]), "t": float(g["dur"]), "tick": 0.0, "every": 0.5, "lo": gd[0] * 0.5, "hi": gd[1] * 0.5, "el": el, "col": col, "heal": 0.0, "wm": 0.0, "chill": float(g.get("ft", 0.0)) if g.get("fx", "") == "chill" else 0.0})
+				"heal":
+					php = minf(pmaxhp, php + pmaxhp * (float(g["pc"][0]) + float(g["pc"][1]) * float(l)) / 100.0)
+					if g.has("mp"):
+						pmp = minf(pmaxmp, pmp + pmaxmp * float(g["mp"]))
+					add_ring(ppos, 2.0, 0.6, Color(0.55, 1.0, 0.69))
+				"summon":
+					var sn := int(g["n"]) + int(floor(float(l) / float(g.get("nl", 99))))
+					for q in sn:
+						_add_ally(String(g["ty"]), ppos + Vector2.from_angle(float(q) * 2.1 + 0.5) * 1.5, float(g["life"]) + float(g.get("ll", 0)) * float(l), float(g["hp"]) + float(g.get("hl", 0)) * float(l), float(g.get("dmM", 1.0)), String(g["nm"]))
+					add_ring(ppos, 2.2, 0.5, col)
+				"sac":
+					var cost: float = pmaxhp * float(g["pct"])
+					if php > cost + 1.0:
+						php -= cost
+						pmp = minf(pmaxmp, pmp + cost * 2.0)
+						add_ring(ppos, 1.6, 0.4, col)
+				"pull":
+					var pn := int(g["n"]) + int(floor(float(l) / float(g.get("nl", 99))))
+					var cands := Array(query(ppos, float(g["R"])))
+					cands.sort_custom(func(a, b): return e_pos[a].distance_to(ppos) > e_pos[b].distance_to(ppos))
+					for q in mini(pn, cands.size()):
+						var pi2: int = cands[q]
+						beams.append({"a": ppos, "b": e_pos[pi2], "t": 0.25, "col": col})
+						var to2 := ppos + (e_pos[pi2] - ppos).normalized() * 1.4
+						if walkable(to2.x, to2.y):
+							e_pos[pi2] = to2
+						deal(pi2, rng.randf_range(gd[0], gd[1]), el)
+						if e_alive[pi2] == 1:
+							e_stun[pi2] = maxf(e_stun[pi2], float(g.get("ft", 1.0)))
+				"beam":
+					var bl: float = g.get("len", 9)
+					for i in query(ppos + dir * bl * 0.5, bl * 0.5 + 1.5):
+						var rv2 := e_pos[i] - ppos
+						var al3 := rv2.dot(dir)
+						if al3 > 0.0 and al3 <= bl + 0.4 and absf(rv2.x * dir.y - rv2.y * dir.x) < float(g.get("w", 1)) + 0.4:
+							deal(i, rng.randf_range(gd[0], gd[1]), el)
+							if e_alive[i] == 1 and g.get("fx", "") == "stun":
+								e_stun[i] = maxf(e_stun[i], float(g.get("ft", 0.5)))
+					_others(ppos + dir * 3.0, 2.0, rng.randf_range(gd[0], gd[1]))
+					beams.append({"a": ppos, "b": ppos + dir * bl, "t": 0.3, "col": col})
+				"vortex":
+					var vc := clamp_target(ppos, target, float(g.get("rng", 10)))
+					aoes.append({"p": vc, "t": float(g.get("pt", 1.4)), "r": float(g["R"]), "lo": gd[0], "hi": gd[1], "el": el, "col": col, "stun": float(g.get("ft", 1.0)), "pull": true})
 				"aoe":
 					var gc := clamp_target(ppos, target, float(g.get("rng", 9)))
 					for q in int(g.get("n", 1)):
@@ -4073,6 +4257,124 @@ func _cast_sfx(id: String) -> void:
 		sfx("swing")
 	else:
 		sfx("cast")
+
+func _corpse_near(c: Vector2, r: float) -> int:
+	var best := -1
+	var bd := r
+	for i in corpses.size():
+		var d: float = corpses[i]["p"].distance_to(c)
+		if d < bd:
+			bd = d
+			best = i
+	return best
+
+## 味方を呼ぶ（召喚・従者）。hp_m / dmg_m はその種類の敵の体力・攻撃への倍率
+func _add_ally(type: String, at: Vector2, life: float, hp_m: float, dmg_m: float, nm: String) -> void:
+	if not MonData.MT.has(type):
+		type = "skeleton"
+	if allies.size() >= 20:
+		return
+	var mt: Dictionary = MonData.MT[type]
+	var hp: float = float(mt["hp"]) * (1.0 + 0.16 * float(area_lvl - 1)) * hp_m * 1.5
+	var dm: float = (float(mt["dmg"][0]) + float(mt["dmg"][1])) * 0.5 * (1.0 + 0.07 * float(area_lvl - 1)) * dmg_m * 1.4
+	allies.append({"type": type, "p": _safe_pos(at), "hp": hp, "max": hp, "dmg": dm, "life": life, "cd": 0.5, "acd": float(mt["cd"]), "spd": float(mt["spd"]) * 1.4, "rng": float(mt["rng"]), "face": 0.0, "mv": 0, "name": nm, "ph": rng.randf() * 6.0})
+
+## 設置型の技・味方・死体・呪いの更新
+func _update_fields(dt: float) -> void:
+	var i := fields.size() - 1
+	while i >= 0:
+		var f: Dictionary = fields[i]
+		f["t"] -= dt
+		f["tick"] -= dt
+		if f["tick"] <= 0.0:
+			f["tick"] = f["every"]
+			for e in query(f["p"], float(f["r"]) + 0.3):
+				if float(f["wm"]) > 0.0:
+					strike(e, float(f["wm"]), 1.0)
+				else:
+					deal(e, rng.randf_range(f["lo"], f["hi"]), f["el"])
+				if e_alive[e] == 1 and float(f["chill"]) > 0.0:
+					e_slow[e] = maxf(e_slow[e], float(f["chill"]))
+			if float(f["heal"]) > 0.0 and ppos.distance_to(f["p"]) <= float(f["r"]):
+				php = minf(pmaxhp, php + pmaxhp * float(f["heal"]))
+		if f["t"] <= 0.0:
+			fields.remove_at(i)
+		i -= 1
+	i = corpses.size() - 1
+	while i >= 0:
+		corpses[i]["t"] -= dt
+		if corpses[i]["t"] <= 0.0:
+			corpses.remove_at(i)
+		i -= 1
+	for k in e_curse.size():
+		if e_curse[k] > 0.0:
+			e_curse[k] -= dt
+	i = allies.size() - 1
+	while i >= 0:
+		var a: Dictionary = allies[i]
+		a["life"] -= dt if a["life"] < 900.0 else 0.0
+		a["cd"] = maxf(0.0, float(a["cd"]) - dt)
+		if a["life"] <= 0.0 or a["hp"] <= 0.0:
+			sparks(a["p"], Color(0.7, 0.6, 1.0), 10, 3.0)
+			allies.remove_at(i)
+			i -= 1
+			continue
+		a["mv"] = 0
+		var tgt := -1
+		var td := 9.0
+		for e in query(a["p"], 9.0):
+			var d: float = e_pos[e].distance_to(a["p"])
+			if d < td:
+				td = d
+				tgt = e
+		var reach: float = maxf(1.3, float(a["rng"]) * 0.8)
+		if tgt >= 0:
+			var dv: Vector2 = e_pos[tgt] - a["p"]
+			a["face"] = dv.angle()
+			if td > reach:
+				var np: Vector2 = a["p"] + dv / td * float(a["spd"]) * dt
+				if walkable(np.x, np.y):
+					a["p"] = np
+				a["mv"] = 1
+			elif a["cd"] <= 0.0:
+				a["cd"] = a["acd"]
+				a["mv"] = 2
+				if float(a["rng"]) > 0.0:
+					beams.append({"a": a["p"], "b": e_pos[tgt], "t": 0.1, "col": Color(0.9, 0.85, 0.7)})
+				ftext(e_pos[tgt], str(int(round(a["dmg"]))), Color(0.8, 0.75, 1.0), 12)
+				hurt(tgt, float(a["dmg"]))
+		else:
+			var dp: Vector2 = ppos - a["p"]
+			if dp.length() > 3.0:
+				a["face"] = dp.angle()
+				var np2: Vector2 = a["p"] + dp.normalized() * float(a["spd"]) * 1.2 * dt
+				if walkable(np2.x, np2.y):
+					a["p"] = np2
+				a["mv"] = 1
+			if dp.length() > 26.0:
+				a["p"] = _safe_pos(ppos + Vector2(1.5, 1.0))
+		i -= 1
+
+func _draw_allies(n: Node2D) -> void:
+	var fnt := ThemeDB.fallback_font
+	for a in allies:
+		var tx := _mon_tex(a["type"])
+		if tx == null:
+			continue
+		var s: Vector2 = iso(a["p"])
+		var d: int = posmod(int(round(float(a["face"]) / (PI / 4.0))), 8)
+		var f := 6
+		if a["mv"] == 1:
+			f = int(fposmod((t_total + float(a["ph"])) * 6.7, 6.0))
+		elif a["mv"] == 2 or float(a["cd"]) > float(a["acd"]) - 0.25:
+			f = 7
+		n.draw_set_transform(s + Vector2(0, -1), 0.0, Vector2(1.0, 0.47))
+		n.draw_arc(Vector2.ZERO, 15.0, 0.0, TAU, 20, Color(0.47, 1.0, 0.75, 0.7), 1.5)
+		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		n.draw_texture_rect_region(tx, Rect2(s + Vector2(-80.0, -124.8) * 0.77, Vector2(160.0, 160.0) * 0.77), Rect2(float(f) * 160.0, float(d) * 160.0, 160.0, 160.0), Color(0.75, 1.0, 0.9))
+		var nm: String = a["name"]
+		var nw := fnt.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+		n.draw_string(fnt, s + Vector2(-nw * 0.5, -62.0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.55, 1.0, 0.8))
 
 func _melee_one(mult: float, ar_m: float, ang: float, dir: Vector2, col: Color, arc: float) -> void:
 	var best := -1
