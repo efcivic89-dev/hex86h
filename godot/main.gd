@@ -256,6 +256,8 @@ const EL_OVR := {"fire": "fire", "meteor": "fire", "inferno": "fire", "frost": "
 const EL_COL := {"phys": Color(1, 1, 1), "fire": Color(1.0, 0.6, 0.24), "cold": Color(0.56, 0.84, 1.0), "light": Color(1.0, 0.93, 0.4), "psn": Color(0.56, 0.88, 0.35), "arcane": Color(0.85, 0.66, 1.0)}
 var leap_wm := 0.0
 # 職ごとの初期武器のダメージ（ブラウザ版の初期装備）
+# 職ごとの初期装備での [防御力, ブロック率%]（ブラウザ版 recalc の結果）
+const START_DEF := {"warrior": [14.0, 10.0], "mage": [12.75, 0.0], "healer": [19.75, 10.0], "archer": [14.75, 0.0], "assassin": [13.0, 0.0], "necromancer": [12.75, 0.0], "warlock": [12.5, 0.0]}
 const START_DMG := {"warrior": [3, 7], "mage": [2, 5], "healer": [2, 5], "archer": [3, 7], "assassin": [2, 5], "necromancer": [1, 4], "warlock": [1, 4]}
 var plvl := 1
 var bonus_vit := 0
@@ -770,6 +772,10 @@ func recalc() -> void:
 	pst["ed"] = float(p_dex if cls == "archer" else p_str) * 0.5 + float(t["dpct"])
 	pst["ar"] = float(p_dex) * 4.0 + float(plvl) * 4.0
 	dmg_mult = 1.0
+	var sdf: Array = START_DEF.get(cls, [12.0, 0.0])
+	pst["def"] = float(sdf[0]) + float(t["def"]) * 0.1
+	pst["block"] = float(sdf[1])
+	def_k = 1.0
 	_class_skills()
 	pmaxhp = round(base_hp + float(t["life"]) * 0.1)
 	pmaxmp = round(base_mp + float(t["mp"]) * 0.1)
@@ -2250,8 +2256,7 @@ func _update_enemies(dt: float) -> void:
 				e_mv[i] = 2 if e_cd[i] > e_acd[i] - 0.3 else 0
 				if e_cd[i] <= 0.0:
 					e_cd[i] = e_acd[i]
-					php = maxf(0.0, php - e_dmg[i] * def_k)
-					flash = maxf(flash, 0.05)
+					_enemy_hit(e_type[i], e_dmg[i])
 		i += ENEMY_SLICES
 	slice = (slice + 1) % ENEMY_SLICES
 	# 敵の弾
@@ -2262,8 +2267,7 @@ func _update_enemies(dt: float) -> void:
 		pr["life"] -= dt
 		var gone: bool = pr["life"] <= 0.0 or not walkable(pr["p"].x, pr["p"].y)
 		if not gone and pr["p"].distance_to(ppos) < 0.55:
-			php = maxf(0.0, php - float(pr["dmg"]) * def_k)
-			flash = maxf(flash, 0.08)
+			_enemy_hit(int(pr["t"]), float(pr["dmg"]))
 			gone = true
 		if gone:
 			eprojs.remove_at(pi)
@@ -3360,6 +3364,28 @@ func _melee_one(mult: float, ar_m: float, ang: float, dir: Vector2, col: Color, 
 	else:
 		_strike_others(ppos + dir * 1.2, 0.9, mult)
 	add_ring(ppos, 1.9, 0.22, col, ang, arc)
+
+## 敵の攻撃が当たるか（ブラウザ版 monRoll：命中→ブロックの順に判定）
+func mon_roll(ar: float, lvl: int) -> String:
+	var ch := clampf(1.2 * ar / (ar + float(pst.get("def", 12.0))) * 2.0 * float(lvl) / float(lvl + plvl), 0.05, 0.95)
+	if rng.randf() > ch:
+		return "miss"
+	if rng.randf() * 100.0 < float(pst.get("block", 0.0)):
+		return "block"
+	return "hit"
+
+func _enemy_hit(i_type: int, dmg: float) -> void:
+	var ex: Array = MonData.EXT.get(mon_types[i_type], [10.0, 30.0, 1.0])
+	var r := mon_roll(float(ex[1]) * (1.0 + float(area_lvl) * 0.06), area_lvl)
+	if r == "miss":
+		ftext(ppos, "ミス", Color(0.67, 0.67, 0.67), 12)
+	elif r == "block":
+		ftext(ppos, "ブロック", Color(0.6, 0.8, 1.0), 13)
+	else:
+		var d := maxf(1.0, round(dmg * rng.randf_range(0.7, 1.3)))
+		php = maxf(0.0, php - d)
+		ftext(ppos, "-%d" % int(d), Color(1.0, 0.35, 0.29), 16)
+		flash = maxf(flash, 0.06)
 
 func xp_need(l: int) -> float:
 	return round(40.0 * pow(float(l), 1.6))
