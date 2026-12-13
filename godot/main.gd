@@ -268,6 +268,9 @@ var sk_lv := {}  # 技のレベル（手動で振る）
 var bufs := {}  # 発動中の強化技 id -> 残り秒
 var aura := ""
 var char_open := false
+var fx_node: Node2D = null
+var glow_tex: Texture2D = null
+var parts: Array = []  # 火花などの粒子
 var snd: Node = null
 const Snd = preload("res://audio.gd")
 var shop_open := false
@@ -360,6 +363,26 @@ func _ready() -> void:
 	actors.main = self
 	actors.z_index = 2
 	add_child(actors)
+	# 光の演出（加算合成）：弾・火花・輪・松明などの「光るもの」を重ねる
+	var gr := Gradient.new()
+	gr.set_color(0, Color(1, 1, 1, 1))
+	gr.set_color(1, Color(1, 1, 1, 0))
+	gr.add_point(0.35, Color(1, 1, 1, 0.45))
+	var gt := GradientTexture2D.new()
+	gt.gradient = gr
+	gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5)
+	gt.fill_to = Vector2(1.0, 0.5)
+	gt.width = 96
+	gt.height = 96
+	glow_tex = gt
+	fx_node = Fx.new()
+	fx_node.main = self
+	fx_node.z_index = 3
+	var fm := CanvasItemMaterial.new()
+	fm.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	fx_node.material = fm
+	add_child(fx_node)
 	cam = Camera2D.new()
 	cam.position_smoothing_enabled = true
 	cam.position_smoothing_speed = 9.0
@@ -1847,6 +1870,7 @@ func hurt(i: int, dmg: float) -> void:
 		e_alive[i] = 0
 		kills += 1
 		sfx("die")
+		sparks(e_pos[i], Color(0.85, 0.12, 0.1), 12, 3.0)
 		var was_ch: bool = e_el.size() > i and e_el[i] == 1
 		gain_xp(round((8.0 + float(area_lvl) * 4.0) * float(MonData.EXT.get(mon_types[e_type[i]], [0, 0, 1.0])[2]) * (3.0 if was_ch else 0.3)))
 		if (e_mod.size() > i and e_mod[i] == 4) or mon_types[e_type[i]] == "bomber":
@@ -3152,6 +3176,21 @@ func _update_dark(dt: float) -> void:
 		var q4: Vector2 = xf * iso(boss_c)
 		lp.append(Vector3(q4.x, q4.y, 170.0 * z))
 		lc.append(Color(1.0, 0.9, 0.5, 0.8))
+	for pj in projs:
+		if lp.size() >= 39:
+			break
+		var pjs: Vector2 = xf * (iso(pj["p"]) + Vector2(0, -16))
+		var pjc: Color = pj["col"]
+		lp.append(Vector3(pjs.x, pjs.y, 170.0 * z))
+		lc.append(Color(pjc.r, pjc.g, pjc.b, 0.85))
+	for rg in rings:
+		if lp.size() >= 39:
+			break
+		var rgs: Vector2 = xf * iso(rg["p"])
+		var rgc: Color = rg["col"]
+		var rk: float = 1.0 - float(rg["t"]) / float(rg["dur"])
+		lp.append(Vector3(rgs.x, rgs.y, (120.0 + float(rg["r"]) * 40.0) * z))
+		lc.append(Color(rgc.r, rgc.g, rgc.b, 0.7 * rk))
 	var n := lp.size()
 	while lp.size() < 40:
 		lp.append(Vector3(0, 0, 1))
@@ -3262,6 +3301,7 @@ func _update_loot(dt: float) -> void:
 			bexp = true
 	if bexp:
 		recalc()
+	_update_parts(dt)
 	var ai := aoes.size() - 1
 	while ai >= 0:
 		aoes[ai]["t"] -= dt
@@ -3269,6 +3309,7 @@ func _update_loot(dt: float) -> void:
 			var ao: Dictionary = aoes[ai]
 			_area(ao["p"], ao["r"], ao["lo"], ao["hi"], ao["el"], ao["col"], ao["stun"])
 			sfx("boom")
+			sparks(ao["p"], ao["col"], 26, 6.0)
 			shake = maxf(shake, 0.18)
 			aoes.remove_at(ai)
 		ai -= 1
@@ -3299,6 +3340,91 @@ func _update_loot(dt: float) -> void:
 				msg_t = 1.5
 				loot.remove_at(i)
 		i -= 1
+
+func glow(n: Node2D, at: Vector2, r: float, col: Color, a: float) -> void:
+	n.draw_texture_rect(glow_tex, Rect2(at - Vector2(r, r), Vector2(r * 2.0, r * 2.0)), false, Color(col.r, col.g, col.b, a))
+
+func sparks(at: Vector2, col: Color, cnt: int, spd: float = 4.0) -> void:
+	for i in cnt:
+		if parts.size() > 400:
+			break
+		var a := rng.randf() * TAU
+		var v := rng.randf_range(0.3, 1.0) * spd
+		parts.append({"p": at, "v": Vector2(cos(a), sin(a)) * v, "z": rng.randf_range(0.2, 0.6), "vz": rng.randf_range(0.5, 2.6), "life": rng.randf_range(0.3, 0.7), "max": 0.7, "c": col, "s": rng.randf_range(3.0, 6.0)})
+
+func _update_parts(dt: float) -> void:
+	var i := parts.size() - 1
+	while i >= 0:
+		var q: Dictionary = parts[i]
+		q["life"] -= dt
+		if q["life"] <= 0.0:
+			parts.remove_at(i)
+		else:
+			q["p"] += q["v"] * dt
+			q["z"] = maxf(0.0, float(q["z"]) + float(q["vz"]) * dt)
+			q["vz"] = float(q["vz"]) - 6.0 * dt
+		i -= 1
+
+## 光の演出（加算合成の層）
+func draw_fx(n: Node2D) -> void:
+	if glow_tex == null:
+		return
+	for p in projs:
+		var pc := iso(p["p"]) + Vector2(0, -16)
+		var col: Color = p["col"]
+		var back: Vector2 = (iso(p["p"] - p["v"] * 0.03) - iso(p["p"]))
+		if p.get("line", false):
+			glow(n, pc, 12.0, col, 0.7)
+		else:
+			for k in 5:
+				glow(n, pc + back * float(k) * 0.9, 22.0 - float(k) * 3.0, col, 0.75 - float(k) * 0.14)
+			glow(n, pc, 9.0, Color(1, 1, 1), 0.9)
+	for pr in eprojs:
+		var ep: Vector2 = iso(pr["p"]) + Vector2(0, -22)
+		glow(n, ep, 20.0, Color(1.0, 0.45, 0.2), 0.6)
+	for r in rings:
+		var k2: float = float(r["t"]) / float(r["dur"])
+		var rc: Color = r["col"]
+		glow(n, iso(r["p"]) + Vector2(0, -6), float(r["r"]) * 45.0 * (0.5 + 0.6 * k2), rc, (1.0 - k2) * 0.38)
+	for ao in aoes:
+		var ac: Color = ao["col"]
+		glow(n, iso(ao["p"]), float(ao["r"]) * 40.0, ac, 0.18 + 0.12 * sin(t_total * 18.0))
+		# 落ちてくる光の柱
+		var fall: float = clampf(float(ao["t"]) / 0.6, 0.0, 1.0)
+		glow(n, iso(ao["p"]) + Vector2(0, -260.0 * fall), 26.0, ac, 0.9)
+	for bm in beams:
+		var ba: Vector2 = iso(bm["a"]) + Vector2(0, -26)
+		var bb: Vector2 = iso(bm["b"]) + Vector2(0, -26)
+		var bc: Color = bm["col"]
+		for k in 9:
+			glow(n, ba.lerp(bb, float(k) / 8.0), 20.0, bc, 0.5)
+	for q in parts:
+		var u: float = clampf(float(q["life"]) / float(q["max"]), 0.0, 1.0)
+		var qc: Color = q["c"]
+		glow(n, iso(q["p"]) + Vector2(0, -float(q["z"]) * 32.0 - 8.0), float(q["s"]) * (0.6 + 0.4 * u), qc, u)
+	var tcl := Color(AMB[floor_no - 1][5] / 255.0, AMB[floor_no - 1][6] / 255.0, AMB[floor_no - 1][7] / 255.0)
+	for tp in torches:
+		if absf(tp.x - ppos.x) + absf(tp.y - ppos.y) > 30.0:
+			continue
+		if expl.size() == MW * MH and expl[int(floor(tp.y)) * MW + int(floor(tp.x))] == 0:
+			continue
+		var fl := 0.8 + 0.2 * sin(t_total * 9.0 + tp.x * 3.0 + tp.y)
+		glow(n, iso(tp) + Vector2(0, -32), 40.0 * fl, tcl, 0.45)
+	if portal_on:
+		glow(n, iso(portal_a) + Vector2(0, -28), 46.0, Color(0.45, 0.75, 1.0), 0.4)
+		if mode == "":
+			glow(n, iso(portal_b()) + Vector2(0, -28), 46.0, Color(0.45, 0.75, 1.0), 0.4)
+	if gate_on:
+		glow(n, iso(gate_p) + Vector2(0, -28), 46.0, Color(0.45, 1.0, 0.6), 0.4)
+	for l in loot:
+		if l["kind"] == "gold":
+			var sp := sin(t_total * 4.0 + l["p"].x * 7.0)
+			if sp > 0.75:
+				glow(n, iso(l["p"]) + Vector2(2, -6), 9.0, Color(1.0, 0.94, 0.63), (sp - 0.75) * 4.0)
+	for g in ground:
+		var rar: String = g["item"].get("rar", "normal")
+		if rar == "unique" or rar == "set" or rar == "elite":
+			glow(n, iso(g["p"]) + Vector2(0, -8), 22.0, Items.color_of(g["item"]), 0.3 + 0.12 * sin(t_total * 2.5 + g["p"].x))
 
 func sfx(k: String) -> void:
 	if snd != null:
@@ -3538,6 +3664,7 @@ func strike(i: int, mult: float, ar_m: float) -> bool:
 	if d >= e_max[i] * 0.1:
 		e_stun[i] = maxf(e_stun[i], 0.25)
 	sfx("hit")
+	sparks(e_pos[i], Color(1.0, 0.85, 0.6), 5 if not crit else 12, 3.5)
 	if float(pst.get("ls", 0.0)) > 0.0:
 		php = minf(pmaxhp, php + d * float(pst["ls"]) / 100.0)
 	if float(pst.get("ms", 0.0)) > 0.0:
@@ -3554,6 +3681,7 @@ func deal(i: int, d: float, el: String) -> void:
 	d = maxf(1.0, round(d))
 	ftext(e_pos[i], str(int(d)), EL_COL.get(el, Color(1, 1, 1)))
 	sfx("hit")
+	sparks(e_pos[i], EL_COL.get(el, Color(1, 1, 1)), 6, 3.5)
 	if d >= e_max[i] * 0.1:
 		e_stun[i] = maxf(e_stun[i], 0.25)
 	hurt(i, d)
@@ -3874,6 +4002,7 @@ func _enemy_hit(i_type: int, dmg: float) -> void:
 		ftext(ppos, "-%d" % int(d), Color(1.0, 0.35, 0.29), 16)
 		flash = maxf(flash, 0.06)
 		sfx("hurt")
+		sparks(ppos, Color(1.0, 0.3, 0.25), 7, 3.0)
 
 func xp_need(l: int) -> float:
 	return round(40.0 * pow(float(l), 1.6))
@@ -3892,6 +4021,7 @@ func gain_xp(v: float) -> void:
 		php = pmaxhp
 		pmp = pmaxmp
 		add_ring(ppos, 2.6, 0.8, Color(1.0, 0.9, 0.43))
+		sparks(ppos, Color(1.0, 0.9, 0.55), 30, 5.0)
 		msg_text = "レベル %d に上がった！（C: 能力と技にポイントを振る）" % plvl
 		if snd != null:
 			snd.jingle()
@@ -4061,6 +4191,13 @@ class Actors extends Node2D:
 	var main
 	func _draw() -> void:
 		main.draw_actors(self)
+
+class Fx extends Node2D:
+	var main
+	func _process(_dt: float) -> void:
+		queue_redraw()
+	func _draw() -> void:
+		main.draw_fx(self)
 
 # ---------- HUD（ディアブロ2風：赤い体力玉、青い魔力玉、スキルベルト） ----------
 # 右上の縮小マップ：輪郭・自分(赤い点)・敵(赤い点)・ボス・階段・村
