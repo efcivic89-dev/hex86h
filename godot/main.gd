@@ -360,6 +360,23 @@ var aura := ""
 var char_open := false
 var fields: Array = []  # 設置型の技（聖域・矢の雨・炎の壁など）
 var allies: Array = []  # 召喚した味方
+var merc_on: Array = []     # 雇っている傭兵（職業）
+var mact: Array = []        # 戦場にいる傭兵
+var merc_open := false
+const MERC_MAX := 3
+const MERC_NM := {"warrior": "ガイ", "mage": "ルナ", "healer": "マリア", "archer": "リリア", "assassin": "カゲロウ", "necromancer": "モルド", "warlock": "ヴェルナ"}
+# [体力倍率, 威力倍率, 攻撃間隔, 射程(0=近接), 色]
+const MERC_CT := {"warrior": [1.5, 1.0, 0.75, 0.0, Color(1.0, 0.85, 0.5)], "assassin": [0.95, 1.35, 0.55, 0.0, Color(0.8, 0.7, 1.0)],
+	"archer": [0.85, 1.05, 0.8, 9.0, Color(0.7, 1.0, 0.6)], "mage": [0.7, 1.5, 1.1, 8.5, Color(0.6, 0.8, 1.0)],
+	"necromancer": [0.85, 1.15, 1.0, 8.0, Color(0.7, 0.5, 1.0)], "warlock": [0.85, 1.3, 1.0, 8.5, Color(1.0, 0.5, 0.25)],
+	"healer": [1.05, 0.7, 1.0, 7.5, Color(1.0, 0.95, 0.6)]}
+var auto_mode := 0          # 0=OFF 1=戦闘のみ 2=ボス直攻略 3=オール攻略
+const AUTO_N := ["OFF", "戦闘のみ", "ボス直攻略", "オール攻略"]
+var auto_t := 0.0
+var auto_pot := 0.0
+var auto_path: Array = []
+var auto_last := Vector2.ZERO
+var auto_stuck := 0.0
 var corpses: Array = []  # 倒した敵の死体（死霊術師の技に使う）
 var e_curse := PackedFloat32Array()
 var blackout_t := 0.0
@@ -474,6 +491,10 @@ func _ready() -> void:
 			test_ui = a.substr(5)
 		elif a.begins_with("--ev="):
 			test_ev = a.substr(5)
+		elif a.begins_with("--auto="):
+			auto_mode = int(a.substr(7))
+		elif a.begins_with("--merc="):
+			merc_on = Array(a.substr(7).split(","))
 		elif a == "--touch":
 			touch_mode = true
 			stick_id = 0
@@ -593,6 +614,7 @@ func _ready() -> void:
 		chests_n = int(sv.get("chn", 0))
 		for ek in EVI_K:
 			evi[ek] = int(sv.get("evi", {}).get(ek, 0))
+		merc_on = (sv.get("mc", []) as Array).duplicate()
 		stash = sv.get("stash", [])
 		stash.resize(BAG_N)
 		sold = sv.get("sold", [])
@@ -711,6 +733,7 @@ func _ready() -> void:
 		recalc()
 		php = pmaxhp
 		pmp = pmaxmp
+		_merc_spawn_all()
 	elif test_ui == "gate":
 		tickets = 2
 		ppos = ppos + Vector2(8, 0)
@@ -796,6 +819,7 @@ func enter_floor(f: int) -> void:
 	ptarget = ppos
 	atk_target = -1
 	banner_t = 4.0
+	_merc_spawn_all()
 	save_game()
 	if cam:
 		cam.position = iso(ppos)
@@ -2417,7 +2441,7 @@ func save_game(force_cloud: bool = false) -> void:
 	if testing or max_mode or mode != "":
 		return
 	var t := int(Time.get_unix_time_from_system())
-	var txt := var_to_str({"floor": floor_no, "diff": diff, "cls": cls, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills, "tk": tickets, "lvl": plvl, "xp": pxp, "gold": gold, "pots": pots, "bv": bonus_vit, "be": bonus_ene, "bs": bonus_str, "bd": bonus_dex, "skl": sk_lv, "wps": wps, "sp": stat_pts, "kp": skill_pts, "alt": alt, "sw": sw, "chn": chests_n, "evi": evi, "stash": stash, "sold": sold, "t": t})
+	var txt := var_to_str({"floor": floor_no, "diff": diff, "cls": cls, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills, "tk": tickets, "lvl": plvl, "xp": pxp, "gold": gold, "pots": pots, "bv": bonus_vit, "be": bonus_ene, "bs": bonus_str, "bd": bonus_dex, "skl": sk_lv, "wps": wps, "sp": stat_pts, "kp": skill_pts, "alt": alt, "sw": sw, "chn": chests_n, "evi": evi, "mc": merc_on, "stash": stash, "sold": sold, "t": t})
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
 		f.store_string(txt)
@@ -2454,6 +2478,7 @@ func apply_save(sv: Dictionary) -> void:
 	chests_n = int(sv.get("chn", 0))
 	for ek in EVI_K:
 		evi[ek] = int(sv.get("evi", {}).get(ek, 0))
+	merc_on = (sv.get("mc", []) as Array).duplicate()
 	stash = sv.get("stash", [])
 	stash.resize(BAG_N)
 	sold = sv.get("sold", [])
@@ -3238,6 +3263,16 @@ func sell_button() -> Rect2:
 
 ## パネル上の欄（ポーション・技）をクリック／タップしたときの処理。処理したら true
 func _hud_tap(p: Vector2) -> bool:
+	if merc_btn().has_point(p):
+		merc_open = true
+		inv_open = false
+		quest_open = false
+		char_open = false
+		shop_open = false
+		return true
+	if auto_btn().has_point(p):
+		_auto_cycle()
+		return true
 	for ek in 4:
 		if int(evi[EVI_K[ek]]) > 0 and evi_btn(ek).has_point(p):
 			ev3_use(EVI_K[ek])
@@ -4769,6 +4804,15 @@ func _unhandled_input(ev: InputEvent) -> void:
 			pause_open = false
 			help_open = false
 		return
+	if merc_open:
+		if (ev is InputEventMouseButton and ev.pressed) or (ev is InputEventScreenTouch and ev.pressed):
+			_merc_click(ev.position)
+			get_viewport().set_input_as_handled()
+			return
+		if ev is InputEventKey and ev.pressed and not ev.echo and (ev.keycode == KEY_ESCAPE or ev.keycode == KEY_M):
+			merc_open = false
+			get_viewport().set_input_as_handled()
+			return
 	if ev is InputEventScreenTouch or ev is InputEventScreenDrag:
 		_touch_input(ev)
 		get_viewport().set_input_as_handled()
@@ -4797,6 +4841,14 @@ func _unhandled_input(ev: InputEvent) -> void:
 			ev3_use(EVI_K[ev.keycode - KEY_5])
 		elif ev.keycode == KEY_H:
 			help_open = true
+		elif ev.keycode == KEY_M:
+			merc_open = true
+			inv_open = false
+			quest_open = false
+			char_open = false
+			shop_open = false
+		elif ev.keycode == KEY_A:
+			_auto_cycle()
 		elif ev.keycode == KEY_ESCAPE:
 			if quest_open or char_open or wp_open or shop_open or inv_open:
 				quest_open = false
@@ -4893,6 +4945,8 @@ func new_game(c: String) -> void:
 	chests_n = 0
 	tickets = 0
 	evi = {"sl": 0, "horse": 0, "fairy": 0, "sword": 0}
+	merc_on = []
+	auto_mode = 0
 	ev3t = {"horse": 0.0, "fairy": 0.0, "sword": 0.0}
 	p_slc = 0.0
 	eq = {}
@@ -5041,6 +5095,7 @@ func _process(dt: float) -> void:
 	_update_train(dt)
 	_update_events(dt)
 	_touch_update()
+	_update_auto(dt)
 	_update_player(dt)
 	_update_boss(dt)
 	save_t += dt
@@ -5050,6 +5105,7 @@ func _process(dt: float) -> void:
 	_pickup()
 	_update_effects(dt)
 	_update_enemies(dt)
+	_update_mercs(dt)
 	cam.position = iso(ppos) + Vector2(0, -16)
 	hud.queue_redraw()
 	if minimap:
@@ -5965,6 +6021,7 @@ func draw_actors(n: Node2D) -> void:
 	Heroes.draw(n, cls, c + Vector2(0, -lift), face, t_total, swing_t / 0.25 if swing_t > 0.0 else 0.0, moving, acol, wcol)
 	_draw_enemies(n, false)
 	_draw_allies(n)
+	_draw_mercs(n)
 	_draw_wobjs(n, false)
 	_draw_village(n, false)
 	for fd in fields:
@@ -7431,6 +7488,382 @@ func _update_fields(dt: float) -> void:
 				a["p"] = _safe_pos(ppos + Vector2(1.5, 1.0))
 		i -= 1
 
+func merc_level() -> int:
+	return maxi(1, plvl - 3)
+
+func _merc_make(c: String, idx: int) -> Dictionary:
+	var lv := merc_level()
+	var ct: Array = MERC_CT[c]
+	var hp := (70.0 + float(lv) * 15.0) * float(ct[0]) * (1.0 + 0.15 * float(diff))
+	var dm := (7.0 + float(lv) * 2.2) * float(ct[1]) * (1.0 + 0.2 * float(diff))
+	return {"cls": c, "name": MERC_NM.get(c, c), "lv": lv, "p": _safe_pos(ppos + Vector2(1.4 + float(idx), 0.8 - float(idx))), "hp": hp, "max": hp, "dm": dm,
+		"cd": 0.5, "acd": float(ct[2]), "rng": float(ct[3]), "face": 0.0, "mv": 0, "sw": 0.0, "dead": false, "rev": 0.0, "hit": 0.0, "hcd": 1.0, "ph": rng.randf() * 6.0}
+
+func _merc_spawn_all() -> void:
+	mact.clear()
+	for k in mini(merc_on.size(), MERC_MAX):
+		mact.append(_merc_make(String(merc_on[k]), k))
+
+func merc_toggle(c: String) -> void:
+	if merc_on.has(c):
+		merc_on.erase(c)
+		msg_text = "%s（傭兵）は去っていった" % MERC_NM.get(c, c)
+	elif merc_on.size() >= MERC_MAX:
+		msg_text = "傭兵は最大 %d 人まで" % MERC_MAX
+		sfx("err")
+	else:
+		merc_on.append(c)
+		msg_text = "%s（%s）が仲間に加わった" % [MERC_NM.get(c, c), Heroes.CLASSES[c]["name"]]
+		sfx("equip")
+	msg_t = 2.5
+	_merc_spawn_all()
+
+func merc_panel() -> Rect2:
+	var vs := get_viewport().get_visible_rect().size
+	return Rect2(vs.x * 0.5 - 300.0, 90.0, 600.0, 470.0)
+
+func merc_row(k: int) -> Rect2:
+	var pr := merc_panel()
+	return Rect2(pr.position.x + 16.0, pr.position.y + 66.0 + float(k) * 54.0, pr.size.x - 32.0, 50.0)
+
+func _merc_click(p: Vector2) -> void:
+	if not merc_panel().has_point(p):
+		merc_open = false
+		return
+	for k in Heroes.ORDER.size():
+		if merc_row(k).has_point(p):
+			merc_toggle(Heroes.ORDER[k])
+			return
+
+func merc_btn() -> Rect2:
+	return Rect2(114.0, 44.0, 112.0, 30.0)
+
+func auto_btn() -> Rect2:
+	return Rect2(114.0, 78.0, 112.0, 30.0)
+
+func _auto_cycle() -> void:
+	auto_mode = (auto_mode + 1) % 4
+	auto_path = []
+	moving = false
+	atk_target = -1
+	msg_text = "オート：" + String(AUTO_N[auto_mode])
+	msg_t = 2.0
+
+func _update_mercs(dt: float) -> void:
+	for a in mact:
+		var ct: Array = MERC_CT[a["cls"]]
+		if a["dead"]:
+			a["rev"] = float(a["rev"]) - dt
+			if float(a["rev"]) <= 0.0:
+				a["dead"] = false
+				a["hp"] = a["max"]
+				a["p"] = _safe_pos(ppos + Vector2(1.2, 0.8))
+				add_ring(a["p"], 1.6, 0.6, ct[4])
+				msg_text = "%s が戦線に復帰した" % a["name"]
+				msg_t = 2.0
+			continue
+		a["cd"] = float(a["cd"]) - dt
+		a["hit"] = float(a["hit"]) - dt
+		a["hcd"] = float(a["hcd"]) - dt
+		a["sw"] = maxf(0.0, float(a["sw"]) - dt)
+		a["mv"] = 0
+		var ap: Vector2 = a["p"]
+		if ap.distance_to(ppos) > 28.0:
+			a["p"] = _safe_pos(ppos + Vector2(1.5, 1.0))
+			ap = a["p"]
+		if a["cls"] == "healer" and float(a["hcd"]) <= 0.0:
+			var hurt_m = null
+			for b in mact:
+				if not b["dead"] and float(b["hp"]) < float(b["max"]) * 0.6:
+					hurt_m = b
+			var need := php < pmaxhp * 0.75 and not _in_village()
+			if need or hurt_m != null:
+				a["hcd"] = 2.6
+				if need:
+					php = minf(pmaxhp, php + pmaxhp * 0.16)
+					add_ring(ppos, 1.8, 0.5, ct[4])
+				if hurt_m != null:
+					hurt_m["hp"] = minf(float(hurt_m["max"]), float(hurt_m["hp"]) + float(hurt_m["max"]) * 0.3)
+					add_ring(hurt_m["p"], 1.4, 0.5, ct[4])
+				sfx("cast")
+		# 標的：近くの敵 → ボス
+		var tgt := -1
+		var td := 10.0
+		for e in query(ap, 10.0):
+			var d: float = e_pos[e].distance_to(ap)
+			if d < td:
+				td = d
+				tgt = e
+		var tboss := false
+		if not boss.is_empty() and boss["alive"]:
+			var bd: float = Vector2(boss["p"]).distance_to(ap)
+			if bd < td and bd < 12.0:
+				tboss = true
+				td = bd
+		var reach: float = 1.5 if float(a["rng"]) <= 0.0 else float(a["rng"]) * 0.85
+		if tgt >= 0 or tboss:
+			var tp: Vector2 = boss["p"] if tboss else e_pos[tgt]
+			var dv: Vector2 = tp - ap
+			a["face"] = (iso(ap + dv.normalized()) - iso(ap)).angle()
+			if td > reach:
+				var np: Vector2 = ap + dv / maxf(td, 0.01) * 5.2 * dt
+				if walkable(np.x, ap.y):
+					ap.x = np.x
+				if walkable(ap.x, np.y):
+					ap.y = np.y
+				a["p"] = ap
+				a["mv"] = 1
+			elif float(a["cd"]) <= 0.0:
+				a["cd"] = a["acd"]
+				a["sw"] = 0.25
+				var dmg: float = float(a["dm"]) * rng.randf_range(0.8, 1.2)
+				if float(a["rng"]) > 0.0:
+					beams.append({"a": ap, "b": tp, "t": 0.12, "col": ct[4]})
+				if tboss:
+					boss_hurt(dmg)
+					ftext(tp, str(int(dmg)), ct[4], 12)
+				else:
+					ftext(tp, str(int(dmg)), ct[4], 12)
+					hurt(tgt, dmg)
+					if a["cls"] == "mage" or a["cls"] == "warlock":
+						hit_circle(tp, 1.5, dmg * 0.5)
+						add_ring(tp, 1.5, 0.25, ct[4])
+				sparks(tp, ct[4], 4, 2.5)
+		else:
+			var dp: Vector2 = ppos - ap
+			if dp.length() > 2.8:
+				a["face"] = (iso(ap + dp.normalized()) - iso(ap)).angle()
+				var np2: Vector2 = ap + dp.normalized() * 5.6 * dt
+				if walkable(np2.x, ap.y):
+					ap.x = np2.x
+				if walkable(ap.x, np2.y):
+					ap.y = np2.y
+				a["p"] = ap
+				a["mv"] = 1
+		# 被弾：プレイヤーから離れた所で敵に殴られる
+		if float(a["hit"]) <= 0.0 and not _in_village():
+			var din := 0.0
+			var cnt := 0
+			for e2 in query(a["p"], 1.5):
+				if e_pos[e2].distance_to(ppos) > 2.2 and cnt < 2:
+					din += e_dmg[e2] * rng.randf_range(0.6, 1.0) * 0.6
+					cnt += 1
+			if not boss.is_empty() and boss["alive"] and Vector2(boss["p"]).distance_to(a["p"]) < 2.8 and Vector2(boss["p"]).distance_to(ppos) > 3.5:
+				din += float(boss["dmg"]) * 0.5
+			if din > 0.0:
+				a["hp"] = float(a["hp"]) - din
+				a["hit"] = 0.9
+				ftext(a["p"], str(int(din)), Color(1.0, 0.5, 0.4), 12)
+				if float(a["hp"]) <= 0.0:
+					a["dead"] = true
+					a["rev"] = 15.0
+					sparks(a["p"], Color(0.6, 0.85, 1.0), 12, 3.0)
+					msg_text = "%s が倒れた… 15秒後に復帰する" % a["name"]
+					msg_t = 2.5
+					sfx("die")
+
+func _draw_mercs(n: Node2D) -> void:
+	var font := ThemeDB.fallback_font
+	for a in mact:
+		if a["dead"]:
+			continue
+		var ct: Array = MERC_CT[a["cls"]]
+		var c := iso(a["p"])
+		n.draw_set_transform(c + Vector2(0, -1), 0.0, Vector2(1.0, 0.47))
+		n.draw_arc(Vector2.ZERO, 16.0, 0.0, TAU, 20, Color(ct[4].r, ct[4].g, ct[4].b, 0.75), 1.5)
+		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		Heroes.draw(n, a["cls"], c, float(a["face"]), t_total + float(a["ph"]), float(a["sw"]) / 0.25 if float(a["sw"]) > 0.0 else 0.0, int(a["mv"]) == 1)
+		var nm := "%s Lv%d" % [a["name"], int(a["lv"])]
+		var nw := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+		n.draw_string(font, c + Vector2(-nw * 0.5, -74.0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, ct[4])
+		n.draw_rect(Rect2(c + Vector2(-16, -70), Vector2(32, 4)), Color(0, 0, 0, 0.8))
+		n.draw_rect(Rect2(c + Vector2(-16, -70), Vector2(32.0 * clampf(float(a["hp"]) / float(a["max"]), 0.0, 1.0), 4)), Color(0.4, 0.85, 0.55))
+
+# ---- オートモード ----
+func _los(a: Vector2, b: Vector2) -> bool:
+	var d := a.distance_to(b)
+	var k := int(d / 0.4) + 1
+	for i in range(1, k + 1):
+		var q := a.lerp(b, float(i) / float(k))
+		if not walkable(q.x, q.y):
+			return false
+	return true
+
+## 幅優先探索：goal へ（frontier なら未探索の通れる場所へ）。セルの座標列を返す
+func _bfs_path(from: Vector2, goal: Vector2, frontier: bool) -> Array:
+	var sx := clampi(int(floor(from.x)), 0, MW - 1)
+	var sy := clampi(int(floor(from.y)), 0, MH - 1)
+	var gx := int(floor(goal.x))
+	var gy := int(floor(goal.y))
+	var prev := PackedInt32Array()
+	prev.resize(MW * MH)
+	prev.fill(-1)
+	var q := PackedInt32Array()
+	q.append(sy * MW + sx)
+	prev[sy * MW + sx] = sy * MW + sx
+	var head := 0
+	var found := -1
+	while head < q.size():
+		var cur := q[head]
+		head += 1
+		var cx := cur % MW
+		var cy := cur / MW
+		if frontier:
+			if expl.size() == MW * MH and expl[cur] == 0 and (cx != sx or cy != sy):
+				found = cur
+				break
+		elif absi(cx - gx) <= 1 and absi(cy - gy) <= 1:
+			found = cur
+			break
+		for dd in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var nx: int = cx + dd.x
+			var ny: int = cy + dd.y
+			if nx < 0 or ny < 0 or nx >= MW or ny >= MH:
+				continue
+			var ni := ny * MW + nx
+			if prev[ni] != -1 or not walkable(float(nx) + 0.5, float(ny) + 0.5):
+				continue
+			prev[ni] = cur
+			q.append(ni)
+	var path: Array = []
+	if found < 0:
+		return path
+	var c := found
+	while c != sy * MW + sx:
+		path.append(Vector2(float(c % MW) + 0.5, float(c / MW) + 0.5))
+		c = prev[c]
+	path.reverse()
+	return path
+
+func _auto_goto(goal: Vector2, direct_ok: bool) -> void:
+	if direct_ok and _los(ppos, goal):
+		ptarget = goal
+		moving = true
+		return
+	if auto_t <= 0.0 or auto_path.is_empty():
+		auto_t = 0.7
+		auto_path = _bfs_path(ppos, goal, false)
+	_auto_follow()
+
+func _auto_follow() -> void:
+	while auto_path.size() > 1 and Vector2(auto_path[0]).distance_to(ppos) < 0.9:
+		auto_path.remove_at(0)
+	if auto_path.is_empty():
+		return
+	var wp: Vector2 = auto_path[0]
+	for k in mini(auto_path.size(), 9):
+		if _los(ppos, auto_path[k]):
+			wp = auto_path[k]
+	ptarget = wp
+	moving = true
+
+func _update_auto(dt: float) -> void:
+	if auto_mode == 0 or php <= 0.0 or _in_village() or merc_open:
+		return
+	auto_t -= dt
+	auto_pot -= dt
+	if auto_pot <= 0.0:
+		if php < pmaxhp * 0.45 and int(pots.get("hp", 0)) > 0:
+			drink_pot("hp")
+			auto_pot = 1.5
+		elif pmp < pmaxmp * 0.12 and int(pots.get("mp", 0)) > 0:
+			drink_pot("mp")
+			auto_pot = 1.5
+	var am: int = auto_mode if mode == "" else mini(auto_mode, 1)
+	# 詰まり検知
+	if moving and ppos.distance_to(auto_last) < 0.02:
+		auto_stuck += dt
+	else:
+		auto_stuck = 0.0
+	auto_last = ppos
+	if auto_stuck > 2.0:
+		auto_stuck = 0.0
+		auto_path = []
+		auto_t = 0.0
+		ptarget = _safe_pos(ppos + Vector2.from_angle(rng.randf() * TAU) * 2.5)
+		moving = true
+		return
+	# 戦う
+	var rr: float = [0.0, 9.0, 6.5, 13.0][am]
+	var tgt := -1
+	var td := rr
+	for e in query(ppos, rr):
+		var d: float = e_pos[e].distance_to(ppos)
+		if d < td:
+			td = d
+			tgt = e
+	var tp := Vector2.ZERO
+	var have := false
+	if tgt >= 0:
+		tp = e_pos[tgt]
+		have = true
+	if not boss.is_empty() and boss["alive"] and Vector2(boss["p"]).distance_to(ppos) < rr + 3.0 and (not have or Vector2(boss["p"]).distance_to(ppos) < td):
+		tp = boss["p"]
+		have = true
+		tgt = -1
+	if have:
+		atk_target = tgt
+		var dist := ppos.distance_to(tp)
+		if dist <= attack_range():
+			moving = false
+			var sk1: Dictionary = skills[1]
+			if cds[1] <= 0.0 and pmp >= float(sk1["mp"]) * (1.0 if sk1.get("kind", "") == "w" else 0.2) + 5.0 and sk1.get("kind", "") != "heal":
+				use_skill(1, tp)
+			else:
+				use_skill(0, tp)
+		else:
+			_auto_goto(tp, true)
+		return
+	atk_target = -1
+	# 拾う
+	var lr: float = [0.0, 6.0, 7.0, 11.0][am]
+	var best := Vector2.ZERO
+	var bd := lr
+	var free_slot := bag.find(null) >= 0
+	if free_slot:
+		for g in ground:
+			var gd: float = Vector2(g["p"]).distance_to(ppos)
+			if gd < bd:
+				bd = gd
+				best = g["p"]
+	for l in loot:
+		var ld: float = Vector2(l["p"]).distance_to(ppos)
+		if ld < bd:
+			bd = ld
+			best = l["p"]
+	if bd < lr and best != Vector2.ZERO:
+		_auto_goto(best, true)
+		return
+	if am <= 1:
+		moving = false
+		return
+	if am == 3:
+		# 宝箱・祠
+		var wb := Vector2.ZERO
+		var wd := 45.0
+		for o in wobjs:
+			if (o["kind"] == "chest" and not o["open"]) or (o["kind"] == "shrine" and not o["used"]):
+				var d2: float = Vector2(o["p"]).distance_to(ppos)
+				if d2 < wd:
+					wd = d2
+					wb = o["p"]
+		if wb != Vector2.ZERO:
+			_auto_goto(wb, false)
+			return
+		# 未探索の場所
+		if mode == "":
+			if auto_t <= 0.0 or auto_path.is_empty():
+				auto_t = 0.9
+				auto_path = _bfs_path(ppos, Vector2.ZERO, true)
+			if not auto_path.is_empty():
+				_auto_follow()
+				return
+	# ボス（階段）へ
+	if ppos.distance_to(boss_c) > 1.2:
+		_auto_goto(boss_c, false)
+	else:
+		moving = false
+
 func _draw_allies(n: Node2D) -> void:
 	var fnt := ThemeDB.fallback_font
 	for a in allies:
@@ -8079,6 +8512,16 @@ class Hud extends Control:
 		draw_rect(chb, Color(0.12, 0.09, 0.07, 0.95))
 		draw_rect(chb, Color(1.0, 0.85, 0.35) if pts_left else Color(0.42, 0.32, 0.18), false, 2.0)
 		draw_string(font, chb.position + Vector2(8, 20), "能力・技 (C)" if not pts_left else "能力・技 ＋", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.9, 0.5) if pts_left else Color(0.95, 0.88, 0.7))
+		var mb: Rect2 = main.merc_btn()
+		draw_rect(mb, Color(0.12, 0.09, 0.07, 0.95))
+		draw_rect(mb, Color(0.5, 0.85, 0.6) if main.merc_on.size() > 0 else Color(0.42, 0.32, 0.18), false, 2.0)
+		draw_string(font, mb.position + Vector2(8, 20), "傭兵 %d/%d (M)" % [main.merc_on.size(), main.MERC_MAX], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.95, 0.88, 0.7))
+		var ab: Rect2 = main.auto_btn()
+		draw_rect(ab, Color(0.12, 0.09, 0.07, 0.95))
+		draw_rect(ab, Color(1.0, 0.6, 0.25) if main.auto_mode > 0 else Color(0.42, 0.32, 0.18), false, 2.0)
+		draw_string(font, ab.position + Vector2(8, 20), "オート:" + String(main.AUTO_N[main.auto_mode]), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.8, 0.5) if main.auto_mode > 0 else Color(0.95, 0.88, 0.7))
+		if main.merc_open:
+			_merc_panel(font, vs)
 		if main.inv_open:
 			_inventory(font)
 		if main.quest_open:
@@ -8384,6 +8827,28 @@ class Hud extends Control:
 			draw_string(font, b.position + Vector2(0, 32), names[k], HORIZONTAL_ALIGNMENT_CENTER, b.size.x, 17, Color(0.4, 0.36, 0.3) if off else Color(0.97, 0.9, 0.72))
 		if main.help_open:
 			draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, 0.7))
+
+	func _merc_panel(font: Font, vs: Vector2) -> void:
+		var pr: Rect2 = main.merc_panel()
+		draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, 0.5))
+		draw_rect(pr, Color(0.06, 0.045, 0.04, 0.98))
+		draw_rect(pr, Color(0.5, 0.38, 0.2), false, 3.0)
+		draw_string(font, pr.position + Vector2(0, 38), "傭兵を雇う（最大 %d 人・Lv は自分 −3）" % main.MERC_MAX, HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, 20, Color(0.95, 0.8, 0.5))
+		for k in Heroes.ORDER.size():
+			var c: String = Heroes.ORDER[k]
+			var r: Rect2 = main.merc_row(k)
+			var on: bool = main.merc_on.has(c)
+			var hov: bool = r.has_point(main.hover_pos)
+			draw_rect(r, Color(0.16, 0.2, 0.12) if on else (Color(0.2, 0.14, 0.08) if hov else Color(0.11, 0.08, 0.06)))
+			draw_rect(r, Color(0.5, 0.85, 0.6) if on else Color(0.5, 0.38, 0.2), false, 2.0)
+			var col: Color = main.MERC_CT[c][4]
+			draw_circle(r.position + Vector2(20, 25), 9.0, col)
+			draw_string(font, r.position + Vector2(40, 22), "%s（%s）" % [main.MERC_NM.get(c, c), Heroes.CLASSES[c]["name"]], HORIZONTAL_ALIGNMENT_LEFT, 240, 16, Color(0.97, 0.9, 0.72))
+			var ct: Array = main.MERC_CT[c]
+			var kind := "回復" if c == "healer" else ("近接" if float(ct[3]) <= 0.0 else "遠隔")
+			draw_string(font, r.position + Vector2(40, 42), "%s　体力×%.2f 威力×%.2f" % [kind, float(ct[0]), float(ct[1])], HORIZONTAL_ALIGNMENT_LEFT, 380, 12, Color(0.7, 0.65, 0.55))
+			draw_string(font, r.position + Vector2(r.size.x - 120, 30), "雇用中 ✔" if on else "雇う", HORIZONTAL_ALIGNMENT_CENTER, 110, 16, Color(0.5, 0.95, 0.65) if on else Color(0.95, 0.85, 0.6))
+		draw_string(font, pr.position + Vector2(0, pr.size.y - 14), "クリックで 雇う／解雇　（M / Esc で閉じる）", HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, 12, Color(0.65, 0.6, 0.5))
 
 	func _cell(font: Font, r: Rect2, it, ph: String) -> void:
 		draw_rect(r, Color(0.09, 0.07, 0.055))
