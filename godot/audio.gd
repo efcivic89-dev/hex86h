@@ -16,7 +16,46 @@ var players: Array = []
 var last := {}
 var muted := false
 
+# ---- BGM：ブラウザ版の手続き生成BGM(MOODS)をそのまま録った音を、場面ごとに切り替える ----
+const MUS_PK := {"title": 0.281, "village": 0.2, "dungeon": 0.153, "combat": 0.327, "boss": 0.534, "horror": 0.474, "hero": 0.41}
+var mus_a: AudioStreamPlayer
+var mus_b: AudioStreamPlayer
+var mus_cur := ""
+var mus_on := true
+var mus_streams := {}
+
+func set_mood(name: String) -> void:
+	if name == mus_cur or mus_a == null:
+		return
+	if not mus_streams.has(name):
+		var path := "res://assets/mus/%s.ogg" % name
+		var st = load(path) if ResourceLoader.exists(path) else null
+		if st != null and "loop" in st:
+			st.loop = true
+		mus_streams[name] = st
+	var st2 = mus_streams[name]
+	if st2 == null:
+		return
+	mus_cur = name
+	# 鳴っている方を消しながら、もう一方で新しい曲を上げる
+	var old := mus_a
+	mus_a = mus_b
+	mus_b = old
+	mus_a.stream = st2
+	mus_a.volume_db = -60.0
+	mus_a.play()
+	var tgt := linear_to_db(float(MUS_PK.get(name, 0.3)) / 0.89 * 1.7)
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(mus_a, "volume_db", tgt, 1.2 if (name == "horror" or name == "hero") else 2.4)
+	tw.tween_property(mus_b, "volume_db", -60.0, 1.2 if name == "horror" else 2.2)
+	tw.chain().tween_callback(mus_b.stop)
+
 func _ready() -> void:
+	mus_a = AudioStreamPlayer.new()
+	mus_b = AudioStreamPlayer.new()
+	add_child(mus_a)
+	add_child(mus_b)
 	for i in 12:
 		var p := AudioStreamPlayer.new()
 		add_child(p)

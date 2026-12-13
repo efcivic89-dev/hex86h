@@ -229,6 +229,9 @@ var wx_bolt := {}
 var wx_key := ""
 var weather: Control
 const WX_MSG := {"rain": "雨が降り出した…", "storm": "空が裂け、嵐が来る！", "fog": "濃い霧が立ちこめてきた", "blizzard": "吹雪が吹き荒れる", "sandstorm": "砂嵐が視界を奪う", "emberstorm": "灰と火の粉が吹き荒れる", "clear": "空が、晴れていく"}
+var mus_t := 0.0     # BGM の場面判定の間隔
+var mus_cmb := 0.0   # 戦闘曲を続ける残り秒
+var mus_boss := false
 var traps: Array = []     # 罠 {p, k(F=炎 S=棘 G=毒霧), s, st, fired}
 var decals: Array = []    # 血痕 {p, r, a, s}
 var maoes: Array = []  # 敵の範囲攻撃（隕石・毒液・地割れ）：予告のあと落ちる
@@ -1804,6 +1807,33 @@ func _update_weather(dt: float) -> void:
 		si -= 1
 	if weather:
 		weather.queue_redraw()
+
+## BGM の場面選び（ブラウザ版 musPick）：恐怖イベント > 主 > 戦闘 > 村 / 迷宮
+func _update_music(dt: float) -> void:
+	mus_cmb = maxf(0.0, mus_cmb - dt)
+	mus_t -= dt
+	if mus_t > 0.0 or snd == null:
+		return
+	mus_t = 0.5
+	var m := "dungeon"
+	if blackout_t > 0.0 or not specials.is_empty():
+		m = "horror"
+	else:
+		var bossn: bool = not boss.is_empty() and boss["alive"] and boss["p"].distance_to(ppos) < 14.0 and not _in_village()
+		var near := false
+		if not _in_village():
+			for q in query(ppos, 9.0):
+				near = true
+				break
+		if bossn:
+			mus_cmb = 5.0
+			mus_boss = true
+		elif near:
+			mus_cmb = maxf(mus_cmb, 3.5)
+		if mus_cmb <= 0.0:
+			mus_boss = false
+		m = "boss" if (bossn or (mus_boss and mus_cmb > 0.0)) else ("combat" if mus_cmb > 0.0 else ("village" if (_in_village() and mode == "") else "dungeon"))
+	snd.set_mood(m)
 
 func _update_traps() -> void:
 	var dm := 6.0 + float(area_lvl) * 2.2
@@ -3633,6 +3663,7 @@ func _process(dt: float) -> void:
 	_update_portal(dt)
 	_update_gate(dt)
 	_update_weather(dt)
+	_update_music(dt)
 	_update_train(dt)
 	_update_events(dt)
 	_touch_update()
