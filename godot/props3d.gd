@@ -54,12 +54,17 @@ void fragment(){
 	else if (kind == 6) { col = tint; met = 0.85; rough = 0.45; }
 	else if (kind == 7) { col = vec3(1.0, 0.45, 0.1); em = vec3(1.0, 0.5, 0.15) * 3.2 * flick; rough = 0.6; }
 	else if (kind == 8) { col = tint * (0.55 + 0.7 * fbm(uv * 22.0)); rough = 1.0; }
+	else if (kind == 10) { col = mix(vec3(0.07, 0.035, 0.025), vec3(0.3, 0.11, 0.045), fbm(uv * 6.0)); rough = 0.8; met = 0.3; }
+	else if (kind == 11) { col = vec3(0.4, 0.02, 0.01); em = vec3(1.0, 0.05, 0.02) * (2.6 + 2.2 * flick); rough = 0.4; }
+	else if (kind == 12) { col = vec3(0.05, 0.15, 0.12); em = vec3(0.4, 1.0, 0.8) * (0.9 + 0.9 * flick) * (0.6 + 0.8 * vn(uv * 9.0)); rough = 0.4; }
+	else if (kind == 13) { col = tint * (0.55 + 0.6 * fbm(uv * 14.0)); rough = 0.8; }
+	else if (kind == 14) { col = vec3(0.05, 0.065, 0.06) * (0.6 + 0.9 * fbm(uv * 14.0)); float stk = fbm(vec2(uv.x * 28.0, uv.y * 1.4)); col = mix(col, vec3(0.22, 0.085, 0.04), clamp(stk * 1.5 - 0.8, 0.0, 1.0)); rough = 0.7; met = 0.4; }
 	ALBEDO = col; ROUGHNESS = rough; METALLIC = met; EMISSION = em;
 }
 "
 const KINDS := {"stone": [0, Color(0.42, 0.40, 0.37)], "wood": [1, Color(0.24, 0.15, 0.09)], "wood2": [1, Color(0.13, 0.09, 0.06)], "roof": [2, Color(0.18, 0.105, 0.07)],
 	"dark": [3, Color(0.01, 0.01, 0.01)], "plaster": [4, Color(0.55, 0.5, 0.42)], "soil": [5, Color(0.08, 0.06, 0.045)], "iron": [6, Color(0.05, 0.05, 0.055)],
-	"glow": [7, Color(1, 0.5, 0.1)], "cloth": [8, Color(0.36, 0.3, 0.2)], "bark": [9, Color(0.13, 0.105, 0.085)]}
+	"glow": [7, Color(1, 0.5, 0.1)], "rust": [10, Color(0.2, 0.08, 0.04)], "eye": [11, Color(1, 0.1, 0.05)], "win": [12, Color(0.4, 1, 0.8)], "bone": [13, Color(0.7, 0.68, 0.6)], "trainbody": [14, Color(0.05, 0.065, 0.06)], "cloth": [8, Color(0.36, 0.3, 0.2)], "bark": [9, Color(0.13, 0.105, 0.085)]}
 
 static var _sh: Shader = null
 static var _mats := {}
@@ -110,3 +115,7 @@ static func _skin(n: Node) -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	for c in n.get_children():
 		_skin(c)
+
+static func set_flick(v: float) -> void:
+	for k in _mats:
+		(_mats[k] as ShaderMaterial).set_shader_parameter("flick", v)

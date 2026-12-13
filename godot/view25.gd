@@ -4,7 +4,7 @@ extends Node
 ## 光と影・遠近のあるカメラで見せる。キャラ・敵・技の演出は従来の絵を3Dの座標に合わせて重ねる。
 ## main.iso() / inv_iso() がこのカメラ越しの座標を返すので、2D側の描画は自動的に3Dの上に乗る。
 
-const L := 24.0          # カメラと注視点の距離
+var L := 24.0          # カメラと注視点の距離（最高画質では遠ざけて望遠にし、建物の傾きを抑える）
 const PITCH := 52.0      # 見下ろし角（度）
 const BASE_PX := 45.2    # 注視点付近で1マスが画面で何ピクセルか（従来の斜め見下ろしと同じ）
 
@@ -183,6 +183,11 @@ const Props = preload("res://props3d.gd")
 const P3D := {0: "house0", 1: "house1", 2: "house2", 3: "house3", 5: "house0", 6: "house1", 7: "house2", 8: "house3", 9: "house0", 10: "house1", 12: "house2", 13: "house3",
 	210: "tomb", 212: "tomb", 224: "tree0", 225: "tree1", 226: "tree2", 227: "grave0", 228: "grave1", 229: "grave2", 20: "lamp", 18: "cart", 222: "church", 223: "tower"}
 var props := {}
+var tr_nodes: Array = []
+var tr_static: Array = []
+var tr_light: OmniLight3D = null
+var tr_steam: CPUParticles3D = null
+var tr_key := -1.0
 
 func has_prop(i: int) -> bool:
 	return hq and P3D.has(i) and Props.scene(P3D[i]) != null
@@ -211,10 +216,117 @@ func sync_props() -> void:
 		ent_root.add_child(n)
 		props["%d_%d_%d" % [id, int(wp.x * 10.0), int(wp.y * 10.0)]] = n
 
+func _tr_free() -> void:
+	for n in tr_nodes:
+		n.queue_free()
+	for n in tr_static:
+		n.queue_free()
+	tr_nodes.clear()
+	tr_static.clear()
+	tr_light = null
+	tr_steam = null
+	tr_key = -1.0
+
+func train_ok() -> bool:
+	return hq and Props.scene("loco") != null and Props.scene("coach") != null
+
+## 幽霊列車（SL・客車・無人駅・線路）を3Dモデルで置いて走らせる。赤い目と緑の窓明かりと蒸気で不気味に
+func sync_train(dt: float) -> void:
+	if not train_ok() or main.train.is_empty():
+		if not tr_nodes.is_empty() or not tr_static.is_empty():
+			_tr_free()
+		return
+	var tr: Dictionary = main.train
+	var ax: Vector2 = tr["ax"]
+	var px: Vector2 = tr["px"]
+	var st: Vector2 = tr["st"]
+	var tp := st + px * 1.9
+	var yaw := atan2(-ax.y, ax.x)
+	var tkey: float = st.x * 131.0 + st.y
+	if tr_key != tkey:
+		_tr_free()
+		tr_key = tkey
+		var sn: Node3D = Props.make("station")
+		if sn != null:
+			sn.position = Vector3(st.x, 0.0, st.y)
+			sn.rotation.y = yaw
+			ent_root.add_child(sn)
+			tr_static.append(sn)
+		var sl := OmniLight3D.new()
+		sl.light_color = Color(0.5, 1.0, 0.8)
+		sl.light_energy = 1.6
+		sl.omni_range = 7.0
+		sl.position = Vector3(st.x - ax.x * 2.6, 2.0, st.y - ax.y * 2.6)
+		ent_root.add_child(sl)
+		tr_static.append(sl)
+		for k in range(-13, 14):
+			var tn: Node3D = Props.make("track")
+			if tn == null:
+				break
+			var m := tp + ax * float(k * 2)
+			tn.position = Vector3(m.x, 0.0, m.y)
+			tn.rotation.y = yaw
+			ent_root.add_child(tn)
+			tr_static.append(tn)
+		for i in 4:
+			var cn: Node3D = Props.make("loco" if i == 0 else "coach")
+			if cn == null:
+				continue
+			if i == 0:
+				cn.scale = Vector3.ONE * 0.8
+			cn.rotation.y = yaw
+			cn.visible = false
+			ent_root.add_child(cn)
+			tr_nodes.append(cn)
+		tr_light = OmniLight3D.new()
+		tr_light.light_color = Color(0.6, 1.0, 0.75)
+		tr_light.light_energy = 2.4
+		tr_light.omni_range = 6.5
+		ent_root.add_child(tr_light)
+		tr_steam = CPUParticles3D.new()
+		tr_steam.amount = 36
+		tr_steam.lifetime = 2.2
+		tr_steam.direction = Vector3(0, 1, 0)
+		tr_steam.spread = 18.0
+		tr_steam.initial_velocity_min = 0.7
+		tr_steam.initial_velocity_max = 1.5
+		tr_steam.gravity = Vector3(0, 0.25, 0)
+		tr_steam.scale_amount_min = 0.5
+		tr_steam.scale_amount_max = 1.1
+		var qm := SphereMesh.new()
+		qm.radius = 0.22
+		qm.height = 0.44
+		var sm := StandardMaterial3D.new()
+		sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		sm.albedo_color = Color(0.7, 0.8, 0.78, 0.22)
+		sm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		qm.material = sm
+		tr_steam.mesh = qm
+		ent_root.add_child(tr_steam)
+	var s: float = tr["s"]
+	var vis := s > -900.0
+	for i in tr_nodes.size():
+		var c: Vector2 = tp + ax * (s - float(i) * 2.3)
+		tr_nodes[i].visible = vis
+		tr_nodes[i].position = Vector3(c.x, 0.0, c.y)
+	if tr_light != null:
+		tr_light.visible = vis
+		var h := tp + ax * s
+		tr_light.position = Vector3(h.x, 1.8, h.y)
+	if tr_steam != null:
+		tr_steam.emitting = vis
+		var h2 := tp + ax * (s + 0.6)
+		tr_steam.position = Vector3(h2.x, 1.9, h2.y)
+	Props.set_flick(0.5 + 0.5 * sin(main.t_total * 9.0) * sin(main.t_total * 3.7))
+
 func set_hq(on: bool) -> void:
 	if on == hq:
 		return
 	hq = on
+	L = 56.0 if on else 24.0
+	sun.directional_shadow_max_distance = 80.0 if on else 42.0
+	cam3.far = 260.0 if on else 140.0
 	ent_root.visible = on
 	sub.msaa_3d = Viewport.MSAA_4X if on else Viewport.MSAA_2X
 	if not on:
@@ -224,6 +336,7 @@ func set_hq(on: bool) -> void:
 		for k in props:
 			props[k].queue_free()
 		props.clear()
+		_tr_free()
 
 func _yaw_screen(face: float) -> float:
 	var a := cos(face) / 32.0
@@ -262,6 +375,7 @@ func _put(e: Dictionary, pos: Vector2, yaw: float, y: float, mv: bool, sw: float
 
 func sync_entities(dt: float) -> void:
 	sync_props()
+	sync_train(dt)
 	for k in rigs:
 		rigs[k]["used"] = false
 	var cls: String = main.cls

@@ -903,11 +903,12 @@ func _ready() -> void:
 		enter_special(test_ui)
 		ppos = Vector2(20.5, 20.5)
 	elif test_ui == "train" or test_ui == "train2":
-		ppos = boss_c
+		ppos = boss_c + Vector2(0, 4)
 		train_last = -999.0
 		train_start()
 		if not train.is_empty():
 			train["t"] = 19.0 if test_ui == "train" else 25.0
+			ppos = Vector2(train["st"]) + Vector2(train["px"]) * -3.5 + Vector2(train["ax"]) * 1.0
 	elif test_ui == "char":
 		plvl = 14
 		stat_pts = 10
@@ -7066,6 +7067,23 @@ func _quad(n: Node2D, a: Vector2, b: Vector2, c2: Vector2, d: Vector2, col: Colo
 	n.draw_polyline(PackedVector2Array([a, b, c2, d, a]), Color(0, 0, 0, col.a * 0.7), 1.0)
 
 func _draw_train(n: Node2D) -> void:
+	if hq_on and v25 != null and v25.train_ok():
+		# 最高画質：列車・駅・線路は3Dモデル。ここでは文字の案内だけ描く
+		var t3: float = train["t"]
+		var arr3: float = train["arr"]
+		var bm3 := iso(train["st"])
+		var fnt3 := ThemeDB.fallback_font
+		if t3 < arr3:
+			var lf := int(ceil(arr3 - t3))
+			n.draw_string_outline(fnt3, bm3 + Vector2(-80, -104), "幽霊列車まで %d秒" % lf, HORIZONTAL_ALIGNMENT_CENTER, 160, 15, 3, Color(0, 0, 0, 0.85))
+			n.draw_string(fnt3, bm3 + Vector2(-80, -104), "幽霊列車まで %d秒" % lf, HORIZONTAL_ALIGNMENT_CENTER, 160, 15, Color(1.0, 0.7, 0.5) if lf <= 8 else Color(0.6, 1.0, 0.82))
+		elif t3 < arr3 + 8.0:
+			n.draw_string_outline(fnt3, bm3 + Vector2(-80, -104), "乗車できる！ 近づけ", HORIZONTAL_ALIGNMENT_CENTER, 160, 16, 3, Color(0, 0, 0, 0.85))
+			n.draw_string(fnt3, bm3 + Vector2(-80, -104), "乗車できる！ 近づけ", HORIZONTAL_ALIGNMENT_CENTER, 160, 16, Color(1.0, 0.9, 0.4))
+		return
+	_draw_train2d(n)
+
+func _draw_train2d(n: Node2D) -> void:
 	var t: float = train["t"]
 	var arr: float = train["arr"]
 	var st: Vector2 = train["st"]
