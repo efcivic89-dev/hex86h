@@ -6820,6 +6820,19 @@ func draw_fx(n: Node2D) -> void:
 				glow(n, pc + back * float(k) * 1.8 + sj, 4.5 - float(k) * 0.5, col.lerp(Color(1, 1, 1), 0.5), 0.8 - float(k) * 0.1)
 			glow(n, pc, 32.0, col, 0.18)
 			glow(n, pc, 9.0, Color(1, 1, 1), 0.95)
+	if not boss.is_empty() and boss["alive"] and float(boss["tele"]) > 0.0:
+		# ボスが技を溜める：赤黒い気がうねり、足元から怨霊のような煙が立ちのぼる
+		var bcn: Vector2 = iso(boss["p"])
+		var bpu: float = 0.5 + 0.5 * sin(t_total * 18.0)
+		glow(n, bcn + Vector2(0, -90), 170.0, Color(1.0, 0.1, 0.05), 0.18 + 0.16 * bpu)
+		glow(n, bcn + Vector2(0, -150), 60.0, Color(1.0, 0.25, 0.1), 0.25 + 0.2 * bpu)
+		for k in 14:
+			var ph3: float = fposmod(t_total * 0.9 + float(k) * 0.071, 1.0)
+			var an3: float = float(k) * 2.399 + t_total * 0.8
+			var rr3: float = 60.0 * (1.0 - ph3 * 0.5)
+			glow(n, bcn + Vector2(cos(an3) * rr3, sin(an3) * rr3 * 0.45 - ph3 * 220.0), 16.0 * (1.0 - ph3 * 0.6), Color(0.9, 0.12, 0.1), 0.65 * (1.0 - ph3))
+		for k in 2:
+			glow(n, bcn + Vector2(-15.0 + 30.0 * float(k), -168.0), 11.0, Color(1.0, 0.2, 0.1), 0.9)
 	for pr in eprojs:
 		var ep: Vector2 = iso(pr["p"]) + Vector2(0, -22)
 		var pel: String = String(pr.get("el", "phys"))
