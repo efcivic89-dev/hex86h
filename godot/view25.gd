@@ -1,0 +1,486 @@
+extends Node
+## 2.5Dモード（試験版）
+## ゲームの中身（座標・当たり判定・敵・技）はそのままに、地面・壁・木を本物の3Dで描き、
+## 光と影・遠近のあるカメラで見せる。キャラ・敵・技の演出は従来の絵を3Dの座標に合わせて重ねる。
+## main.iso() / inv_iso() がこのカメラ越しの座標を返すので、2D側の描画は自動的に3Dの上に乗る。
+
+const L := 24.0          # カメラと注視点の距離
+const PITCH := 52.0      # 見下ろし角（度）
+const BASE_PX := 45.2    # 注視点付近で1マスが画面で何ピクセルか（従来の斜め見下ろしと同じ）
+
+var main
+var layer: CanvasLayer
+var tex: TextureRect
+var sub: SubViewport
+var root: Node3D
+var cam3: Camera3D
+var sun: DirectionalLight3D
+var env: Environment
+var geo: Node3D
+var lamps: Array = []
+var foc := Vector2.ZERO
+var k := 1.0                  # 画面(論理座標)/サブビューポートの比
+var key := ""
+var expl_img: Image
+var expl_tex: ImageTexture
+var expl_t := 0.0
+var floor_mat: ShaderMaterial
+var wall_mat: ShaderMaterial
+var tree_mat: StandardMaterial3D
+var noise_tex: NoiseTexture2D
+var ready_ok := false
+
+const GROUND_SHADER := "
+shader_type spatial;
+render_mode cull_disabled;
+uniform sampler2D noise : repeat_enable, filter_linear_mipmap;
+uniform sampler2D expl : repeat_disable, filter_linear;
+uniform vec2 msz = vec2(120.0, 120.0);
+uniform float grid = 0.0;
+uniform float wet = 0.0;
+varying vec3 wp;
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	float n = texture(noise, wp.xz * 0.16).r;
+	float n2 = texture(noise, wp.xz * 0.61).r;
+	float n3 = texture(noise, wp.xz * 2.3).r;
+	vec3 c = COLOR.rgb * (0.55 + 0.9 * n) * (0.8 + 0.4 * n2) * (0.9 + 0.2 * n3);
+	vec2 g = abs(fract(wp.xz) - 0.5);
+	float e = smoothstep(0.44, 0.5, max(g.x, g.y));
+	c *= 1.0 - e * grid;
+	float vis = texture(expl, wp.xz / msz).r;
+	ALBEDO = c * vis;
+	ROUGHNESS = mix(0.95, 0.35, wet * n2);
+	SPECULAR = 0.25;
+}
+"
+
+const WALL_SHADER := "
+shader_type spatial;
+render_mode cull_back;
+uniform sampler2D noise : repeat_enable, filter_linear_mipmap;
+uniform sampler2D expl : repeat_disable, filter_linear;
+uniform vec2 msz = vec2(120.0, 120.0);
+varying vec3 wp;
+varying vec3 wn;
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz); }
+void fragment() {
+	float n = texture(noise, wp.xz * 0.3 + wp.y * 0.2).r;
+	float n2 = texture(noise, vec2(wp.x + wp.z, wp.y) * 0.9).r;
+	vec3 c = COLOR.rgb * (0.6 + 0.8 * n) * (0.85 + 0.3 * n2);
+	if (abs(wn.y) < 0.5) {
+		float h = abs(wn.z) > 0.5 ? wp.x : wp.z;
+		float row = floor(wp.y * 3.2);
+		float u = fract((h + mod(row, 2.0) * 0.5) * 1.3);
+		float seam = max(smoothstep(0.93, 1.0, u), smoothstep(0.07, 0.0, u));
+		float ry = fract(wp.y * 3.2);
+		float seam2 = max(smoothstep(0.92, 1.0, ry), smoothstep(0.08, 0.0, ry));
+		c *= 1.0 - 0.55 * max(seam, seam2);
+		c *= 0.55 + 0.45 * smoothstep(0.0, 1.6, wp.y);
+	}
+	float vis = texture(expl, (wp.xz + wn.xz * 0.2) / msz).r;
+	ALBEDO = c * vis;
+	ROUGHNESS = 0.9;
+}
+"
+
+func setup(m) -> void:
+	main = m
+	layer = CanvasLayer.new()
+	layer.layer = -10
+	add_child(layer)
+	tex = TextureRect.new()
+	tex.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tex.stretch_mode = TextureRect.STRETCH_SCALE
+	tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	layer.add_child(tex)
+	sub = SubViewport.new()
+	sub.size = Vector2i(1280, 720)
+	sub.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	sub.transparent_bg = false
+	sub.msaa_3d = Viewport.MSAA_2X
+	add_child(sub)
+	tex.texture = sub.get_texture()
+	root = Node3D.new()
+	sub.add_child(root)
+	cam3 = Camera3D.new()
+	cam3.near = 1.0
+	cam3.far = 140.0
+	cam3.keep_aspect = Camera3D.KEEP_HEIGHT
+	root.add_child(cam3)
+	cam3.current = true
+	sun = DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-58.0, 135.0, 0.0)
+	sun.shadow_enabled = not main.touch_mode
+	sun.directional_shadow_max_distance = 42.0
+	sun.shadow_blur = 1.6
+	root.add_child(sun)
+	var we := WorldEnvironment.new()
+	env = Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0, 0, 0)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.2, 0.22, 0.3)
+	env.ambient_light_energy = 0.7
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.05, 0.06, 0.09)
+	env.fog_density = 0.012
+	we.environment = env
+	root.add_child(we)
+	for i in 8:
+		var o := OmniLight3D.new()
+		o.omni_range = 7.5
+		o.omni_attenuation = 1.4
+		o.light_energy = 0.0
+		root.add_child(o)
+		lamps.append(o)
+	var nz := FastNoiseLite.new()
+	nz.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	nz.frequency = 0.04
+	nz.fractal_octaves = 4
+	noise_tex = NoiseTexture2D.new()
+	noise_tex.noise = nz
+	noise_tex.seamless = true
+	noise_tex.width = 256
+	noise_tex.height = 256
+	var fs := Shader.new()
+	fs.code = GROUND_SHADER
+	floor_mat = ShaderMaterial.new()
+	floor_mat.shader = fs
+	floor_mat.set_shader_parameter("noise", noise_tex)
+	var ws := Shader.new()
+	ws.code = WALL_SHADER
+	wall_mat = ShaderMaterial.new()
+	wall_mat.shader = ws
+	wall_mat.set_shader_parameter("noise", noise_tex)
+	tree_mat = StandardMaterial3D.new()
+	tree_mat.vertex_color_use_as_albedo = true
+	tree_mat.roughness = 1.0
+	expl_img = Image.create(120, 120, false, Image.FORMAT_L8)
+	expl_tex = ImageTexture.create_from_image(expl_img)
+	floor_mat.set_shader_parameter("expl", expl_tex)
+	wall_mat.set_shader_parameter("expl", expl_tex)
+	ready_ok = true
+
+func set_on(on: bool) -> void:
+	layer.visible = on
+	sub.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
+	cam3.current = on
+	if on:
+		key = ""
+		foc = main.ppos
+
+## 画面の大きさとカメラ位置を毎フレーム合わせる
+func update(dt: float) -> void:
+	if not ready_ok:
+		return
+	var vs: Vector2 = main.get_viewport().get_visible_rect().size
+	var win := Vector2(main.get_window().size)
+	var sc: float = maxf(0.5, win.x / maxf(1.0, vs.x))
+	var want := Vector2i(int(vs.x * sc), int(vs.y * sc))
+	if sub.size != want:
+		sub.size = want
+	k = vs.x / float(want.x)
+	var zoom: float = main.cam.zoom.x
+	# 注視点を滑らかに追う
+	if foc.distance_to(main.ppos) > 14.0:
+		foc = main.ppos
+	else:
+		foc = foc.lerp(main.ppos, 1.0 - exp(-9.0 * dt))
+	var f3 := Vector3(foc.x, 0.0, foc.y)
+	var hd: float = L * cos(deg_to_rad(PITCH)) / sqrt(2.0)
+	var hh: float = L * sin(deg_to_rad(PITCH))
+	cam3.look_at_from_position(f3 + Vector3(hd, hh, hd) + Vector3(0, 0.6, 0), f3 + Vector3(0, 0.6, 0), Vector3.UP)
+	# 1マス=BASE_PX*zoom ピクセル（論理座標）になる縦画角
+	var ppu: float = BASE_PX * zoom
+	var tanh: float = vs.y / (2.0 * L * ppu)
+	cam3.fov = rad_to_deg(2.0 * atan(tanh))
+	_ensure_geo()
+	_update_light(dt)
+	expl_t -= dt
+	if expl_t <= 0.0:
+		expl_t = 0.35
+		_upload_expl()
+
+func proj(p: Vector2) -> Vector2:
+	var vs: Vector2 = main.get_viewport().get_visible_rect().size
+	var s := cam3.unproject_position(Vector3(p.x, 0.0, p.y)) * k
+	var z: float = main.cam.zoom.x
+	var c := vs * 0.5
+	return c + (s - c) / z
+
+func unproj(s: Vector2) -> Vector2:
+	var vs: Vector2 = main.get_viewport().get_visible_rect().size
+	var z: float = main.cam.zoom.x
+	var c := vs * 0.5
+	var scr := (c + (s - c) * z) / k
+	var o := cam3.project_ray_origin(scr)
+	var d := cam3.project_ray_normal(scr)
+	if absf(d.y) < 0.0001:
+		return main.ppos
+	var t := -o.y / d.y
+	var q := o + d * t
+	return Vector2(q.x, q.z)
+
+func _upload_expl() -> void:
+	if main.expl.size() != 120 * 120:
+		return
+	var b := PackedByteArray()
+	b.resize(120 * 120)
+	for i in b.size():
+		b[i] = 255 if main.expl[i] != 0 else 0
+	expl_img.set_data(120, 120, false, Image.FORMAT_L8, b)
+	expl_tex.update(expl_img)
+
+func _update_light(dt: float) -> void:
+	var nf: float = main.tod_nf if main._outdoor() else 0.0
+	var dusk: float = main.tod_dusk if main._outdoor() else 0.0
+	var day := Color(1.0, 0.93, 0.78)
+	var night := Color(0.45, 0.55, 0.9)
+	if main.tod_blood and nf > 0.4:
+		night = Color(0.9, 0.25, 0.2)
+	var out: bool = main.OUT_FLOORS.has(main.floor_no) and main.mode == ""
+	var amb: Array = main.AMB[main.floor_no - 1]
+	if out:
+		sun.light_color = day.lerp(night, nf).lerp(Color(1.0, 0.55, 0.3), clampf(dusk, 0.0, 1.0) * 0.6)
+		sun.light_energy = lerpf(0.9, 0.28, nf)
+		env.ambient_light_color = Color(0.45, 0.5, 0.6).lerp(Color(0.12, 0.15, 0.3), nf)
+		env.ambient_light_energy = lerpf(0.75, 0.55, nf)
+		env.fog_light_color = Color(0.25, 0.28, 0.32).lerp(Color(0.03, 0.04, 0.08), nf)
+		env.fog_density = lerpf(0.008, 0.014, nf)
+	else:
+		sun.light_color = Color(0.5, 0.55, 0.8)
+		sun.light_energy = 0.18
+		env.ambient_light_color = Color(float(amb[0]) / 255.0, float(amb[1]) / 255.0, float(amb[2]) / 255.0) * 2.5 + Color(0.05, 0.05, 0.08)
+		env.ambient_light_energy = 0.7
+		env.fog_light_color = Color(0.02, 0.02, 0.03)
+		env.fog_density = 0.015
+	if main._in_village() and main.mode == "":
+		sun.light_color = Color(0.45, 0.55, 0.95)
+		sun.light_energy = 0.3
+		env.ambient_light_color = Color(0.1, 0.13, 0.25)
+		env.ambient_light_energy = 0.7
+	# 光源：自分のランタン＋近くの松明・街灯
+	var pl: OmniLight3D = lamps[0]
+	pl.position = Vector3(main.ppos.x, 2.4, main.ppos.y)
+	pl.light_color = Color(1.0, 0.82, 0.55)
+	pl.light_energy = 2.6 + 0.12 * sin(main.t_total * 9.0)
+	pl.omni_range = 9.0
+	var cand: Array = []
+	for t in main.torches:
+		var tv: Vector2 = t
+		var d := tv.distance_to(main.ppos)
+		if d < 18.0:
+			cand.append([d, tv, Color(1.0, 0.62, 0.3), 2.4, 7.5])
+	if main.mode == "":
+		for vl in main.vil_lights:
+			var vp: Vector2 = vl[0]
+			var d2 := vp.distance_to(main.ppos)
+			if d2 < 22.0:
+				var vc: Color = vl[2]
+				cand.append([d2, vp, Color(vc.r, vc.g, vc.b), 1.4, 6.0])
+	cand.sort_custom(func(a, b): return a[0] < b[0])
+	for i in range(1, lamps.size()):
+		var o: OmniLight3D = lamps[i]
+		if i - 1 < cand.size():
+			var c: Array = cand[i - 1]
+			var pp: Vector2 = c[1]
+			o.position = Vector3(pp.x, 1.9, pp.y)
+			o.light_color = c[2]
+			o.light_energy = float(c[3]) * (0.85 + 0.15 * sin(main.t_total * 10.0 + pp.x * 3.0))
+			o.omni_range = float(c[4])
+		else:
+			o.light_energy = 0.0
+
+func _ensure_geo() -> void:
+	var nk := "%d:%s:%d" % [main.floor_no, main.mode, main.map_serial]
+	if nk == key:
+		return
+	key = nk
+	if geo != null:
+		geo.queue_free()
+	geo = Node3D.new()
+	root.add_child(geo)
+	_build_geo()
+
+func _hash(x: int, y: int) -> float:
+	var h := (x * 73856093) ^ (y * 19349663)
+	h = (h ^ (h >> 13)) * 1274126177
+	return float(absi(h) % 10000) / 10000.0
+
+func _floor_col() -> Color:
+	var f: int = main.floor_no
+	if main._in_village() and main.mode == "":
+		return Color(0.13, 0.2, 0.1)
+	if main.mode == "cave":
+		return Color(0.2, 0.17, 0.14)
+	var tb := {1: Color(0.15, 0.22, 0.11), 2: Color(0.17, 0.19, 0.13), 4: Color(0.62, 0.48, 0.28), 7: Color(0.16, 0.19, 0.12), 8: Color(0.2, 0.18, 0.15),
+		10: Color(0.78, 0.84, 0.9), 11: Color(0.72, 0.78, 0.86), 13: Color(0.2, 0.1, 0.08), 16: Color(0.18, 0.18, 0.2)}
+	return tb.get(f, Color(0.42, 0.37, 0.33))
+
+func _build_geo() -> void:
+	var MW: int = main.MW
+	var MH: int = main.MH
+	var map: PackedByteArray = main.map
+	var out: bool = main.OUT_FLOORS.has(main.floor_no) and main.mode != "cave"
+	var base := _floor_col()
+	# --- 床 ---
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for y in MH:
+		for x in MW:
+			if map[y * MW + x] != 1:
+				continue
+			var v := 0.9 + 0.2 * _hash(x, y)
+			st.set_color(Color(base.r * v, base.g * v, base.b * v))
+			st.set_normal(Vector3.UP)
+			var a := Vector3(x, 0, y)
+			var b := Vector3(x + 1, 0, y)
+			var c := Vector3(x + 1, 0, y + 1)
+			var d := Vector3(x, 0, y + 1)
+			for p in [a, b, c, a, c, d]:
+				st.set_normal(Vector3.UP)
+				st.set_color(Color(base.r * v, base.g * v, base.b * v))
+				st.add_vertex(p)
+	var fmesh := st.commit()
+	var fmi := MeshInstance3D.new()
+	fmi.mesh = fmesh
+	floor_mat.set_shader_parameter("grid", 0.0 if out else 0.5)
+	floor_mat.set_shader_parameter("wet", 0.0 if out else 0.6)
+	fmi.material_override = floor_mat
+	fmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	geo.add_child(fmi)
+	# --- 壁（屋内）/ 木（屋外）---
+	var wcol := Color(0.34, 0.3, 0.27)
+	if main.mode == "cave":
+		wcol = Color(0.3, 0.24, 0.18)
+	var near := PackedByteArray()
+	near.resize(MW * MH)
+	for y in MH:
+		for x in MW:
+			if map[y * MW + x] == 1:
+				continue
+			var nr := 0
+			for oy in range(-1, 2):
+				for ox in range(-1, 2):
+					var nx := x + ox
+					var ny := y + oy
+					if nx >= 0 and ny >= 0 and nx < MW and ny < MH and map[ny * MW + nx] == 1:
+						nr = 1
+			near[y * MW + x] = nr
+	if out:
+		_build_trees(near, base)
+	else:
+		var ws := SurfaceTool.new()
+		ws.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var H := 2.3
+		for y in MH:
+			for x in MW:
+				if near[y * MW + x] == 0:
+					continue
+				var v := 0.85 + 0.3 * _hash(x + 5, y + 9)
+				var col := Color(wcol.r * v, wcol.g * v, wcol.b * v)
+				# 天面
+				_quad3(ws, Vector3(x, H, y), Vector3(x + 1, H, y), Vector3(x + 1, H, y + 1), Vector3(x, H, y + 1), Vector3.UP, col * 0.6)
+				# 側面（床に面した所だけ）
+				var dirs := [[0, -1], [1, 0], [0, 1], [-1, 0]]
+				for dd in dirs:
+					var nx2: int = x + int(dd[0])
+					var ny2: int = y + int(dd[1])
+					if nx2 < 0 or ny2 < 0 or nx2 >= MW or ny2 >= MH or map[ny2 * MW + nx2] != 1:
+						continue
+					var nrm := Vector3(dd[0], 0, dd[1])
+					if dd[1] == -1:
+						_quad3(ws, Vector3(x, 0, y), Vector3(x + 1, 0, y), Vector3(x + 1, H, y), Vector3(x, H, y), nrm, col)
+					elif dd[0] == 1:
+						_quad3(ws, Vector3(x + 1, 0, y), Vector3(x + 1, 0, y + 1), Vector3(x + 1, H, y + 1), Vector3(x + 1, H, y), nrm, col)
+					elif dd[1] == 1:
+						_quad3(ws, Vector3(x + 1, 0, y + 1), Vector3(x, 0, y + 1), Vector3(x, H, y + 1), Vector3(x + 1, H, y + 1), nrm, col)
+					else:
+						_quad3(ws, Vector3(x, 0, y + 1), Vector3(x, 0, y), Vector3(x, H, y), Vector3(x, H, y + 1), nrm, col)
+		var wm := ws.commit()
+		var wmi := MeshInstance3D.new()
+		wmi.mesh = wm
+		wmi.material_override = wall_mat
+		geo.add_child(wmi)
+
+func _quad3(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3, col: Color) -> void:
+	for p in [a, b, c, a, c, d]:
+		st.set_normal(n)
+		st.set_color(col)
+		st.add_vertex(p)
+
+func _build_trees(near: PackedByteArray, base: Color) -> void:
+	var MW: int = main.MW
+	var MH: int = main.MH
+	var map: PackedByteArray = main.map
+	# 松の木のメッシュ（幹＋三段の円錐）
+	var tm := SurfaceTool.new()
+	tm.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var trunk := Color(0.2, 0.13, 0.08)
+	_cone(tm, Vector3(0, 0, 0), 0.13, 0.12, 0.8, trunk, 6)
+	var leaf := Color(0.55, 0.75, 0.5)
+	_cone(tm, Vector3(0, 0.5, 0), 0.95, 0.05, 1.1, leaf * 0.85, 9)
+	_cone(tm, Vector3(0, 1.1, 0), 0.75, 0.04, 1.0, leaf, 9)
+	_cone(tm, Vector3(0, 1.65, 0), 0.52, 0.02, 0.95, leaf * 1.15, 9)
+	var mesh := tm.commit()
+	var insts: Array = []
+	var density := 0.78
+	for y in MH:
+		for x in MW:
+			if map[y * MW + x] == 1:
+				continue
+			# 歩ける場所からの近さで密度を変える
+			var nr := int(near[y * MW + x])
+			var far := false
+			if nr == 0:
+				# 2〜4マス先まで見て、近ければ疎らに植える
+				for oy in range(-4, 5, 2):
+					for ox in range(-4, 5, 2):
+						var nx := x + ox
+						var ny := y + oy
+						if nx >= 0 and ny >= 0 and nx < MW and ny < MH and map[ny * MW + nx] == 1:
+							far = true
+				if not far:
+					continue
+			var h := _hash(x, y)
+			if h > (density if nr == 1 else 0.35):
+				continue
+			var jx := (_hash(x + 11, y) - 0.5) * 0.8
+			var jy := (_hash(x, y + 17) - 0.5) * 0.8
+			var sc := 0.62 + 0.5 * _hash(x + 3, y + 7)
+			insts.append([Vector3(x + 0.5 + jx, 0.0, y + 0.5 + jy), sc, _hash(x + 31, y + 5)])
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = mesh
+	mm.instance_count = insts.size()
+	for i in insts.size():
+		var it: Array = insts[i]
+		var sc2: float = it[1]
+		var bs := Basis(Vector3.UP, float(it[2]) * TAU).scaled(Vector3(sc2, sc2 * (0.9 + 0.4 * float(it[2])), sc2))
+		mm.set_instance_transform(i, Transform3D(bs, it[0]))
+		var tint := 0.55 + 0.5 * float(it[2])
+		mm.set_instance_color(i, Color(0.2 * tint + base.r * 0.1, 0.34 * tint, 0.17 * tint + base.b * 0.1))
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = tree_mat
+	geo.add_child(mi)
+
+func _cone(st: SurfaceTool, pos: Vector3, r0: float, r1: float, h: float, col: Color, seg: int) -> void:
+	for i in seg:
+		var a0 := float(i) / float(seg) * TAU
+		var a1 := float(i + 1) / float(seg) * TAU
+		var p0 := pos + Vector3(cos(a0) * r0, 0, sin(a0) * r0)
+		var p1 := pos + Vector3(cos(a1) * r0, 0, sin(a1) * r0)
+		var t0 := pos + Vector3(cos(a0) * r1, h, sin(a0) * r1)
+		var t1 := pos + Vector3(cos(a1) * r1, h, sin(a1) * r1)
+		var n := Vector3(cos((a0 + a1) * 0.5), 0.45, sin((a0 + a1) * 0.5)).normalized()
+		var shade := 0.7 + 0.3 * (n.x * 0.5 + n.z * 0.3 + 0.5)
+		var cc := Color(col.r * shade, col.g * shade, col.b * shade)
+		for p in [p0, p1, t1, p0, t1, t0]:
+			st.set_normal(n)
+			st.set_color(cc)
+			st.add_vertex(p)

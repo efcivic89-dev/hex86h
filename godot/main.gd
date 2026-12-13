@@ -439,7 +439,7 @@ const AC_LV := [3, 5, 7, 10, 15]
 const AC_L := [["#ペット「ともしび」"], ["pet", "ペットを有効にする", "t"], ["prng", "拾う範囲（マス）", "s"], ["eqonly", "今装備できる物だけ拾う", "t"],
 	["#拾う物（ペット・オート共通）"], ["pk_gold", "金貨", "t"], ["goldMin", "金貨は最低額以上", "c"], ["pk_pot", "ポーション", "t"], ["pk_normal", "通常（白）装備", "t"], ["pk_magic", "魔法（青）装備", "t"],
 	["pk_rare", "レア（黄）装備", "t"], ["pk_unique", "ユニーク", "t"], ["pk_set", "セット", "t"], ["pk_elite", "エリート", "t"], ["pk_class", "職業専用", "t"]]
-const AC_R := [["#自動整理（約3秒ごと）"], ["always", "オート中以外も自動整理する", "t"], ["equip", "良い装備を拾ったら自動で交換", "t"], ["autopts", "オート中は能力・技を自動で振る", "t"], ["autoskill", "オート中は覚えた技を自動で使い分ける", "t"], ["sell", "弱い装備を自動売却", "t"],
+const AC_R := [["#自動整理（約3秒ごと）"], ["always", "オート中以外も自動整理する", "t"], ["equip", "良い装備を拾ったら自動で交換", "t"], ["v25", "画面：2.5Dモード（試験版・PC向け）", "t"], ["autopts", "オート中は能力・技を自動で振る", "t"], ["autoskill", "オート中は覚えた技を自動で使い分ける", "t"], ["sell", "弱い装備を自動売却", "t"],
 	["stash", "セット以上は倉庫へ", "t"], ["#自動売却の対象（弱い物だけ）"], ["sellN", "白（通常）", "t"], ["sellM", "青（魔法）", "t"], ["sellR", "黄（レア）", "t"], ["sellAllN", "白は全部売る", "t"], ["sellLv", "弱い基準（装備Lvが −n 以下）", "c"]]
 var auto_mode := 0          # 0=OFF 1=戦闘のみ 2=ボス直攻略 3=オール攻略
 const AUTO_N := ["OFF", "戦闘のみ", "ボス直攻略", "オール攻略"]
@@ -520,10 +520,33 @@ var st_page := 0
 var sold: Array = []     # 買い戻し（売った品 最大30個・48時間）[{it, p, t}]
 var shop_bb := false     # 店の一覧を買い戻しに切替
 
+var v25 = null
+var v25_on := false
+var v25_test := false
+var map_serial := 0
+
+func _set_v25(on: bool) -> void:
+	if on and v25 == null:
+		v25 = preload("res://view25.gd").new()
+		add_child(v25)
+		v25.setup(self)
+	v25_on = on
+	if v25:
+		v25.set_on(on)
+	cam.position_smoothing_enabled = not on
+	if floor_layer:
+		floor_layer.visible = not on
+	if wall_layer:
+		wall_layer.visible = not on
+
 func iso(p: Vector2) -> Vector2:
+	if v25_on:
+		return v25.proj(p)
 	return Vector2((p.x - p.y) * TW * 0.5, (p.x + p.y) * TH * 0.5)
 
 func inv_iso(s: Vector2) -> Vector2:
+	if v25_on:
+		return v25.unproj(s)
 	var a := s.x / (TW * 0.5)
 	var b := s.y / (TH * 0.5)
 	return Vector2((a + b) * 0.5, (b - a) * 0.5)
@@ -569,6 +592,8 @@ func _ready() -> void:
 			test_ev = a.substr(5)
 		elif a.begins_with("--auto="):
 			auto_mode = int(a.substr(7))
+		elif a == "--v25":
+			v25_test = true
 		elif a.begins_with("--tod="):
 			tod_t = float(a.substr(6)) * TOD_CYCLE
 			tod_nf = 1.0 if float(a.substr(6)) > 0.7 else 0.0
@@ -3825,6 +3850,7 @@ func _tile_atlas() -> Texture2D:
 	return t
 
 func _build_floor() -> void:
+	map_serial += 1
 	_build_minimap_tex()
 	if floor_layer:
 		floor_layer.queue_free()
@@ -5393,7 +5419,7 @@ func _process(dt: float) -> void:
 		if Input.is_key_pressed(KEY_UP): kd.y -= 1.0
 		if Input.is_key_pressed(KEY_DOWN): kd.y += 1.0
 	if kd != Vector2.ZERO:
-		var wd := inv_iso(kd.normalized() * 80.0)
+		var wd := inv_iso(iso(ppos) + kd.normalized() * 80.0) - ppos
 		if wd.length() > 0.001:
 			ptarget = ppos + wd.normalized() * 2.2
 			moving = true
@@ -5420,6 +5446,10 @@ func _process(dt: float) -> void:
 	_update_gate(dt)
 	_update_weather(dt)
 	_update_tod(dt)
+	if bool(acfg.get("v25", false)) != v25_on and not v25_test:
+		_set_v25(bool(acfg.get("v25", false)))
+	if v25_test and not v25_on:
+		_set_v25(true)
 	_update_ills(dt)
 	_update_ev5(dt)
 	_update_ev4(dt)
@@ -5441,7 +5471,15 @@ func _process(dt: float) -> void:
 	_update_mercs(dt)
 	_update_pet(dt)
 	_update_auto_manage(dt)
-	cam.position = iso(ppos) + Vector2(0, -16)
+	if v25_on:
+		v25.update(dt)
+		cam.position = get_viewport().get_visible_rect().size * 0.5
+		if floor_layer and floor_layer.visible:
+			floor_layer.visible = false
+		if wall_layer and wall_layer.visible:
+			wall_layer.visible = false
+	else:
+		cam.position = iso(ppos) + Vector2(0, -16)
 	hud.queue_redraw()
 	if minimap:
 		minimap.queue_redraw()
@@ -6877,7 +6915,7 @@ func _update_dark(dt: float) -> void:
 		# 村は死に絶えた夜：暗く冷たい青緑の闇にする
 		a = minf(0.93, a + 0.1)
 		dark_mat.set_shader_parameter("amb", Vector3(0.03, 0.045, 0.075))
-	dark_mat.set_shader_parameter("a", a * dark_k)
+	dark_mat.set_shader_parameter("a", a * dark_k * (0.5 if v25_on else 1.0))
 	dark_mat.set_shader_parameter("n", n)
 	dark_mat.set_shader_parameter("lp", lp)
 	dark_mat.set_shader_parameter("lc", lc)
