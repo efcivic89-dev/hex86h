@@ -527,12 +527,12 @@ var grade_mat: ShaderMaterial
 var set_open := false
 var set_tab := 0
 const SET_PATH := "user://settings.json"
-var gs := {"v25": false, "bright": 1.0, "dark": 1.0, "bloom": 1.0, "shadow": true, "res3d": 1.0, "shake": 1.0, "fps": 0,
+var gs := {"vmode": 0, "bright": 1.0, "dark": 1.0, "bloom": 1.0, "shadow": true, "res3d": 1.0, "shake": 1.0, "fps": 0,
 	"dmgin": 1.0, "ehp": 1.0, "xpm": 1.0, "tod": true, "ghost": true, "vol": 1.0, "mute": false}
 const SET_TABS := ["画面", "ゲーム", "音"]
 # [キー, 表示名, 種類(t=ON/OFF n=数値 c=選択), 最小, 最大, 刻み]
 const SET_R := [
-	[["v25", "2.5D表示（試験版・PC向け）", "t"], ["bright", "明るさ", "n", 0.6, 1.6, 0.1], ["dark", "闇の濃さ", "n", 0.4, 1.3, 0.1], ["bloom", "光のにじみ", "n", 0.0, 2.0, 0.25],
+	[["vmode", "表示モード", "c", [0, 1, 2], ["通常（2D）", "2.5D（試験）", "最高画質（3D・試験）"]], ["bright", "明るさ", "n", 0.6, 1.6, 0.1], ["dark", "闇の濃さ", "n", 0.4, 1.3, 0.1], ["bloom", "光のにじみ", "n", 0.0, 2.0, 0.25],
 	["shadow", "2.5D: 影", "t"], ["res3d", "2.5D: 描画の細かさ", "n", 0.5, 1.0, 0.25], ["shake", "画面の揺れ", "n", 0.0, 1.5, 0.25], ["fps", "フレーム上限", "c", [0, 30, 60, 120, 144]], ["full", "全画面", "t"]],
 	[["dmgin", "受けるダメージ", "n", 0.5, 2.0, 0.25], ["ehp", "敵の体力", "n", 0.5, 3.0, 0.25], ["xpm", "経験値", "n", 0.5, 3.0, 0.25], ["tod", "昼夜の変化", "t"], ["ghost", "夜の亡霊", "t"]],
 	[["vol", "音量", "n", 0.0, 1.0, 0.1], ["mute", "ミュート", "t"]]]
@@ -593,6 +593,8 @@ func set_val_text(r: Array) -> String:
 		"t":
 			return "ON" if bool(v) else "OFF"
 		"c":
+			if r.size() > 4:
+				return String((r[4] as Array)[maxi(0, (r[3] as Array).find(int(v)))])
 			return "上限なし" if int(v) == 0 else "%d" % int(v)
 	if k == "ehp" or k == "dmgin" or k == "xpm":
 		return "x%.2f" % float(v)
@@ -643,6 +645,8 @@ func _set_click(p: Vector2) -> void:
 var v25 = null
 var v25_on := false
 var v25_test := false
+var hq_test := false
+var hq_on := false
 var map_serial := 0
 
 func _set_v25(on: bool) -> void:
@@ -715,6 +719,9 @@ func _ready() -> void:
 			auto_mode = int(a.substr(7))
 		elif a == "--v25":
 			v25_test = true
+		elif a == "--hq":
+			v25_test = true
+			hq_test = true
 		elif a.begins_with("--tod="):
 			tod_t = float(a.substr(6)) * TOD_CYCLE
 			tod_nf = 1.0 if float(a.substr(6)) > 0.7 else 0.0
@@ -1107,6 +1114,7 @@ func _spawn_npcs() -> void:
 			vo["tgt"] = wp
 			vo["wt"] = rng.randf_range(0.5, 6.0)
 			vo["fl"] = false
+			vo["fd"] = Vector2(0.3, 1.0)
 			vo["stp"] = 0.0
 			vo["walk"] = false
 			vo["link"] = -1
@@ -1168,6 +1176,7 @@ func _update_vil_npcs(dt: float) -> void:
 		if near_p:
 			# 話しかけられそうなら立ち止まって主人公の方を向く
 			o["walk"] = false
+			o["fd"] = ppos - cur
 			var sd := iso(ppos).x - iso(cur).x
 			if absf(sd) > 4.0:
 				o["fl"] = sd < 0.0
@@ -1175,6 +1184,7 @@ func _update_vil_npcs(dt: float) -> void:
 		elif bool(o["walk"]):
 			var tg: Vector2 = o["tgt"]
 			var dv := tg - cur
+			o["fd"] = dv
 			var dl := dv.length()
 			var stp := 0.95 * dt
 			if dl <= stp + 0.05:
@@ -1255,6 +1265,13 @@ func _draw_village(n: Node2D, behind: bool) -> void:
 				rot = 0.03 * sin(t_total * 1.7 + ph) + 0.012 * sin(t_total * 3.9 + ph)
 			elif ok == "dead" or ok == "deadtree":
 				rot = 0.006 * sin(t_total * 0.8 + ph)
+			if ok == "npc" and hq_on:
+				# 最高画質：体は3Dモデル。頭上の名前の帯だけ絵から描く
+				var cut2: float = float({215: 24, 216: 24, 217: 26, 218: 30, 219: 30}.get(int(o["i"]), 26))
+				n.draw_set_transform(iso(Vector2(o["cur"])), 0.0, Vector2.ONE)
+				n.draw_texture_rect_region(tx, Rect2(-Vector2(o["ax"], o["ay"] - 28.0), Vector2(tx.get_width(), cut2)), Rect2(0, 0, tx.get_width(), cut2))
+				n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+				continue
 			if ok == "npc" and scl.x < 0.0:
 				# 名前の文字が絵に入っているので、文字は反転させず体だけ左右反転する
 				var tw: float = tx.get_width()
@@ -3725,7 +3742,8 @@ func _draw_wobjs(n: Node2D, behind: bool) -> void:
 	if behind and mode == "" and npcs.size() > 1:
 		var mtx := obj_tex("merchant")
 		if mtx != null:
-			n.draw_texture(mtx, iso(npcs[1]["p"]) - OBJ_ANCH["merchant"])
+			if not hq_on:
+				n.draw_texture(mtx, iso(npcs[1]["p"]) - OBJ_ANCH["merchant"])
 			var fnt := ThemeDB.fallback_font
 			var nw := fnt.get_string_size("行商人ハルド", HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 			n.draw_string_outline(fnt, iso(npcs[1]["p"]) + Vector2(-nw * 0.5, -76), "行商人ハルド", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 3, Color(0, 0, 0, 0.85))
@@ -5706,10 +5724,14 @@ func _process(dt: float) -> void:
 	_update_gate(dt)
 	_update_weather(dt)
 	_update_tod(dt)
-	if bool(gs["v25"]) != v25_on and not v25_test:
-		_set_v25(bool(gs["v25"]))
-	if v25_test and not v25_on:
-		_set_v25(true)
+	var vwant := int(gs["vmode"])
+	if v25_test:
+		vwant = maxi(vwant, 2 if hq_test else 1)
+	if (vwant >= 1) != v25_on:
+		_set_v25(vwant >= 1)
+	if v25 != null:
+		v25.set_hq(vwant == 2)
+	hq_on = vwant == 2 and v25_on
 	_update_ills(dt)
 	_update_ev5(dt)
 	_update_ev4(dt)
@@ -5756,16 +5778,28 @@ func _shot_check() -> void:
 # 自動テスト用: --do="0.5:skill1:5,0;1.0:skill2:-4,3" のように時刻つきで技を撃つ
 var _script_done := {}
 var mdbg_t := 0.0
+var mtp := 0
 
 func _run_script() -> void:
 	if testing and not mact.is_empty():
 		mdbg_t -= get_process_delta_time()
 		if mdbg_t <= 0.0:
 			mdbg_t = 1.0
+			if t_total < 2.0 and OS.get_environment("MAPDUMP") != "":
+				var cx := int(ppos.x)
+				var cy := int(ppos.y)
+				for yy in range(cy - 22, cy + 23):
+					var ln := ""
+					for xx in range(cx - 30, cx + 31):
+						ln += ("@" if xx == cx and yy == cy else ("." if map[yy * MW + xx] == 1 else "#"))
+					print("MAP ", ln)
 			var ds := []
+			var bad := 0
 			for m in mact:
 				ds.append("%.1f" % Vector2(m["p"]).distance_to(ppos))
-			print("MDBG t=%.0f p=(%.1f,%.1f) d=%s" % [t_total, ppos.x, ppos.y, ",".join(ds)])
+				if not _merc_ok(m["p"]):
+					bad += 1
+			print("MDBG t=%.0f p=(%.1f,%.1f) d=%s bad=%d tp=%d" % [t_total, ppos.x, ppos.y, ",".join(ds), bad, mtp])
 	if script_actions == "":
 		return
 	for part in script_actions.split(";"):
@@ -6703,10 +6737,12 @@ func draw_actors(n: Node2D) -> void:
 	_draw_enemies(n, true)
 	var gzv := _ground_z(ppos)
 	var air_h: float = maxf(0.0, pz - gzv)
-	n.draw_set_transform(c + Vector2(0, -gzv), 0.0, Vector2(1.0, 0.42))
-	n.draw_circle(Vector2.ZERO, 15.0 * (1.0 - minf(0.45, (air_h + lift) / 160.0)), Color(0, 0, 0, 0.5 * (1.0 - minf(0.6, (air_h + lift) / 140.0))))
-	n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	Heroes.draw(n, cls, c + Vector2(0, -lift - pz), face, t_total, swing_t / 0.25 if swing_t > 0.0 else 0.0, moving, acol, wcol, false)
+	if not hq_on:
+		n.draw_set_transform(c + Vector2(0, -gzv), 0.0, Vector2(1.0, 0.42))
+		n.draw_circle(Vector2.ZERO, 15.0 * (1.0 - minf(0.45, (air_h + lift) / 160.0)), Color(0, 0, 0, 0.5 * (1.0 - minf(0.6, (air_h + lift) / 140.0))))
+		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if not hq_on:
+		Heroes.draw(n, cls, c + Vector2(0, -lift - pz), face, t_total, swing_t / 0.25 if swing_t > 0.0 else 0.0, moving, acol, wcol, false)
 	_draw_enemies(n, false)
 	_draw_allies(n)
 	_draw_mercs(n)
@@ -8735,8 +8771,17 @@ func _merc_hurt(a: Dictionary, din: float) -> void:
 
 ## 傭兵の歩行：障害物を避けて斜めにも進み、詰まったら一定時間後に主人の近くへ戻る
 ## 傭兵が歩ける場所か（村の中に主人公がいるときは村の中も歩ける）
-func _merc_ok(p: Vector2) -> bool:
+func _merc_ok0(p: Vector2) -> bool:
 	return walkable(p.x, p.y) and (_in_village() or not in_vr(p))
+
+## 体の幅を考えて、壁から少し離れた所だけを歩ける場所とみなす
+func _merc_ok(p: Vector2) -> bool:
+	if not _merc_ok0(p):
+		return false
+	for o in [Vector2(0.27, 0), Vector2(-0.27, 0), Vector2(0, 0.27), Vector2(0, -0.27)]:
+		if not walkable(p.x + o.x, p.y + o.y):
+			return false
+	return true
 
 func _pspd() -> float:
 	return 5.5 * (1.0 + float(pst.get("mspd", 0.0)) / 100.0) * (1.4 if float(ev3t["horse"]) > 0.0 else 1.0)
@@ -8798,6 +8843,18 @@ func _merc_route(from: Vector2, to: Vector2) -> Vector2:
 func _merc_step(a: Dictionary, dir: Vector2, spd: float, dt: float) -> void:
 	var ap: Vector2 = a["p"]
 	var moved := false
+	if not _merc_ok(ap):
+		# 壁にめり込んでいたら、近い自由な場所へそっと押し出す
+		for rr in [0.12, 0.25, 0.4, 0.6]:
+			var done := false
+			for k in 12:
+				var q: Vector2 = ap + Vector2.from_angle(float(k) / 12.0 * TAU) * rr
+				if _merc_ok(q):
+					ap = q
+					done = true
+					break
+			if done:
+				break
 	for ang in [0.0, 0.7, -0.7, 1.4, -1.4, 2.2, -2.2]:
 		var v: Vector2 = dir.rotated(ang) * spd * dt
 		var np: Vector2 = ap + v
@@ -8822,6 +8879,7 @@ func _merc_step(a: Dictionary, dir: Vector2, spd: float, dt: float) -> void:
 	# 最後の手段：6秒以上どうしても進めず、遠く離れたときだけ呼び寄せる
 	if float(a.get("stk", 0.0)) > 6.0 and ap.distance_to(ppos) > 8.0:
 		a["stk"] = 0.0
+		mtp += 1
 		a["p"] = _safe_pos(ppos + Vector2(1.5, 1.0))
 		add_ring(a["p"], 1.4, 0.4, Color(0.7, 0.9, 1.0))
 
@@ -9161,7 +9219,8 @@ func _draw_mercs(n: Node2D) -> void:
 		n.draw_set_transform(c + Vector2(0, -1), 0.0, Vector2(1.0, 0.47))
 		n.draw_arc(Vector2.ZERO, 16.0, 0.0, TAU, 20, Color(ct[4].r, ct[4].g, ct[4].b, 0.75), 1.5)
 		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		Heroes.draw(n, a["cls"], c, float(a["face"]), t_total + float(a["ph"]), float(a["sw"]) / 0.25 if float(a["sw"]) > 0.0 else 0.0, int(a["mv"]) == 1)
+		if not hq_on:
+			Heroes.draw(n, a["cls"], c, float(a["face"]), t_total + float(a["ph"]), float(a["sw"]) / 0.25 if float(a["sw"]) > 0.0 else 0.0, int(a["mv"]) == 1)
 		var nm := "%s Lv%d" % [a["name"], int(a["lv"])]
 		var nw := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 		n.draw_string(font, c + Vector2(-nw * 0.5, -74.0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, ct[4])
@@ -9605,12 +9664,13 @@ func _draw_enemies(n: Node2D, behind: bool) -> void:
 			col = Color(1.0, 0.42, 0.42, 0.62) if bl else Color(0.65, 0.85, 1.0, 0.5 + 0.12 * sin(t_total * 3.0 + e_ph[i]))
 			dst.position.y -= 12.0 + 5.0 * sin(t_total * 2.2 + e_ph[i])
 		# 足元の接地影（層になった柔らかい影）
-		n.draw_set_transform(s + Vector2(0, 1), 0.0, Vector2(1.0, 0.45))
-		n.draw_circle(Vector2.ZERO, 17.0, Color(0, 0, 0, 0.14))
-		n.draw_circle(Vector2.ZERO, 12.0, Color(0, 0, 0, 0.18))
-		n.draw_circle(Vector2.ZERO, 7.0, Color(0, 0, 0, 0.22))
-		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		n.draw_texture_rect_region(tx, dst, _msrc(tx, f, d), col)
+		if not hq_on:
+			n.draw_set_transform(s + Vector2(0, 1), 0.0, Vector2(1.0, 0.45))
+			n.draw_circle(Vector2.ZERO, 17.0, Color(0, 0, 0, 0.14))
+			n.draw_circle(Vector2.ZERO, 12.0, Color(0, 0, 0, 0.18))
+			n.draw_circle(Vector2.ZERO, 7.0, Color(0, 0, 0, 0.22))
+			n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			n.draw_texture_rect_region(tx, dst, _msrc(tx, f, d), col)
 		# 体力バー：傷ついた敵・指している敵・精鋭だけ（ブラウザ版と同じ）
 		var hov: bool = i == hover_e
 		if e_hp[i] < e_max[i] or hov or el:
@@ -9746,7 +9806,8 @@ func _draw_boss(n: Node2D, font: Font) -> void:
 		var bd2: Vector2 = ppos - boss["p"]
 		var dd: int = posmod(int(round(bd2.angle() / (PI / 4.0))), 8)
 		var bf := 2 if boss["tele"] > 0.0 else (int(fposmod(t_total * 3.0, 2.0)) if bd2.length() > 1.8 and bd2.length() < 16.0 else 0)
-		n.draw_texture_rect_region(btx, Rect2(bc + Vector2(-320.0, -512.0) * 0.77, Vector2(640.0, 640.0) * 0.77), Rect2(float(bf) * 640.0, float(dd) * 640.0, 640.0, 640.0))
+		if not hq_on:
+			n.draw_texture_rect_region(btx, Rect2(bc + Vector2(-320.0, -512.0) * 0.77, Vector2(640.0, 640.0) * 0.77), Rect2(float(bf) * 640.0, float(dd) * 640.0, 640.0, 640.0))
 		n.draw_rect(Rect2(bc + Vector2(-87.0, -273.0), Vector2(174.0, 7.0)), Color(0.05, 0.03, 0.03))
 		n.draw_rect(Rect2(bc + Vector2(-87.0, -273.0), Vector2(174.0 * clampf(boss["hp"] / boss["max"], 0.0, 1.0), 7.0)), Color(0.82, 0.14, 0.1))
 		var nm2: String = boss["name"]
@@ -9762,7 +9823,8 @@ func _draw_boss(n: Node2D, font: Font) -> void:
 			var sdd: int = posmod(int(round(sd.angle() / (PI / 4.0))), 8)
 			var sf := 7 if boss["tele"] > 0.0 else int(fposmod(t_total * 6.7, 6.0))
 			var bs := 2.4 * 0.77
-			n.draw_texture_rect_region(stx, Rect2(bc + Vector2(-80.0, -124.8) * bs, Vector2(160.0, 160.0) * bs), _msrc(stx, sf, sdd), Color(1.0, 0.85, 0.5) if mode == "cow" else Color(0.7, 1.0, 0.9))
+			if not hq_on:
+				n.draw_texture_rect_region(stx, Rect2(bc + Vector2(-80.0, -124.8) * bs, Vector2(160.0, 160.0) * bs), _msrc(stx, sf, sdd), Color(1.0, 0.85, 0.5) if mode == "cow" else Color(0.7, 1.0, 0.9))
 			n.draw_rect(Rect2(bc + Vector2(-60.0, -190.0), Vector2(120.0, 7.0)), Color(0.05, 0.03, 0.03))
 			n.draw_rect(Rect2(bc + Vector2(-60.0, -190.0), Vector2(120.0 * clampf(boss["hp"] / boss["max"], 0.0, 1.0), 7.0)), Color(0.82, 0.14, 0.1))
 			var nm3: String = boss["name"]

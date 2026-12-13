@@ -29,6 +29,10 @@ var wall_mat: ShaderMaterial
 var tree_mat: StandardMaterial3D
 var noise_tex: NoiseTexture2D
 var ready_ok := false
+const Models = preload("res://models25.gd")
+var ent_root: Node3D
+var rigs := {}
+var hq := false
 
 const GROUND_SHADER := "
 shader_type spatial;
@@ -104,6 +108,9 @@ func setup(m) -> void:
 	tex.texture = sub.get_texture()
 	root = Node3D.new()
 	sub.add_child(root)
+	ent_root = Node3D.new()
+	ent_root.visible = false
+	root.add_child(ent_root)
 	cam3 = Camera3D.new()
 	cam3.near = 1.0
 	cam3.far = 140.0
@@ -172,6 +179,117 @@ func set_on(on: bool) -> void:
 		key = ""
 		foc = main.ppos
 
+func set_hq(on: bool) -> void:
+	if on == hq:
+		return
+	hq = on
+	ent_root.visible = on
+	sub.msaa_3d = Viewport.MSAA_4X if on else Viewport.MSAA_2X
+	if not on:
+		for k in rigs:
+			rigs[k]["rig"]["root"].queue_free()
+		rigs.clear()
+
+func _yaw_screen(face: float) -> float:
+	var a := cos(face) / 32.0
+	var b := sin(face) / 16.0
+	return atan2(a + b, b - a)
+
+func _rig(key: String, sig: String, builder: Callable) -> Dictionary:
+	var e = rigs.get(key)
+	if e == null or e["sig"] != sig:
+		if e != null:
+			e["rig"]["root"].queue_free()
+		var rg: Dictionary = builder.call()
+		ent_root.add_child(rg["root"])
+		e = {"rig": rg, "sig": sig, "pos": Vector2.ZERO, "ph": randf() * 6.0, "init": false, "used": true}
+		rigs[key] = e
+	e["used"] = true
+	return e
+
+func _put(e: Dictionary, pos: Vector2, yaw: float, y: float, mv: bool, sw: float, dt: float, sc: float = 1.0, off: float = 0.0) -> void:
+	var rt: Node3D = e["rig"]["root"]
+	var base: float = float(e["rig"].get("s", 1.0))
+	var p0: Vector2 = e["pos"]
+	var dist := 0.0
+	if bool(e["init"]):
+		dist = minf(pos.distance_to(p0), 1.0)
+	if not bool(e["init"]):
+		rt.rotation.y = yaw
+	e["init"] = true
+	e["pos"] = pos
+	e["ph"] = float(e["ph"]) + dist * 4.4
+	rt.position = Vector3(pos.x, y, pos.y)
+	rt.rotation.y = lerp_angle(rt.rotation.y, yaw, 1.0 - exp(-14.0 * dt))
+	rt.scale = Vector3.ONE * sc
+	var moving := mv or dist > 0.004
+	Models.pose(e["rig"], float(e["ph"]), moving, sw, main.t_total, off)
+
+func sync_entities(dt: float) -> void:
+	for k in rigs:
+		rigs[k]["used"] = false
+	var cls: String = main.cls
+	var hc: Dictionary = main.Heroes.CLASSES[cls]
+	var pe := _rig("p", "p:" + cls, func(): return Models.hero(cls, hc["col"], hc["trim"], hc["cape"]))
+	_put(pe, main.ppos, _yaw_screen(main.face), main.pz / 45.0, main.moving, main.swing_t / 0.25 if main.swing_t > 0.0 else 0.0, dt)
+	var mi := 0
+	for m in main.mact:
+		var mcl: String = m["cls"]
+		var mh: Dictionary = main.Heroes.CLASSES[mcl]
+		if bool(m["dead"]):
+			mi += 1
+			continue
+		var me := _rig("m%d" % mi, "m:" + mcl, func(): return Models.hero(mcl, mh["col"], mh["trim"], mh["cape"]))
+		_put(me, m["p"], _yaw_screen(float(m["face"])), 0.0, int(m["mv"]) == 1, float(m["sw"]) / 0.25 if float(m["sw"]) > 0.0 else 0.0, dt, 1.0, float(m["ph"]))
+		mi += 1
+	var ids: Array = main.query(main.ppos, 19.0)
+	for i in ids:
+		var ep: Vector2 = main.e_pos[i]
+		var ei: int = int(floor(ep.y)) * main.MW + int(floor(ep.x))
+		if main.expl.size() == main.MW * main.MH and main.expl[ei] == 0:
+			continue
+		var tn: String = main.mon_types[main.e_type[i]]
+		var el: bool = main.e_el.size() > i and main.e_el[i] == 1
+		var ee := _rig("e%d" % i, "e:" + tn, func(): return Models.monster(tn))
+		var mvf: int = main.e_mv[i]
+		var swf := 0.0
+		if mvf == 2:
+			swf = clampf(1.0 - fposmod(main.t_total + main.e_ph[i], 0.9) / 0.3, 0.0, 1.0)
+		_put(ee, ep, _yaw_screen(main.e_face[i]), 0.0, mvf == 1, swf, dt, 1.18 if el else 1.0, main.e_ph[i])
+	if not main.boss.is_empty() and main.boss["alive"]:
+		var bt: String = main.boss["type"]
+		if main.mode == "cow":
+			bt = "cow"
+		elif main.mode == "ghost":
+			bt = "wraith"
+		var be := _rig("b", "b:" + bt, func(): return Models.monster(bt))
+		var bp: Vector2 = main.boss["p"]
+		var dd: Vector2 = main.ppos - bp
+		_put(be, bp, atan2(dd.x, dd.y), 0.0, dd.length() > 1.8 and dd.length() < 16.0, 0.0, dt, 2.2)
+	if main.mode == "":
+		for o in main.vil_objs:
+			if String(o["kind"]) != "npc":
+				continue
+			var cp: Vector2 = o["cur"]
+			if cp.distance_to(main.ppos) > 30.0:
+				continue
+			var nid: int = int(o["i"])
+			var ne := _rig("n%d" % nid, "n:%d" % nid, func(): return Models.villager(nid))
+			var fd: Vector2 = o["fd"]
+			_put(ne, cp, atan2(fd.x, fd.y), 0.0, bool(o["walk"]), 0.0, dt)
+		if main.npcs.size() > 1 and Vector2(main.npcs[1]["p"]).distance_to(main.ppos) < 30.0:
+			var mp: Vector2 = main.npcs[1]["p"]
+			var mer := _rig("nm", "nm", func(): return Models.humanoid({"robe": true, "helm": 2, "wpn": "none", "breast": false, "armarmor": false, "cloth": Color(0.18, 0.28, 0.42), "cape": Color(0.3, 0.2, 0.1), "eye": Color(1.0, 0.9, 0.5), "bulk": 1.1}))
+			var dm: Vector2 = main.ppos - mp
+			_put(mer, mp, atan2(dm.x, dm.y), 0.0, false, 0.0, dt)
+	var dead: Array = []
+	for k in rigs:
+		if not bool(rigs[k]["used"]):
+			rigs[k]["rig"]["root"].queue_free()
+			dead.append(k)
+	for k in dead:
+		rigs.erase(k)
+
 ## 画面の大きさとカメラ位置を毎フレーム合わせる
 func update(dt: float) -> void:
 	if not ready_ok:
@@ -201,6 +319,8 @@ func update(dt: float) -> void:
 	cam3.fov = rad_to_deg(2.0 * atan(tanh))
 	_ensure_geo()
 	_update_light(dt)
+	if hq:
+		sync_entities(dt)
 	expl_t -= dt
 	if expl_t <= 0.0:
 		expl_t = 0.35
