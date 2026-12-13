@@ -213,6 +213,8 @@ const HELP := [["左クリック", "移動 ／ 敵を攻撃 ／ 村人・倉庫�
 	["F1〜F7", "技を右ボタンに登録（能力・技の画面で行をクリックしても同じ）"], ["1〜4 ／ Q ／ W", "ベルトのポーション（1生命・2マナ・3活力・4大生命。Q=生命 W=マナ）"],
 	["I ／ C ／ S", "持ち物 ／ 能力 ／ 技"], ["X", "武器セットの切替（持ち物で Shift+クリックで予備に装備）"], ["T", "タウンポータルの巻物を使う"], ["G", "切符を使う（牛の牧場）"],
 	["Tab", "職業の切替"], ["Esc", "画面を閉じる ／ 一時停止"], ["H", "この操作方法"], ["F9", "FPS などの表示"]]
+var traps: Array = []     # 罠 {p, k(F=炎 S=棘 G=毒霧), s, st, fired}
+var decals: Array = []    # 血痕 {p, r, a, s}
 var maoes: Array = []  # 敵の範囲攻撃（隕石・毒液・地割れ）：予告のあと落ちる
 ## 階層ごとの主（ブラウザ版 AREAS の boss）：[種類, 体力倍, 攻撃倍, 技]
 const BOSS_DEF := [
@@ -1624,12 +1626,97 @@ func _spawn_wobjs() -> void:
 	for k in nsh:
 		var r2: Rect2i = cand[(k * 3 + 1) % cand.size()]
 		wobjs.append({"kind": "shrine", "type": SHRINE_T[rng.randi() % SHRINE_T.size()], "p": Vector2(r2.position.x + 1.0 + rng.randf() * float(r2.size.x - 2), r2.position.y + 1.0 + rng.randf() * float(r2.size.y - 2)), "used": false})
+	# 罠（ブラウザ版 spawnExtras）：3.6秒周期で予告→作動。屋外は種類が変わる
+	traps.clear()
+	decals.clear()
+	if mode == "" and rooms_list.size() > 1:
+		var act := int(Areas.area(floor_no)[0])
+		var kinds := ["F", "S", "G"]
+		if OUT_FLOORS.has(floor_no):
+			kinds = ["F", "S", "F"] if act == 5 else ["S", "G", "G"]
+		for k in rng.randi_range(45, 65) + floor_no:
+			var tr: Rect2i = rooms_list[1 + rng.randi() % (rooms_list.size() - 1)]
+			var tp := Vector2(tr.position.x + rng.randf() * float(tr.size.x), tr.position.y + rng.randf() * float(tr.size.y))
+			if not walkable(tp.x, tp.y) or in_vr(tp) or tp.distance_to(village_c) < 5.0:
+				continue
+			traps.append({"p": tp, "k": kinds[rng.randi() % 3], "s": rng.randf(), "st": 0, "fired": false})
 	shop_stock.clear()
 	var rars := ["normal", "magic", "magic", "magic", "magic", "rare", "rare", "rare"]
 	for k in 10:
 		shop_stock.append(Items.gen(rng, area_lvl + 1, {"rar": rars[rng.randi() % rars.size()]}))
 
+func _update_traps() -> void:
+	var dm := 6.0 + float(area_lvl) * 2.2
+	for tp in traps:
+		var q: Vector2 = tp["p"]
+		if absf(q.x - ppos.x) > 24.0 or absf(q.y - ppos.y) > 24.0:
+			continue
+		var ph := fmod(t_total + float(tp["s"]) * 3.6, 3.6)
+		tp["st"] = (2 if ph > 3.05 else 1) if ph > 2.7 else 0
+		if int(tp["st"]) == 2 and not tp["fired"]:
+			tp["fired"] = true
+			var kk: String = tp["k"]
+			sparks(q, Color(1.0, 0.78, 0.39) if kk == "F" else (Color(0.9, 0.9, 0.94) if kk == "S" else Color(0.5, 0.9, 0.35)), 8, 4.0)
+			if ppos.distance_to(q) < 1.05:
+				hurt_player(dm, "fire" if kk == "F" else "phys")
+				if kk == "G":
+					poison_player(dm * 1.4)
+		if ph < 2.7:
+			tp["fired"] = false
+
+func _draw_ground_fx(n: Node2D) -> void:
+	for dc in decals:
+		var dp: Vector2 = dc["p"]
+		if absf(dp.x - ppos.x) + absf(dp.y - ppos.y) > 30.0:
+			continue
+		n.draw_set_transform(iso(dp), float(dc["a"]), Vector2(1.0, 0.5))
+		n.draw_circle(Vector2.ZERO, float(dc["r"]), Color(0.32, 0.02, 0.02, 0.5))
+		n.draw_circle(Vector2(float(dc["r"]) * 0.7, float(dc["s"]) * 6.0), float(dc["r"]) * 0.45, Color(0.28, 0.02, 0.02, 0.45))
+		n.draw_circle(Vector2(-float(dc["r"]) * 0.5, -float(dc["s"]) * 8.0), float(dc["r"]) * 0.3, Color(0.3, 0.02, 0.02, 0.4))
+	n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	for tp in traps:
+		var q: Vector2 = tp["p"]
+		if absf(q.x - ppos.x) + absf(q.y - ppos.y) > 26.0:
+			continue
+		var ci := int(floor(q.y)) * MW + int(floor(q.x))
+		if expl.size() == MW * MH and expl[ci] == 0:
+			continue
+		var c := iso(q)
+		var st: int = tp["st"]
+		var kk: String = tp["k"]
+		var pu := 0.5 + 0.5 * sin(t_total * 22.0)
+		n.draw_set_transform(c, 0.0, Vector2(1.0, 0.47))
+		n.draw_circle(Vector2.ZERO, 14.0, Color(0, 0, 0, 0.45))
+		n.draw_circle(Vector2(0, -1), 12.0, Color(0.22, 0.19, 0.17) if kk == "F" else (Color(0.29, 0.27, 0.31) if kk == "S" else Color(0.18, 0.23, 0.16)))
+		n.draw_arc(Vector2(0, -1), 12.0, 0.0, TAU, 20, Color(0.08, 0.07, 0.06), 1.0)
+		if kk == "G":
+			n.draw_circle(Vector2(0, -1), 5.0, Color(0.05, 0.07, 0.03))
+		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		if kk == "F":
+			for i in range(-2, 3):
+				n.draw_line(c + Vector2(float(i) * 3.8 - 3.0, -2.0), c + Vector2(float(i) * 3.8 + 3.0, 1.4), Color(0.07, 0.06, 0.05), 1.4)
+			if st == 2:
+				n.draw_colored_polygon(PackedVector2Array([c + Vector2(-8, 0), c + Vector2(-6, -22), c + Vector2(pu * 3.0, -40), c + Vector2(6, -22), c + Vector2(8, 0)]), Color(1.0, 0.67, 0.2, 0.9))
+				n.draw_colored_polygon(PackedVector2Array([c + Vector2(-3, 0), c + Vector2(0, -24), c + Vector2(3, 0)]), Color(1.0, 0.96, 0.75, 0.9))
+			elif st == 1:
+				n.draw_circle(c + Vector2(0, -1), 6.0 + pu * 3.0, Color(1.0, 0.4, 0.12, 0.35 + 0.35 * pu))
+		elif kk == "S":
+			var h := 15.0 if st == 2 else (4.0 if st == 1 else 1.4)
+			for sq in [Vector2(-6, -1), Vector2(0, -3), Vector2(6, -1), Vector2(-3, 2), Vector2(3, 2), Vector2(0, 0.5)]:
+				if h < 2.0:
+					n.draw_circle(c + sq, 1.2, Color(0.08, 0.07, 0.1))
+				else:
+					n.draw_colored_polygon(PackedVector2Array([c + sq + Vector2(-2, 0), c + sq + Vector2(2, 0), c + sq + Vector2(0, -h)]), Color(0.83, 0.85, 0.89))
+			if st == 1:
+				n.draw_circle(c, 7.0, Color(1.0, 0.31, 0.24, 0.3 + 0.2 * pu))
+		else:
+			if st >= 1:
+				n.draw_circle(c + Vector2(0, -2), 9.0 if st == 1 else 16.0, Color(0.5, 0.9, 0.35, 0.3 if st == 1 else 0.4))
+				if st == 2:
+					n.draw_circle(c + Vector2(4.0 * sin(t_total * 5.0), -14.0), 11.0, Color(0.47, 0.86, 0.31, 0.25))
+
 func _update_wobjs() -> void:
+	_update_traps()
 	for o in wobjs:
 		if o["p"].distance_to(ppos) > 1.1:
 			continue
@@ -1666,6 +1753,8 @@ func _update_wobjs() -> void:
 
 func _draw_wobjs(n: Node2D, behind: bool) -> void:
 	var pk := ppos.x + ppos.y
+	if behind:
+		_draw_ground_fx(n)
 	for o in wobjs:
 		var wp: Vector2 = o["p"]
 		if ((wp.x + wp.y) < pk) != behind:
@@ -2890,6 +2979,9 @@ func hurt(i: int, dmg: float) -> void:
 			corpses.remove_at(0)
 		sfx("die")
 		sparks(e_pos[i], Color(0.85, 0.12, 0.1), 12, 3.0)
+		decals.append({"p": e_pos[i], "r": rng.randf_range(9.0, 15.0), "a": rng.randf() * TAU, "s": rng.randf_range(-1.0, 1.0)})
+		if decals.size() > 140:
+			decals.remove_at(0)
 		var was_ch: bool = e_el.size() > i and e_el[i] == 1
 		gain_xp(round((8.0 + float(area_lvl) * 4.0) * float(MonData.EXT.get(mon_types[e_type[i]], [0, 0, 1.0])[2]) * (3.0 if was_ch else 0.3) * (1.0 + float(e_vi[i]) * 0.18) * (0.0 if e_name.get(i, "") == "眷属" else 1.0)))
 		var dtr = e_tr[i]
