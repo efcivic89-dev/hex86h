@@ -54,6 +54,12 @@ void fragment(){
 	else if (kind == 6) { col = tint; met = 0.85; rough = 0.45; }
 	else if (kind == 7) { col = vec3(1.0, 0.45, 0.1); em = vec3(1.0, 0.5, 0.15) * 3.2 * flick; rough = 0.6; }
 	else if (kind == 8) { col = tint * (0.55 + 0.7 * fbm(uv * 22.0)); rough = 1.0; }
+	else if (kind == 20) { col = tint * (0.85 + 0.25 * fbm(lp.xy * 30.0)); rough = 0.55; }
+	else if (kind == 21 || kind == 26) { float wv = sin(lp.x * 260.0) * sin(lp.z * 260.0 + lp.y * 40.0); col = tint * (0.72 + 0.4 * fbm(uv * 18.0) + 0.06 * wv); rough = 0.95; }
+	else if (kind == 22) { col = tint * (0.7 + 0.5 * fbm(uv * 12.0)); rough = 0.32; met = 0.9; }
+	else if (kind == 23) { col = tint * (0.7 + 0.5 * fbm(uv * 25.0)); rough = 0.7; }
+	else if (kind == 24) { col = tint * (0.6 + 0.6 * fbm(vec2(lp.x * 60.0, lp.y * 8.0))); rough = 0.6; }
+	else if (kind == 25) { col = tint * 0.3; em = tint * 2.2; rough = 0.3; }
 	else if (kind == 10) { col = mix(vec3(0.07, 0.035, 0.025), vec3(0.3, 0.11, 0.045), fbm(uv * 6.0)); rough = 0.8; met = 0.3; }
 	else if (kind == 11) { col = vec3(0.4, 0.02, 0.01); em = vec3(1.0, 0.05, 0.02) * (2.6 + 2.2 * flick); rough = 0.4; }
 	else if (kind == 12) { col = vec3(0.05, 0.15, 0.12); em = vec3(0.4, 1.0, 0.8) * (0.9 + 0.9 * flick) * (0.6 + 0.8 * vn(uv * 9.0)); rough = 0.4; }
@@ -64,7 +70,7 @@ void fragment(){
 "
 const KINDS := {"stone": [0, Color(0.42, 0.40, 0.37)], "wood": [1, Color(0.24, 0.15, 0.09)], "wood2": [1, Color(0.13, 0.09, 0.06)], "roof": [2, Color(0.18, 0.105, 0.07)],
 	"dark": [3, Color(0.01, 0.01, 0.01)], "plaster": [4, Color(0.55, 0.5, 0.42)], "soil": [5, Color(0.08, 0.06, 0.045)], "iron": [6, Color(0.05, 0.05, 0.055)],
-	"glow": [7, Color(1, 0.5, 0.1)], "rust": [10, Color(0.2, 0.08, 0.04)], "eye": [11, Color(1, 0.1, 0.05)], "win": [12, Color(0.4, 1, 0.8)], "bone": [13, Color(0.7, 0.68, 0.6)], "trainbody": [14, Color(0.05, 0.065, 0.06)], "cloth": [8, Color(0.36, 0.3, 0.2)], "bark": [9, Color(0.13, 0.105, 0.085)]}
+	"glow": [7, Color(1, 0.5, 0.1)], "rust": [10, Color(0.2, 0.08, 0.04)], "eye": [11, Color(1, 0.1, 0.05)], "win": [12, Color(0.4, 1, 0.8)], "bone": [13, Color(0.7, 0.68, 0.6)], "trainbody": [14, Color(0.05, 0.065, 0.06)], "skin": [20, Color(0.82, 0.62, 0.5)], "tunic": [21, Color(0.4, 0.3, 0.2)], "armor": [22, Color(0.55, 0.55, 0.6)], "leather": [23, Color(0.2, 0.13, 0.08)], "hair": [24, Color(0.2, 0.13, 0.08)], "eyeg": [25, Color(0.6, 0.8, 1.0)], "cloak": [26, Color(0.4, 0.1, 0.1)], "cloth": [8, Color(0.36, 0.3, 0.2)], "bark": [9, Color(0.13, 0.105, 0.085)]}
 
 static var _sh: Shader = null
 static var _mats := {}
@@ -119,3 +125,13 @@ static func _skin(n: Node) -> void:
 static func set_flick(v: float) -> void:
 	for k in _mats:
 		(_mats[k] as ShaderMaterial).set_shader_parameter("flick", v)
+
+## 色違いの材質（主人公・村人の服や髪の色）
+static func mat_tint(cat: String, col: Color) -> ShaderMaterial:
+	var key := "%s_%s" % [cat, col.to_html()]
+	if _mats.has(key):
+		return _mats[key]
+	var m: ShaderMaterial = (mat(cat) as ShaderMaterial).duplicate()
+	m.set_shader_parameter("tint", col)
+	_mats[key] = m
+	return m

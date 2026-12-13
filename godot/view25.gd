@@ -180,6 +180,7 @@ func set_on(on: bool) -> void:
 		foc = main.ppos
 
 const Props = preload("res://props3d.gd")
+const Chars = preload("res://chars3d.gd")
 const P3D := {0: "house0", 1: "house1", 2: "house2", 3: "house3", 5: "house0", 6: "house1", 7: "house2", 8: "house3", 9: "house0", 10: "house1", 12: "house2", 13: "house3",
 	210: "tomb", 212: "tomb", 224: "tree0", 225: "tree1", 226: "tree2", 227: "grave0", 228: "grave1", 229: "grave2", 20: "lamp", 18: "cart", 222: "church", 223: "tower"}
 var props := {}
@@ -250,6 +251,7 @@ func sync_train(dt: float) -> void:
 		if sn != null:
 			sn.position = Vector3(st.x, 0.0, st.y)
 			sn.rotation.y = yaw
+			sn.scale = Vector3.ONE * 1.5
 			ent_root.add_child(sn)
 			tr_static.append(sn)
 		var sl := OmniLight3D.new()
@@ -266,14 +268,14 @@ func sync_train(dt: float) -> void:
 			var m := tp + ax * float(k * 2)
 			tn.position = Vector3(m.x, 0.0, m.y)
 			tn.rotation.y = yaw
+			tn.scale = Vector3(1.0, 1.6, 1.6)
 			ent_root.add_child(tn)
 			tr_static.append(tn)
 		for i in 4:
 			var cn: Node3D = Props.make("loco" if i == 0 else "coach")
 			if cn == null:
 				continue
-			if i == 0:
-				cn.scale = Vector3.ONE * 0.8
+			cn.scale = Vector3.ONE * (1.7 if i == 0 else 1.5)
 			cn.rotation.y = yaw
 			cn.visible = false
 			ent_root.add_child(cn)
@@ -281,7 +283,7 @@ func sync_train(dt: float) -> void:
 		tr_light = OmniLight3D.new()
 		tr_light.light_color = Color(0.6, 1.0, 0.75)
 		tr_light.light_energy = 2.4
-		tr_light.omni_range = 6.5
+		tr_light.omni_range = 10.0
 		ent_root.add_child(tr_light)
 		tr_steam = CPUParticles3D.new()
 		tr_steam.amount = 36
@@ -291,8 +293,8 @@ func sync_train(dt: float) -> void:
 		tr_steam.initial_velocity_min = 0.7
 		tr_steam.initial_velocity_max = 1.5
 		tr_steam.gravity = Vector3(0, 0.25, 0)
-		tr_steam.scale_amount_min = 0.5
-		tr_steam.scale_amount_max = 1.1
+		tr_steam.scale_amount_min = 1.0
+		tr_steam.scale_amount_max = 2.2
 		var qm := SphereMesh.new()
 		qm.radius = 0.22
 		qm.height = 0.44
@@ -307,18 +309,30 @@ func sync_train(dt: float) -> void:
 	var s: float = tr["s"]
 	var vis := s > -900.0
 	for i in tr_nodes.size():
-		var c: Vector2 = tp + ax * (s - float(i) * 2.3)
+		var c: Vector2 = tp + ax * (s - [0.0, 4.5, 7.9, 11.3][mini(i, 3)])
 		tr_nodes[i].visible = vis
 		tr_nodes[i].position = Vector3(c.x, 0.0, c.y)
 	if tr_light != null:
 		tr_light.visible = vis
 		var h := tp + ax * s
-		tr_light.position = Vector3(h.x, 1.8, h.y)
+		tr_light.position = Vector3(h.x, 3.0, h.y)
 	if tr_steam != null:
 		tr_steam.emitting = vis
-		var h2 := tp + ax * (s + 0.6)
-		tr_steam.position = Vector3(h2.x, 1.9, h2.y)
+		var h2 := tp + ax * (s + 1.0)
+		tr_steam.position = Vector3(h2.x, 3.4, h2.y)
 	Props.set_flick(0.5 + 0.5 * sin(main.t_total * 9.0) * sin(main.t_total * 3.7))
+
+func _hero3(cls: String, hc: Dictionary) -> Dictionary:
+	var r: Dictionary = Chars.hero(cls, hc["col"], hc["trim"], hc["cape"])
+	if r.is_empty():
+		return Models.hero(cls, hc["col"], hc["trim"], hc["cape"])
+	return r
+
+func _vil3(nid: int) -> Dictionary:
+	var r: Dictionary = Chars.villager(nid)
+	if r.is_empty():
+		return Models.villager(nid)
+	return r
 
 func set_hq(on: bool) -> void:
 	if on == hq:
@@ -371,7 +385,10 @@ func _put(e: Dictionary, pos: Vector2, yaw: float, y: float, mv: bool, sw: float
 	rt.rotation.y = lerp_angle(rt.rotation.y, yaw, 1.0 - exp(-14.0 * dt))
 	rt.scale = Vector3.ONE * sc
 	var moving := mv or dist > 0.004
-	Models.pose(e["rig"], float(e["ph"]), moving, sw, main.t_total, off)
+	if e["rig"].has("glb"):
+		Chars.animate(e["rig"], moving, sw, dt)
+	else:
+		Models.pose(e["rig"], float(e["ph"]), moving, sw, main.t_total, off)
 
 func sync_entities(dt: float) -> void:
 	sync_props()
@@ -380,7 +397,7 @@ func sync_entities(dt: float) -> void:
 		rigs[k]["used"] = false
 	var cls: String = main.cls
 	var hc: Dictionary = main.Heroes.CLASSES[cls]
-	var pe := _rig("p", "p:" + cls, func(): return Models.hero(cls, hc["col"], hc["trim"], hc["cape"]))
+	var pe := _rig("p", "p:" + cls, func(): return _hero3(cls, hc))
 	_put(pe, main.ppos, _yaw_screen(main.face), main.pz / 45.0, main.moving, main.swing_t / 0.25 if main.swing_t > 0.0 else 0.0, dt)
 	var mi := 0
 	for m in main.mact:
@@ -389,7 +406,7 @@ func sync_entities(dt: float) -> void:
 		if bool(m["dead"]):
 			mi += 1
 			continue
-		var me := _rig("m%d" % mi, "m:" + mcl, func(): return Models.hero(mcl, mh["col"], mh["trim"], mh["cape"]))
+		var me := _rig("m%d" % mi, "m:" + mcl, func(): return _hero3(mcl, mh))
 		_put(me, m["p"], _yaw_screen(float(m["face"])), 0.0, int(m["mv"]) == 1, float(m["sw"]) / 0.25 if float(m["sw"]) > 0.0 else 0.0, dt, 1.0, float(m["ph"]))
 		mi += 1
 	var ids: Array = main.query(main.ppos, 19.0)
@@ -424,7 +441,7 @@ func sync_entities(dt: float) -> void:
 			if cp.distance_to(main.ppos) > 30.0:
 				continue
 			var nid: int = int(o["i"])
-			var ne := _rig("n%d" % nid, "n:%d" % nid, func(): return Models.villager(nid))
+			var ne := _rig("n%d" % nid, "n:%d" % nid, func(): return _vil3(nid))
 			var fd: Vector2 = o["fd"]
 			_put(ne, cp, atan2(fd.x, fd.y), 0.0, bool(o["walk"]), 0.0, dt)
 		if main.npcs.size() > 1 and Vector2(main.npcs[1]["p"]).distance_to(main.ppos) < 30.0:
