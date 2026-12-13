@@ -222,6 +222,27 @@ var inv_open := false
 var dmg_mult := 1.0
 var def_k := 1.0
 var base_hp := 1000.0
+# ブラウザ版の職データ（初期能力と、体力・魔力の式の係数）
+const CLS := {
+	"warrior": {"st": [30, 20, 28, 10], "hp0": 40.0, "hpV": 3.4, "hpL": 5.0, "mp0": 8.0, "mpE": 1.4, "mpL": 1.2},
+	"mage": {"st": [10, 15, 16, 35], "hp0": 22.0, "hpV": 2.2, "hpL": 2.6, "mp0": 20.0, "mpE": 2.8, "mpL": 3.2},
+	"healer": {"st": [18, 15, 22, 28], "hp0": 30.0, "hpV": 2.8, "hpL": 3.6, "mp0": 16.0, "mpE": 2.4, "mpL": 2.6},
+	"archer": {"st": [15, 35, 20, 15], "hp0": 32.0, "hpV": 2.8, "hpL": 3.8, "mp0": 12.0, "mpE": 1.8, "mpL": 1.8},
+	"assassin": {"st": [20, 32, 20, 10], "hp0": 30.0, "hpV": 2.6, "hpL": 3.4, "mp0": 12.0, "mpE": 1.8, "mpL": 1.8},
+	"necromancer": {"st": [12, 15, 18, 30], "hp0": 24.0, "hpV": 2.4, "hpL": 3.0, "mp0": 18.0, "mpE": 2.6, "mpL": 3.0},
+	"warlock": {"st": [12, 14, 20, 30], "hp0": 25.0, "hpV": 2.5, "hpL": 3.2, "mp0": 20.0, "mpE": 2.7, "mpL": 3.2}
+}
+const LVMAX := 99
+var plvl := 1
+var bonus_vit := 0
+var bonus_ene := 0
+var pxp := 0.0
+var stat_pts := 0
+var skill_pts := 0
+var p_str := 30
+var p_dex := 20
+var p_vit := 28
+var p_ene := 10
 var base_mp := 600.0
 var area_lvl := 8
 var drop_bonus := 1.0
@@ -348,6 +369,12 @@ func _ready() -> void:
 		kills = int(sv.get("kills", 0))
 		tickets = int(sv.get("tk", 0))
 		mode = ""
+		plvl = int(sv.get("lvl", 1))
+		pxp = float(sv.get("xp", 0.0))
+		bonus_vit = int(sv.get("bv", 0))
+		bonus_ene = int(sv.get("be", 0))
+		stat_pts = int(sv.get("sp", 0))
+		skill_pts = int(sv.get("kp", 0))
 		bag = sv.get("bag", bag)
 		bag.resize(BAG_N)
 		recalc()
@@ -537,6 +564,7 @@ func boss_hurt(d: float) -> void:
 	if boss["hp"] <= 0.0:
 		boss["alive"] = false
 		kills += 1
+		gain_xp(round((8.0 + float(area_lvl + 2) * 4.0) * 12.0))
 		stairs_on = true
 		_qst()["bd"] = true
 		ground.append({"p": boss["p"] + Vector2(1.5, 0.5), "item": Items.make_scroll()})
@@ -646,7 +674,7 @@ func _update_events(dt: float) -> void:
 					sp["p"] += d / l * sp["spd"] * dt * 0.35
 			elif sp["cd"] <= 0.0 and not _in_village():
 				sp["cd"] = 0.9
-				php = maxf(0.0, php - 18.0 * Areas.DDMG[diff] * (1.0 + 0.05 * float(floor_no)) * def_k)
+				php = maxf(0.0, php - 9.0 * Areas.DDMG[diff] * (1.0 + 0.07 * float(area_lvl - 1)) * def_k)
 				shake = maxf(shake, 0.15)
 				flash = maxf(flash, 0.12)
 		i -= 1
@@ -667,13 +695,13 @@ func _update_boss(dt: float) -> void:
 			if walkable(np.x, np.y) and not in_vr(np):
 				boss["p"] = np
 		elif l <= 1.8:
-			php = maxf(0.0, php - 12.0 * Areas.DDMG[diff] * k * def_k * dt)
+			php = maxf(0.0, php - 7.0 * Areas.DDMG[diff] * (1.0 + 0.07 * float(area_lvl - 1)) * def_k * dt)
 		if boss["tele"] > 0.0:
 			boss["tele"] -= dt
 			if boss["tele"] <= 0.0:
 				add_ring(boss["p"], 5.0, 0.5, Color(1.0, 0.25, 0.15))
 				if ppos.distance_to(boss["p"]) < 5.0:
-					php = maxf(0.0, php - 110.0 * Areas.DDMG[diff] * k * def_k)
+					php = maxf(0.0, php - 26.0 * Areas.DDMG[diff] * (1.0 + 0.07 * float(area_lvl - 1)) * def_k)
 		else:
 			boss["nova"] -= dt
 			if boss["nova"] <= 0.0 and l < 14.0:
@@ -701,8 +729,14 @@ func recalc() -> void:
 	var rh := php / maxf(pmaxhp, 1.0)
 	dmg_mult = 1.0 + float(t["dmg"]) / 60.0 + float(t["dpct"]) / 100.0
 	def_k = 100.0 / (100.0 + float(t["def"]))
-	pmaxhp = base_hp + float(t["life"])
-	pmaxmp = base_mp + float(t["mp"])
+	# 体力・魔力はブラウザ版の式（装備の加算は暫定で 1/10。アイテム移植時に本来の値へ）
+	var C: Dictionary = CLS.get(cls, CLS["warrior"])
+	p_vit = int(C["st"][2]) + bonus_vit
+	p_ene = int(C["st"][3]) + bonus_ene
+	base_hp = float(C["hp0"]) + float(p_vit) * float(C["hpV"]) + float(plvl) * float(C["hpL"])
+	base_mp = float(C["mp0"]) + float(p_ene) * float(C["mpE"]) + float(plvl) * float(C["mpL"])
+	pmaxhp = round(base_hp + float(t["life"]) * 0.1)
+	pmaxmp = round(base_mp + float(t["mp"]) * 0.1)
 	php = clampf(rh, 0.0, 1.0) * pmaxhp
 	pmp = minf(pmp, pmaxmp)
 
@@ -725,7 +759,7 @@ func save_game(force_cloud: bool = false) -> void:
 	if testing or max_mode or mode != "":
 		return
 	var t := int(Time.get_unix_time_from_system())
-	var txt := var_to_str({"floor": floor_no, "diff": diff, "cls": cls, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills, "tk": tickets, "t": t})
+	var txt := var_to_str({"floor": floor_no, "diff": diff, "cls": cls, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills, "tk": tickets, "lvl": plvl, "xp": pxp, "bv": bonus_vit, "be": bonus_ene, "sp": stat_pts, "kp": skill_pts, "t": t})
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
 		f.store_string(txt)
@@ -763,6 +797,12 @@ func apply_save(sv: Dictionary) -> void:
 	kills = int(sv.get("kills", 0))
 	tickets = int(sv.get("tk", 0))
 	mode = ""
+	plvl = int(sv.get("lvl", 1))
+	pxp = float(sv.get("xp", 0.0))
+	bonus_vit = int(sv.get("bv", 0))
+	bonus_ene = int(sv.get("be", 0))
+	stat_pts = int(sv.get("sp", 0))
+	skill_pts = int(sv.get("kp", 0))
 	set_class(cls)
 	recalc()
 	php = pmaxhp
@@ -786,8 +826,11 @@ func set_class(c: String) -> void:
 	cls = c
 	var d: Dictionary = Heroes.CLASSES[c]
 	skills = d["skills"]
-	base_hp = d["hp"]
-	base_mp = d["mp"]
+	var C: Dictionary = CLS.get(c, CLS["warrior"])
+	p_str = int(C["st"][0]) + (plvl - 1) * 0
+	p_dex = int(C["st"][1])
+	p_vit = int(C["st"][2]) + bonus_vit
+	p_ene = int(C["st"][3]) + bonus_ene
 	recalc()
 	php = pmaxhp
 	pmp = pmaxmp
@@ -1424,7 +1467,7 @@ func _build_enemies() -> void:
 		e_rng[placed] = float(mt["rng"])
 		e_acd[placed] = float(mt["cd"])
 		e_cd[placed] = rng.randf_range(0.2, 1.0)
-		e_dmg[placed] = (float(mt["dmg"][0]) + float(mt["dmg"][1])) * 0.5 * 0.35 * (1.0 + 0.07 * float(area_lvl - 1)) * Areas.DDMG[diff] * (2.2 if mode == "ghost" else 1.0)
+		e_dmg[placed] = (float(mt["dmg"][0]) + float(mt["dmg"][1])) * 0.5 * 0.65 * (1.0 + 0.07 * float(area_lvl - 1)) * Areas.DDMG[diff] * (2.2 if mode == "ghost" else 1.0)
 		e_hp[placed] = float(mt["hp"]) * (1.0 + 0.16 * float(area_lvl - 1)) * Areas.DHP[diff]
 		if mode == "cow":
 			e_hp[placed] *= 1.2
@@ -1503,6 +1546,7 @@ func hurt(i: int, dmg: float) -> void:
 	if e_hp[i] <= 0.0:
 		e_alive[i] = 0
 		kills += 1
+		gain_xp(round((8.0 + float(area_lvl) * 4.0) * 0.3 * (3.0 if (e_el.size() > i and e_el[i] == 1) else 1.0)))
 		if mode != "":
 			_special_drop(i)
 			return
@@ -1560,7 +1604,7 @@ func use_skill(slot: int, target: Vector2) -> void:
 	if cds[slot] > 0.0 or pmp < sk["mp"]:
 		return
 	cds[slot] = sk["cd"]
-	pmp -= sk["mp"]
+	pmp -= float(sk["mp"]) * 0.2
 	var dir := target - ppos
 	if dir.length() < 0.01:
 		dir = Vector2(1, 0)
@@ -1791,7 +1835,7 @@ func _process(dt: float) -> void:
 	for k in 3:
 		cds[k] = maxf(0.0, cds[k] - dt)
 	swing_t = maxf(0.0, swing_t - dt)
-	pmp = minf(pmaxmp, pmp + 10.0 * dt)
+	pmp = minf(pmaxmp, pmp + (0.6 + pmaxmp * 0.012) * dt)
 	_rebuild_grid()
 	_run_script()
 	hover_pos = get_viewport().get_mouse_position()
@@ -2708,6 +2752,31 @@ func _boss_tex() -> Texture2D:
 	boss_tex[floor_no] = tx
 	return tx
 
+func xp_need(l: int) -> float:
+	return round(40.0 * pow(float(l), 1.6))
+
+## 経験値とレベルアップ（ブラウザ版と同じ式。能力値は当面、体力と魔力へ自動で振る）
+func gain_xp(v: float) -> void:
+	if plvl >= LVMAX:
+		return
+	pxp += v
+	while pxp >= xp_need(plvl) and plvl < LVMAX:
+		pxp -= xp_need(plvl)
+		plvl += 1
+		stat_pts += 5
+		skill_pts += 1
+		bonus_vit += 3
+		bonus_ene += 2
+		p_vit += 3
+		p_ene += 2
+		recalc()
+		php = pmaxhp
+		pmp = pmaxmp
+		add_ring(ppos, 2.6, 0.8, Color(1.0, 0.9, 0.43))
+		msg_text = "レベル %d に上がった！" % plvl
+		msg_t = 3.5
+		flash = 0.0
+
 func _mon_tex(t: String) -> Texture2D:
 	if mon_tex.has(t):
 		return mon_tex[t]
@@ -2978,6 +3047,11 @@ class Hud extends Control:
 			if cdv > 0.0:
 				var k: float = clampf(cdv / sk["cd"], 0.0, 1.0)
 				draw_rect(Rect2(sr.position.x, sr.position.y + sr.size.y * (1.0 - k), sr.size.x, sr.size.y * k), Color(0, 0, 0, 0.6))
+		var xn: float = main.xp_need(main.plvl)
+		draw_rect(Rect2(ox + 245.7, oy + 700.2, 789.0, 9.3), Color(0.03, 0.02, 0.02))
+		draw_rect(Rect2(ox + 245.7, oy + 700.2, 789.0 * clampf(main.pxp / maxf(xn, 1.0), 0.0, 1.0), 9.3), Color(0.82, 0.65, 0.3))
+		draw_rect(Rect2(ox + 245.7, oy + 700.2, 789.0, 9.3), Color(0.25, 0.2, 0.12), false, 1.0)
+		draw_string(font, Vector2(ox + 245.7, oy + 697.0), "Lv %d   %d / %d" % [main.plvl, int(main.pxp), int(xn)], HORIZONTAL_ALIGNMENT_CENTER, 789.0, 12, Color(0.92, 0.86, 0.7))
 		var x0 := ox + 660.0
 		var y0 := oy + 572.0
 		var cb: Rect2 = main.cloud_button()
