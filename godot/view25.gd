@@ -90,6 +90,8 @@ void fragment() {
 
 func setup(m) -> void:
 	main = m
+	if OS.get_environment("YAW") != "":
+		cyaw = deg_to_rad(float(OS.get_environment("YAW")))
 	layer = CanvasLayer.new()
 	layer.layer = -10
 	add_child(layer)
@@ -184,6 +186,9 @@ const Chars = preload("res://chars3d.gd")
 const P3D := {0: "house0", 1: "house1", 2: "house2", 3: "house3", 5: "house0", 6: "house1", 7: "house2", 8: "house3", 9: "house0", 10: "house1", 12: "house2", 13: "house3",
 	210: "tomb", 212: "tomb", 224: "tree0", 225: "tree1", 226: "tree2", 227: "grave0", 228: "grave1", 229: "grave2", 20: "lamp", 18: "cart", 222: "church", 223: "tower"}
 var props := {}
+var cyaw := 0.0
+var cpitch := 52.0
+var rot_drag := false
 var tr_nodes: Array = []
 var tr_static: Array = []
 var tr_light: OmniLight3D = null
@@ -352,7 +357,35 @@ func set_hq(on: bool) -> void:
 		props.clear()
 		_tr_free()
 
+## 最高画質：マウスの真ん中ボタンを押しながら動かす／[ ] キーでカメラをぐるっと回す（Homeで元に戻す）
+func _input(ev: InputEvent) -> void:
+	if not hq or not ready_ok:
+		return
+	if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_MIDDLE:
+		rot_drag = ev.pressed
+	elif ev is InputEventMouseMotion and rot_drag:
+		cyaw += -ev.relative.x * 0.008
+		cpitch = clampf(cpitch + ev.relative.y * 0.18, 28.0, 80.0)
+	elif ev is InputEventKey and ev.pressed:
+		if ev.keycode == KEY_BRACKETLEFT:
+			cyaw += 0.2
+		elif ev.keycode == KEY_BRACKETRIGHT:
+			cyaw -= 0.2
+		elif ev.keycode == KEY_HOME:
+			cyaw = 0.0
+			cpitch = 52.0
+
+## 画面上の向き（その時のカメラ越しに計算された角度）を、3Dの向きに直す
 func _yaw_screen(face: float) -> float:
+	var s0 := proj(main.ppos)
+	var w := unproj(s0 + Vector2.from_angle(face) * 40.0) - unproj(s0)
+	return atan2(w.x, w.y)
+
+## ゲーム内の向き（世界座標の角度）を3Dの向きに直す
+func _yaw_world(face: float) -> float:
+	return atan2(cos(face), sin(face))
+
+func _yaw_screen_old(face: float) -> float:
 	var a := cos(face) / 32.0
 	var b := sin(face) / 16.0
 	return atan2(a + b, b - a)
@@ -433,7 +466,7 @@ func sync_entities(dt: float) -> void:
 		var swf := 0.0
 		if mvf == 2:
 			swf = clampf(1.0 - fposmod(main.t_total + main.e_ph[i], 0.9) / 0.3, 0.0, 1.0)
-		_put(ee, ep, _yaw_screen(main.e_face[i]), 0.0, mvf == 1, swf, dt, 1.18 if el else 1.0, main.e_ph[i])
+		_put(ee, ep, _yaw_world(main.e_face[i]), 0.0, mvf == 1, swf, dt, 1.18 if el else 1.0, main.e_ph[i])
 	if not main.boss.is_empty() and main.boss["alive"]:
 		var bt: String = main.boss["type"]
 		if main.mode == "cow":
@@ -488,9 +521,11 @@ func update(dt: float) -> void:
 	else:
 		foc = foc.lerp(main.ppos, 1.0 - exp(-9.0 * dt))
 	var f3 := Vector3(foc.x, 0.0, foc.y)
-	var hd: float = L * cos(deg_to_rad(PITCH)) / sqrt(2.0)
-	var hh: float = L * sin(deg_to_rad(PITCH))
-	cam3.look_at_from_position(f3 + Vector3(hd, hh, hd) + Vector3(0, 0.6, 0), f3 + Vector3(0, 0.6, 0), Vector3.UP)
+	var pit: float = cpitch if hq else PITCH
+	var az: float = deg_to_rad(45.0) + (cyaw if hq else 0.0)
+	var hdist: float = L * cos(deg_to_rad(pit))
+	var hh: float = L * sin(deg_to_rad(pit))
+	cam3.look_at_from_position(f3 + Vector3(hdist * cos(az), hh, hdist * sin(az)) + Vector3(0, 0.6, 0), f3 + Vector3(0, 0.6, 0), Vector3.UP)
 	# 1マス=BASE_PX*zoom ピクセル（論理座標）になる縦画角
 	var ppu: float = BASE_PX * zoom
 	var tanh: float = vs.y / (2.0 * L * ppu)
