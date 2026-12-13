@@ -8467,6 +8467,12 @@ func _draw_enemies(n: Node2D, behind: bool) -> void:
 			n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		var dst := Rect2(s + Vector2(-80.0 * sc, -124.8 * sc), Vector2(160.0, 160.0) * sc)
 		var col := Color.WHITE
+		# 足元の接地影（層になった柔らかい影）
+		n.draw_set_transform(s + Vector2(0, 1), 0.0, Vector2(1.0, 0.45))
+		n.draw_circle(Vector2.ZERO, 17.0, Color(0, 0, 0, 0.14))
+		n.draw_circle(Vector2.ZERO, 12.0, Color(0, 0, 0, 0.18))
+		n.draw_circle(Vector2.ZERO, 7.0, Color(0, 0, 0, 0.22))
+		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		n.draw_texture_rect_region(tx, dst, Rect2(float(f) * 160.0, float(d) * 160.0, 160.0, 160.0), col)
 		# 体力バー：傷ついた敵・指している敵・精鋭だけ（ブラウザ版と同じ）
 		var hov: bool = i == hover_e
