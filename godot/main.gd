@@ -319,6 +319,7 @@ var touch_mode := false
 var mm_tex: ImageTexture
 var specials: Array = []
 var test_ev := ""
+var test_off := Vector2.ZERO
 var test_ui := ""
 var cloud: Node = null
 var max_mode := false
@@ -534,6 +535,9 @@ func _ready() -> void:
 			diff = int(a.substr(7))
 		elif a.begins_with("--ui="):
 			test_ui = a.substr(5)
+		elif a.begins_with("--off="):
+			var po := a.substr(6).split(",")
+			test_off = Vector2(float(po[0]), float(po[1]))
 		elif a.begins_with("--ev="):
 			test_ev = a.substr(5)
 		elif a.begins_with("--auto="):
@@ -800,6 +804,8 @@ func _ready() -> void:
 		ppos = ppos + Vector2(8, 0)
 		use_ticket()
 		ppos = ppos + Vector2(4, 0)
+	if test_off != Vector2.ZERO:
+		ppos = ppos + test_off
 	if test_ev == "dread":
 		test_ev = ""
 		maoes.append({"p": ppos + Vector2(3.5, 0.5), "t": 4.0, "d0": 5.0, "r": 2.6, "lo": 1.0, "hi": 2.0, "el": "phys", "pois": false})
@@ -915,12 +921,18 @@ func _spawn_npcs() -> void:
 			vil_lights.append([wp, 170.0, Color(1.0, 0.67, 0.31, 0.8), 60.0])
 		elif kind == "bonfire":
 			vil_lights.append([wp, 230.0, Color(1.0, 0.6, 0.28, 0.9), 20.0])
+		elif kind == "church":
+			vil_lights.append([wp, 260.0, Color(1.0, 0.45, 0.2, 0.7), 40.0])
 		var br := Vector2i(0, 0)
 		if kind == "house":
 			br = Vector2i(2, 1)
+		elif kind == "church":
+			br = Vector2i(3, 1)
+		elif kind == "tower":
+			br = Vector2i(1, 1)
 		elif kind == "statue" or kind == "stash" or kind == "coach":
 			br = Vector2i(1, 1) if kind != "statue" else Vector2i(0, 0)
-		if kind == "house" or kind == "statue" or kind == "stash" or kind == "coach" or kind == "stall" or kind == "cart":
+		if kind == "house" or kind == "church" or kind == "tower" or kind == "statue" or kind == "stash" or kind == "coach" or kind == "stall" or kind == "cart":
 			for dy in range(-br.y, br.y + 1):
 				for dx in range(-br.x, br.x + 1):
 					var bx := int(floor(wp.x)) + dx
@@ -6627,6 +6639,10 @@ func _update_dark(dt: float) -> void:
 		lp.append(Vector3(0, 0, 1))
 		lc.append(Color(0, 0, 0, 0))
 	dark_mat.set_shader_parameter("amb", Vector3(float(am[0]) / 255.0, float(am[1]) / 255.0, float(am[2]) / 255.0))
+	if _in_village() and mode == "":
+		# 村は死に絶えた夜：暗く冷たい青緑の闇にする
+		a = minf(0.93, a + 0.1)
+		dark_mat.set_shader_parameter("amb", Vector3(0.03, 0.045, 0.075))
 	dark_mat.set_shader_parameter("a", a * dark_k)
 	dark_mat.set_shader_parameter("n", n)
 	dark_mat.set_shader_parameter("lp", lp)
@@ -6846,6 +6862,18 @@ func draw_fx(n: Node2D) -> void:
 			glow(n, bcn + Vector2(cos(an3) * rr3, sin(an3) * rr3 * 0.45 - ph3 * 220.0), 16.0 * (1.0 - ph3 * 0.6), Color(0.9, 0.12, 0.1), 0.65 * (1.0 - ph3))
 		for k in 2:
 			glow(n, bcn + Vector2(-15.0 + 30.0 * float(k), -168.0), 11.0, Color(1.0, 0.2, 0.1), 0.9)
+	if _in_village() and mode == "":
+		# 村に漂う冷たい霧と、揺れる鬼火
+		for k in 16:
+			var fk: float = float(k)
+			var fx: float = fposmod(fk * 97.0 + t_total * (6.0 + fk * 0.7), 1500.0) - 750.0
+			var fy: float = sin(fk * 1.7 + t_total * 0.2) * 260.0 + (fk - 8.0) * 22.0
+			glow(n, iso(ppos) + Vector2(fx, fy), 140.0 + fposmod(fk * 31.0, 60.0), Color(0.55, 0.62, 0.75), 0.055)
+		for k in 5:
+			var wk: float = float(k)
+			var wp := iso(village_c) + Vector2(sin(t_total * 0.5 + wk * 1.9) * 420.0, -40.0 + cos(t_total * 0.43 + wk * 2.3) * 170.0)
+			glow(n, wp, 20.0, Color(0.45, 1.0, 0.8), 0.28 + 0.12 * sin(t_total * 3.0 + wk))
+			glow(n, wp, 7.0, Color(0.9, 1.0, 0.95), 0.6)
 	for pr in eprojs:
 		var ep: Vector2 = iso(pr["p"]) + Vector2(0, -22)
 		var pel: String = String(pr.get("el", "phys"))
