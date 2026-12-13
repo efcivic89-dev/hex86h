@@ -268,6 +268,9 @@ var sk_lv := {}  # 技のレベル（手動で振る）
 var bufs := {}  # 発動中の強化技 id -> 残り秒
 var aura := ""
 var char_open := false
+var blackout_t := 0.0
+var e_name := {}  # イベントで現れた敵の名前
+var ev_queue: Array = []  # 少し遅れて起こす演出 [残り秒, 種類]
 var fx_node: Node2D = null
 var glow_tex: Texture2D = null
 var parts: Array = []  # 火花などの粒子
@@ -687,7 +690,95 @@ func special_hurt(sp: Dictionary, d: float) -> void:
 func _in_village() -> bool:
 	return Rect2(vrect).grow(-1.0).has_point(ppos)
 
+func tone(type: String, f0: float, f1: float, dur: float, vol: float) -> void:
+	if snd != null:
+		snd.tone(type, f0, f1, dur, vol)
+
+## イベント用の敵を出す：遠くにいる敵を、指定の距離・方向へ呼び寄せる（ブラウザ版 evSpawn の代わり）
+func ev_spawn(dist: float, ang: float, spd_m: float) -> int:
+	var at := Vector2.ZERO
+	var found := false
+	for k in 10:
+		var a2 := ang + float(k) * 0.63
+		var d2 := dist * (0.7 if k > 4 else 1.0)
+		var q := ppos + Vector2.from_angle(a2) * d2
+		if walkable(q.x, q.y) and not in_vr(q):
+			at = q
+			found = true
+			break
+	if not found:
+		return -1
+	var best := -1
+	var bd := 28.0
+	for i in e_count:
+		if e_alive[i] == 1 and e_el[i] == 0 and not e_name.has(i):
+			var d: float = e_pos[i].distance_to(ppos)
+			if d > bd:
+				bd = d
+				best = i
+				if d > 45.0:
+					break
+	if best < 0:
+		return -1
+	e_pos[best] = at
+	e_spd[best] *= spd_m
+	e_face[best] = (ppos - at).angle()
+	return best
+
 func fire_event(kind: String) -> void:
+	var back_a := last_dir.angle() + PI
+	if kind == "ambush":
+		# 背後からの奇襲
+		msg_text = "背後で、何かが動いた…"
+		msg_t = 2.5
+		flash = 0.25
+		shake = maxf(shake, 0.2)
+		tone("sawtooth", 95.0, 45.0, 0.7, 0.09)
+		for i in 3 + (1 if diff > 0 else 0):
+			ev_spawn(rng.randf_range(6.0, 8.5), back_a + rng.randf_range(-0.7, 0.7), 1.35)
+		return
+	if kind == "blackout":
+		# 灯が消える：しばらく手元しか見えない
+		blackout_t = 7.0
+		msg_text = "灯が消えた。耳元で誰かが囁く…"
+		msg_t = 3.0
+		tone("sine", 300.0, 180.0, 1.2, 0.03)
+		tone("sine", 52.0, 36.0, 1.4, 0.12)
+		for i in 3:
+			ev_spawn(rng.randf_range(4.5, 7.0), rng.randf() * TAU, 1.2)
+		return
+	if kind == "hunter":
+		# 追跡者：鎖の音のあと、強い敵が遠くから追ってくる
+		msg_text = "遠くで、鎖を引きずる音がする…"
+		msg_t = 3.0
+		tone("sine", 55.0, 35.0, 1.2, 0.12)
+		ev_queue.append([3.0, "hunter2"])
+		return
+	if kind == "hunter2":
+		var hi := ev_spawn(15.0, rng.randf() * TAU, 1.25)
+		if hi >= 0:
+			e_el[hi] = 1
+			e_mod[hi] = 3
+			e_hp[hi] *= 2.2 * 2.5
+			e_max[hi] = e_hp[hi]
+			e_dmg[hi] *= 2.0
+			e_name[hi] = "追跡者"
+			msg_text = "追跡者が、あなたを見つけた"
+			msg_t = 3.0
+			tone("sawtooth", 70.0, 40.0, 0.9, 0.1)
+			shake = maxf(shake, 0.25)
+		return
+	if kind == "shriek":
+		var sa := rng.randf() * TAU
+		var sp2 := ppos + Vector2.from_angle(sa) * 6.0
+		add_ring(sp2, 5.0, 0.6, Color(0.78, 0.63, 1.0))
+		tone("sawtooth", 1500.0, 300.0, 0.7, 0.06)
+		msg_text = "どこかで悲鳴が響いた"
+		msg_t = 2.5
+		flash = 0.18
+		ev_spawn(7.0, sa, 1.3)
+		ev_spawn(8.0, sa + 1.0, 1.3)
+		return
 	if kind == "dash":
 		# 凝視する影：遠くで立ち尽くして凝視 → 心音が速まる → 突然、通常の約4.4倍の速さで突進
 		var a := rng.randf() * TAU
@@ -699,11 +790,13 @@ func fire_event(kind: String) -> void:
 			p = ppos + Vector2.from_angle(a) * 12.5
 		if not walkable(p.x, p.y):
 			return
+		tone("sine", 46.0, 38.0, 2.2, 0.1)
 		specials.append({"p": p, "hp": 70.0 * (1.0 + 0.1 * floor_no) * Areas.DHP[diff], "state": "stare", "t": 3.0 + rng.randf() * 1.5, "spd": 0.0, "name": "凝視する影", "cd": 0.0, "flash": 0.0})
 		flash = 0.14
 	elif kind == "behind":
 		# 背後の気配：何も言わず、すぐ後ろに現れる
 		msg_text = "……すぐ後ろに"
+		tone("sine", 52.0, 36.0, 1.4, 0.12)
 		msg_t = 2.0
 		var a2 := (iso(ppos + last_dir) - iso(ppos)).angle() + PI
 		var back := ppos - last_dir.normalized() * 3.0
@@ -718,6 +811,15 @@ func fire_event(kind: String) -> void:
 func _update_events(dt: float) -> void:
 	flash = maxf(0.0, flash - dt)
 	shake = maxf(0.0, shake - dt)
+	blackout_t = maxf(0.0, blackout_t - dt)
+	var qi := ev_queue.size() - 1
+	while qi >= 0:
+		ev_queue[qi][0] -= dt
+		if ev_queue[qi][0] <= 0.0:
+			var qk: String = ev_queue[qi][1]
+			ev_queue.remove_at(qi)
+			fire_event(qk)
+		qi -= 1
 	cam.offset = Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0)) * shake * 14.0
 	# 次のイベントまでの間隔（村の中・ボス戦中は起こさない）
 	var boss_near: bool = (not boss.is_empty()) and boss["alive"] and ppos.distance_to(boss["p"]) < 16.0
@@ -725,10 +827,15 @@ func _update_events(dt: float) -> void:
 		ev_t -= dt
 		if ev_t <= 0.0:
 			ev_t = rng.randf_range(20.0, 45.0)
-			if rng.randf() < 0.25 and mode == "":
-				train_start()
+			var pool := ["train", "train", "train", "ambush", "ambush", "dash", "dash", "behind", "behind", "blackout", "hunter", "shriek"]
+			var pick: String = pool[rng.randi() % pool.size()]
+			if pick == "train":
+				if mode == "":
+					train_start()
+				else:
+					fire_event("ambush")
 			else:
-				fire_event("dash" if rng.randf() < 0.55 else "behind")
+				fire_event(pick)
 	var nearest := 99.0
 	var i := specials.size() - 1
 	while i >= 0:
@@ -1753,6 +1860,9 @@ func _build_enemies() -> void:
 	g_head.resize(g_w * g_w)
 	e_mod.resize(e_count)
 	e_mod.fill(0)
+	e_name.clear()
+	ev_queue.clear()
+	blackout_t = 0.0
 	var placed := 0
 	var tries := 0
 	# ブラウザ版と同じ「群れ」：同じ種類が3〜7体ずつ固まり、2割の群れに精鋭(俊足/頑強/吸血/爆裂)が1体つく
@@ -3138,7 +3248,7 @@ func _update_dark(dt: float) -> void:
 	var lc: Array = []
 	var tcl := Color(float(am[5]) / 255.0, float(am[6]) / 255.0, float(am[7]) / 255.0)
 	var pp: Vector2 = xf * (iso(ppos) + Vector2(0, -20))
-	lp.append(Vector3(pp.x, pp.y, 330.0 * z))
+	lp.append(Vector3(pp.x, pp.y, (120.0 if blackout_t > 0.0 else 330.0) * z))
 	lc.append(Color(1.0, 0.9, 0.75, 1.0))
 	for tp in torches:
 		if lp.size() >= 36:
@@ -4091,8 +4201,12 @@ func _draw_enemies(n: Node2D, behind: bool) -> void:
 		if hov or el:
 			var fnt := ThemeDB.fallback_font
 			var nm: String = MonData.MT[mon_types[e_type[i]]]["n"]
-			if el:
-				nm = CHN[e_mod[i]] + nm if (e_mod.size() > i and e_mod[i] > 0) else "精鋭 " + nm
+			if e_name.has(i):
+				nm = e_name[i]
+			elif el and e_mod.size() > i and e_mod[i] > 0:
+				nm = CHN[e_mod[i]] + nm
+			elif el:
+				nm = "精鋭 " + nm
 			var nw := fnt.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 			n.draw_string_outline(fnt, Vector2(s.x - nw * 0.5, s.y - 62.0 * sc - 12.0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 3, Color(0, 0, 0, 0.85))
 			n.draw_string(fnt, Vector2(s.x - nw * 0.5, s.y - 62.0 * sc - 12.0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.8, 0.35) if el else Color(0.95, 0.9, 0.8))
