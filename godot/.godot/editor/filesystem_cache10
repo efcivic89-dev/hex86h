@@ -6,7 +6,7 @@ export_presets.cfg::TextFile/TextFile::-1::1797117519::0::1::::<><><>0<>0<><>::
 heroes.gd::GDScript/GDScript::1724063142781649634::1797116846::0::1::::<>RefCounted<><>0<>0<><>::
 icon.svg::CompressedTexture2D/CompressedTexture2D::412618696099345154::1797116846::1797116846::1::::<><><>0<>0<>c101a9d33cc3ac96f3547887433545c6<>res://.godot/imported/icon.svg-218a8f2b3041327d8a5756f3a245f83b.ctex::
 items.gd::GDScript/GDScript::8924123807420201209::1797116846::0::1::::<>RefCounted<><>0<>0<><>::
-main.gd::GDScript::3536786101008836962::1797120960::0::1::::<>Node2D<><>0<>0<><>::
+main.gd::GDScript/GDScript::3536786101008836962::1797120960::0::1::::<>Node2D<><>0<>0<><>::
 main.tscn::PackedScene/PackedScene::-1::1797116846::0::1::::<><><>0<>0<><>::res://main.gd
 mondata.gd::GDScript/GDScript::4300953320537362991::1797118062::0::1::::<>RefCounted<><>0<>0<><>::
 PORT_PLAN.md::TextFile/TextFile::-1::1797120694::0::1::::<><><>0<>0<><>::
@@ -20,7 +20,7 @@ hero_mage.webp::CompressedTexture2D/CompressedTexture2D::7263511806374962435::17
 hero_necromancer.webp::CompressedTexture2D/CompressedTexture2D::2750701744094458486::1797116846::1797116846::1::::<><><>0<>0<>54f27e424aa587aca00e5435585f25cd<>res://.godot/imported/hero_necromancer.webp-32f3ca5cde9fab405c65731523d88de5.ctex::
 hero_warlock.webp::CompressedTexture2D/CompressedTexture2D::8801426162671833000::1797116846::1797116846::1::::<><><>0<>0<>eaa9f6a734641be8f0bc1e8a7bb92a15<>res://.godot/imported/hero_warlock.webp-cd83f8c9f426a396283debd2f9f1af28.ctex::
 hero_warrior.webp::CompressedTexture2D/CompressedTexture2D::1517436877384526958::1797116846::1797116846::1::::<><><>0<>0<>a014e3b293658957a065c4477ed977e0<>res://.godot/imported/hero_warrior.webp-91b057aefa08297c6bdd8e59a767d6a6.ctex::
-::res://assets/boss/::1797120976
+::res://assets/boss/::1797121032
 b1.webp::CompressedTexture2D/CompressedTexture2D::4835467521404102079::1797120307::1797121032::1::::<><><>0<>0<>b04764365929185ab6dffcab7f464a1b<>res://.godot/imported/b1.webp-a0cb4a2cf5824dff59518479d70da9b3.ctex::
 b2.webp::CompressedTexture2D/CompressedTexture2D::9199079615323687639::1797120309::1797121031::1::::<><><>0<>0<>1b4fe4b946e0f7649a436bdcbd55bd43<>res://.godot/imported/b2.webp-cf6b073591dc88369968cc321789b1b3.ctex::
 b3.webp::CompressedTexture2D/CompressedTexture2D::2135610676261946393::1797120311::1797121029::1::::<><><>0<>0<>79551dcaca16da21fda3dbc5403d3958<>res://.godot/imported/b3.webp-9618aae10b691d558e78e10eb29c07c7.ctex::
@@ -49,7 +49,7 @@ pot0.png::CompressedTexture2D/CompressedTexture2D::7017029167733369032::17971208
 pot1.png::CompressedTexture2D/CompressedTexture2D::5748850767527552518::1797120857::1797120909::1::::<><><>0<>0<>81fceca6c0f55f76c4a6b531172bb09e<>res://.godot/imported/pot1.png-23aabce39e6a3a1b21494e8f50c36b1f.ctex::
 pot2.png::CompressedTexture2D/CompressedTexture2D::3350728179215775889::1797120857::1797120909::1::::<><><>0<>0<>71c59b68575ee2892e81a1c32733fa3b<>res://.godot/imported/pot2.png-0114128d39e98cfe7c9f4fda325664f0.ctex::
 pot3.png::CompressedTexture2D/CompressedTexture2D::4931444799666694580::1797120857::1797120909::1::::<><><>0<>0<>ef388c7eff3e69c51292fe131a85fca6<>res://.godot/imported/pot3.png-a9545dd38a8918fc7a67aba8f5d3def2.ctex::
-::res://assets/mon/::1797120976
+::res://assets/mon/::1797121040
 archer.webp::CompressedTexture2D/CompressedTexture2D::6217214139547924472::1797117971::1797121040::1::::<><><>0<>0<>0bd8f82f9aa4b85992f0581383873eb8<>res://.godot/imported/archer.webp-9ff57d0429b8078b68478096239fc677.ctex::
 banshee.webp::CompressedTexture2D/CompressedTexture2D::8576744980728566748::1797117982::1797121040::1::::<><><>0<>0<>aa91c763bd7ac86ef0c5631e430537a5<>res://.godot/imported/banshee.webp-806ddb6b6ecb6927392d7f1208714954.ctex::
 barriermage.webp::CompressedTexture2D/CompressedTexture2D::5713513680237455464::1797117989::1797121039::1::::<><><>0<>0<>5bc2becd0efe1d7da3db06918227edcd<>res://.godot/imported/barriermage.webp-2693d49b6e7b0268e8639ea8257bebad.ctex::
