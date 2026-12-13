@@ -6869,6 +6869,9 @@ func draw_fx(n: Node2D) -> void:
 			var fx: float = fposmod(fk * 97.0 + t_total * (6.0 + fk * 0.7), 1500.0) - 750.0
 			var fy: float = sin(fk * 1.7 + t_total * 0.2) * 260.0 + (fk - 8.0) * 22.0
 			glow(n, iso(ppos) + Vector2(fx, fy), 140.0 + fposmod(fk * 31.0, 60.0), Color(0.55, 0.62, 0.75), 0.055)
+		var stp := iso(village_c + Vector2(-2.6, 9.6))
+		glow(n, stp + Vector2(-1, -135), 12.0, Color(1.0, 0.16, 0.08), 0.55 + 0.2 * sin(t_total * 3.3))
+		glow(n, stp + Vector2(0, -125), 60.0, Color(0.5, 0.08, 0.08), 0.09)
 		for k in 5:
 			var wk: float = float(k)
 			var wp := iso(village_c) + Vector2(sin(t_total * 0.5 + wk * 1.9) * 420.0, -40.0 + cos(t_total * 0.43 + wk * 2.3) * 170.0)
