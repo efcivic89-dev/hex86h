@@ -242,6 +242,8 @@ const CLS_DESC := {"warrior": "近接戦のスペシャリスト。高い生命�
 	"healer": "癒しと聖なる光の使い手。笏と盾で戦いながら自らを回復し、聖域や裁きの光で敵を浄化する。", "archer": "弓・弩で遠くから敵を射抜く狩人。連射と爆裂矢、矢の雨で群れを殲滅し、後方跳躍で距離を保つ。",
 	"assassin": "短剣と素早さで急所を突く暗殺者。会心と毒、影渡りの瞬間移動と手裏剣で敵を翻弄する。", "necromancer": "死者を従える闇の術士。倒した敵の死体を蘇らせて従者にし、骨の槍と呪いで戦う。死体が多いほど強くなる。",
 	"warlock": "禁断の魔術に手を染めた術士。地獄の業火・悪魔との契約・虚無の呪詛の三系統を操り、血と引き換えに圧倒的な力を得る。"}
+var ev5 := {}             # 不意のできごと（小鬼・賞金首・泉・流星・黄金の雨・太古の呪い・旅人）
+const EV5_KINDS := ["goblin", "bounty", "spring", "meteor", "goldrain", "blessing", "stampede", "lostgift", "wanderer", "curse"]
 var traps: Array = []     # 罠 {p, k(F=炎 S=棘 G=毒霧), s, st, fired}
 var decals: Array = []    # 血痕 {p, r, a, s}
 var maoes: Array = []  # 敵の範囲攻撃（隕石・毒液・地割れ）：予告のあと落ちる
@@ -756,6 +758,7 @@ func enter_floor(f: int) -> void:
 	traps.clear()
 	decals.clear()
 	ills.clear()
+	ev5 = {}
 	dread_t = 0.0
 	shop_open = false
 	wp_open = false
@@ -1048,7 +1051,347 @@ func ev_spawn(dist: float, ang: float, spd_m: float) -> int:
 	e_face[best] = (ppos - at).angle()
 	return best
 
+func ev_near(lo: float, hi: float) -> Vector2:
+	for k in 14:
+		var q := ppos + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(lo, hi)
+		if walkable(q.x, q.y) and not in_vr(q):
+			return q
+	return Vector2(-1, -1)
+
+func _gold_at(at: Vector2, lo: float, hi: float, k: float) -> void:
+	loot.append({"p": at + Vector2(rng.randf_range(-0.6, 0.6), rng.randf_range(-0.6, 0.6)), "kind": "gold", "amt": int(round(rng.randf_range(lo, hi) * (1.0 + float(area_lvl) * k)))})
+
+func _item_at(at: Vector2, bonus_lv: int, mf: float, minr: String) -> void:
+	ground.append({"p": at + Vector2(rng.randf_range(-0.7, 0.7), rng.randf_range(-0.7, 0.7)), "item": Items.gen(rng, area_lvl + bonus_lv, {"mf": float(pst.get("mf", 0.0)) + mf, "minRar": minr})})
+
+func _glow_at(at: Vector2, col: Color, r: float = 1.6) -> void:
+	add_ring(at, r, 0.8, col)
+	sparks(at, col, 14, 4.0)
+
+## 不意のできごと（ブラウザ版 ev5Fire）。起こせなかったら false
+func ev5_fire(kind: String) -> bool:
+	if _in_village() or mode == "cave" and kind == "meteor":
+		return false
+	match kind:
+		"goblin":
+			if ev5.has("goblin"):
+				return false
+			var gi := ev_spawn(9.0, rng.randf() * TAU, 1.0)
+			if gi < 0:
+				return false
+			e_el[gi] = 1
+			e_mod[gi] = 0
+			e_hp[gi] *= 2.5 * 1.3
+			e_max[gi] = e_hp[gi]
+			e_dmg[gi] = 1.0
+			e_rng[gi] = 0.0
+			e_tr[gi] = null
+			e_aik[gi] = 9
+			e_name[gi] = "宝担ぎの小鬼"
+			ev5["goblin"] = {"i": gi, "t": 0.0}
+			msg_text = "金貨袋を担いだ小鬼が、こちらを見て逃げ出した！ 捕まえろ！"
+			_glow_at(e_pos[gi], Color(1.0, 0.82, 0.39))
+			tone("triangle", 900.0, 1300.0, 0.3, 0.08)
+		"bounty":
+			if ev5.has("bounty"):
+				return false
+			var bi := ev_spawn(13.0, rng.randf() * TAU, 1.1)
+			if bi < 0:
+				return false
+			e_el[bi] = 1
+			e_hp[bi] *= 2.5 * 3.0
+			e_max[bi] = e_hp[bi]
+			e_dmg[bi] *= 2.0 * 1.25
+			e_name[bi] = "賞金首ゲルド"
+			ev5["bounty"] = {"i": bi, "far": 0.0}
+			msg_text = "賞金首の気配がする… 倒せば褒美が出るという"
+			tone("sawtooth", 95.0, 45.0, 0.7, 0.09)
+		"spring":
+			if ev5.has("spring"):
+				return false
+			var f := ev_near(5.0, 9.0)
+			if f.x < 0.0:
+				return false
+			ev5["spring"] = {"p": f, "t": 0.0, "tk": 0.0}
+			msg_text = "近くに癒しの泉が湧いた！ 傍に立てば傷が癒える（25秒）"
+			tone("sine", 500.0, 900.0, 0.8, 0.08)
+			_glow_at(f, Color(0.47, 0.78, 1.0), 2.3)
+		"meteor":
+			if ev5.has("met"):
+				return false
+			ev5["met"] = {"t": 0.0, "nx": 0.0, "list": []}
+			msg_text = "空が赤く染まった…流星が降ってくる！ 足元の赤い光から離れろ"
+			tone("sine", 60.0, 35.0, 1.6, 0.14)
+			flash = maxf(flash, 0.2)
+		"goldrain":
+			if ev5.has("rain"):
+				return false
+			ev5["rain"] = {"t": 0.0, "nx": 0.0}
+			msg_text = "黄金の雨が降ってきた！ 拾え！"
+			tone("triangle", 1100.0, 1700.0, 0.5, 0.07)
+		"blessing":
+			var bid: String = ["shr_haste", "shr_power", "shr_guard"][rng.randi() % 3]
+			bufs[bid] = 75.0
+			recalc()
+			php = minf(pmaxhp, php + pmaxhp * 0.4)
+			pmp = minf(pmaxmp, pmp + pmaxmp * 0.4)
+			msg_text = "通りがかった妖精が祝福をくれた：%s（75秒）" % (String(SkData.SK[bid]["n"]) if SkData.SK.has(bid) else "加護")
+			_glow_at(ppos, Color(1.0, 0.78, 0.94))
+			tone("sine", 700.0, 1400.0, 0.5, 0.1)
+		"stampede":
+			var n := 0
+			var a0 := rng.randf() * TAU
+			for q in 9:
+				var si := ev_spawn(rng.randf_range(10.0, 13.0), a0 + rng.randf_range(-0.5, 0.5), 1.6)
+				if si >= 0:
+					e_name[si] = "暴走する魔物"
+					n += 1
+			if n == 0:
+				return false
+			msg_text = "地響きが近づく…魔物の群れが暴走してくる！"
+			tone("sawtooth", 95.0, 45.0, 0.7, 0.09)
+			shake = maxf(shake, 0.4)
+		"lostgift":
+			var f2 := ev_near(4.0, 8.0)
+			if f2.x < 0.0:
+				return false
+			_item_at(f2, 2, 60.0, "magic")
+			_gold_at(f2, 60.0, 140.0, 0.5)
+			_glow_at(f2, Color(1.0, 0.9, 0.55))
+			msg_text = "誰かの落とし物が、近くで光っている…"
+		"curse":
+			if ev5.has("anc"):
+				return false
+			if query(ppos, 14.0).size() < 3:
+				return false
+			ev5["anc"] = {"t": 0.0, "p": ppos + Vector2.from_angle(rng.randf() * TAU) * 4.2, "done": false}
+			msg_text = "空気が凍りつく… 太古の呪いが、目を覚ました"
+			flash = maxf(flash, 0.22)
+			tone("sine", 48.0, 30.0, 2.2, 0.12)
+		"wanderer":
+			if ev5.has("wander"):
+				return false
+			var f3 := ev_near(7.0, 11.0)
+			if f3.x < 0.0:
+				return false
+			ev5["wander"] = {"p": f3, "t": 0.0, "tk": 0.0}
+			msg_text = "霧の中に、古びた外套の旅人が立っている… 近づいてみよう"
+			tone("sine", 330.0, 260.0, 1.4, 0.07)
+		_:
+			return false
+	msg_t = 3.5
+	return true
+
+func _update_ev5(dt: float) -> void:
+	if _in_village():
+		return
+	if ev5.has("goblin"):
+		var g: Dictionary = ev5["goblin"]
+		var gi: int = g["i"]
+		g["t"] = float(g["t"]) + dt
+		if e_alive[gi] == 0:
+			var gp := e_pos[gi]
+			ev5.erase("goblin")
+			msg_text = "小鬼が金貨袋を落とした！"
+			msg_t = 3.0
+			sfx("gold")
+			for k in 7:
+				_gold_at(gp, 60.0, 150.0, 0.6)
+			_item_at(gp, 2, 80.0, "rare")
+			_item_at(gp, 2, 80.0, "magic")
+			_glow_at(gp, Color(1.0, 0.86, 0.47), 2.2)
+		elif float(g["t"]) > 40.0:
+			e_alive[gi] = 0
+			e_name.erase(gi)
+			ev5.erase("goblin")
+			msg_text = "小鬼は闇の中へ逃げ去った…"
+			msg_t = 3.0
+	if ev5.has("bounty"):
+		var b: Dictionary = ev5["bounty"]
+		var bi: int = b["i"]
+		if e_alive[bi] == 0:
+			var bp := e_pos[bi]
+			ev5.erase("bounty")
+			msg_text = "賞金首を討ち取った！ 褒美が転がり落ちた"
+			msg_t = 3.5
+			_item_at(bp, 3, 100.0, "rare")
+			_item_at(bp, 3, 100.0, "magic")
+			_item_at(bp, 3, 100.0, "magic")
+			_gold_at(bp, 200.0, 400.0, 0.6)
+			_glow_at(bp, Color(1.0, 0.78, 0.35), 2.4)
+		elif e_pos[bi].distance_to(ppos) > 40.0:
+			b["far"] = float(b["far"]) + dt
+			if float(b["far"]) > 25.0:
+				e_name.erase(bi)
+				ev5.erase("bounty")
+		else:
+			b["far"] = 0.0
+	if ev5.has("spring"):
+		var sp: Dictionary = ev5["spring"]
+		sp["t"] = float(sp["t"]) + dt
+		sp["tk"] = float(sp["tk"]) - dt
+		if float(sp["tk"]) <= 0.0:
+			sp["tk"] = 1.1
+			sparks(sp["p"], Color(0.63, 0.88, 1.0), 6, 3.0)
+		if ppos.distance_to(sp["p"]) < 2.3:
+			php = minf(pmaxhp, php + pmaxhp * 0.09 * dt)
+			pmp = minf(pmaxmp, pmp + pmaxmp * 0.12 * dt)
+			if rng.randf() < dt * 4.0:
+				ftext(ppos + Vector2(0, -0.8), "+", Color(0.56, 0.88, 1.0), 13)
+		if float(sp["t"]) > 25.0:
+			ev5.erase("spring")
+			msg_text = "泉は静かに枯れていった"
+			msg_t = 2.5
+	if ev5.has("met"):
+		var mt: Dictionary = ev5["met"]
+		mt["t"] = float(mt["t"]) + dt
+		mt["nx"] = float(mt["nx"]) - dt
+		var lst: Array = mt["list"]
+		if float(mt["t"]) < 9.0 and float(mt["nx"]) <= 0.0:
+			mt["nx"] = 0.5
+			var q := ppos + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(1.0, 8.0)
+			if walkable(q.x, q.y):
+				lst.append({"p": q, "t": 0.0})
+		var mi := lst.size() - 1
+		while mi >= 0:
+			var o: Dictionary = lst[mi]
+			o["t"] = float(o["t"]) + dt
+			if float(o["t"]) >= 1.2:
+				var op: Vector2 = o["p"]
+				add_ring(op, 1.8, 0.4, Color(1.0, 0.45, 0.2))
+				sparks(op, Color(1.0, 0.5, 0.25), 20, 6.0)
+				sfx("boom")
+				shake = maxf(shake, 0.3)
+				if op.distance_to(ppos) < 1.8:
+					hurt_player(maxf(1.0, round(pmaxhp * 0.07)), "fire")
+				for m in query(op, 2.1):
+					deal(m, round(e_max[m] * 0.3), "fire")
+				if rng.randf() < 0.3:
+					_gold_at(op, 30.0, 80.0, 0.5)
+				lst.remove_at(mi)
+			mi -= 1
+		if float(mt["t"]) >= 9.0 and lst.is_empty():
+			ev5.erase("met")
+			msg_text = "流星群が止んだ"
+			msg_t = 2.5
+	if ev5.has("rain"):
+		var rn: Dictionary = ev5["rain"]
+		rn["t"] = float(rn["t"]) + dt
+		rn["nx"] = float(rn["nx"]) - dt
+		if float(rn["t"]) < 8.0 and float(rn["nx"]) <= 0.0:
+			rn["nx"] = 0.3
+			var rq := ppos + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(1.0, 7.0)
+			if walkable(rq.x, rq.y) and loot.size() < 80:
+				_gold_at(rq, 30.0, 80.0, 0.5)
+				sparks(rq, Color(1.0, 0.9, 0.47), 6, 3.0)
+		if float(rn["t"]) >= 8.0:
+			ev5.erase("rain")
+			msg_text = "黄金の雨が上がった"
+			msg_t = 2.5
+	if ev5.has("anc"):
+		var an: Dictionary = ev5["anc"]
+		an["t"] = float(an["t"]) + dt
+		if float(an["t"]) < 2.4:
+			an["p"] = Vector2(an["p"]).lerp(ppos, dt * 0.35)
+			shake = maxf(shake, 0.04 + float(an["t"]) * 0.03)
+		elif not an["done"]:
+			an["done"] = true
+			flash = maxf(flash, 0.5)
+			shake = maxf(shake, 0.45)
+			tone("sawtooth", 90.0, 26.0, 1.6, 0.14)
+			tone("sine", 700.0, 120.0, 1.2, 0.1)
+			add_ring(an["p"], 14.0, 1.0, Color(0.72, 0.63, 1.0))
+			var n := 0
+			var keep: Array = [ev5.get("goblin", {}).get("i", -1), ev5.get("bounty", {}).get("i", -1)]
+			for m in query(ppos, 14.0):
+				if keep.has(m) or e_alive[m] == 0:
+					continue
+				if e_tr[m] != null:
+					e_tr[m] = null
+				hurt(m, e_hp[m] / maxf(dmg_mult, 0.01) + 1.0)
+				n += 1
+			_item_at(an["p"], 2, 90.0, "rare")
+			_gold_at(an["p"], 80.0, 200.0, 0.5)
+			msg_text = "亡霊が腕を掲げた——周囲の魔物が、すべて崩れ落ちた（%d体）" % n
+			msg_t = 4.0
+		if float(an["t"]) > 5.2:
+			ev5.erase("anc")
+			msg_text = "亡霊は、静かに闇へ溶けていった…"
+			msg_t = 2.5
+	if ev5.has("wander"):
+		var w: Dictionary = ev5["wander"]
+		w["t"] = float(w["t"]) + dt
+		w["tk"] = float(w["tk"]) - dt
+		if float(w["tk"]) <= 0.0:
+			w["tk"] = 0.9
+			sparks(w["p"], Color(0.78, 0.86, 1.0), 4, 2.0)
+		if ppos.distance_to(w["p"]) < 2.4:
+			var wp: Vector2 = w["p"]
+			ev5.erase("wander")
+			var r := rng.randf()
+			if r < 0.85:
+				_item_at(wp, 2, 80.0, "rare")
+				msg_text = "旅人は古びた品を残して霧に消えた"
+			else:
+				msg_text = "旅人が振り向いた——顔が、ない！"
+				flash = maxf(flash, 0.4)
+				tone("sawtooth", 95.0, 45.0, 0.7, 0.09)
+				for q2 in 4:
+					var wi := ev_spawn(rng.randf_range(3.0, 5.0), rng.randf() * TAU, 1.2)
+					if wi >= 0:
+						e_name[wi] = "霧の亡者"
+						e_el[wi] = 1
+			msg_t = 3.5
+			_glow_at(wp, Color(0.78, 0.86, 1.0), 2.0)
+		elif float(w["t"]) > 50.0:
+			ev5.erase("wander")
+			msg_text = "旅人は霧の中へ去っていった"
+			msg_t = 2.5
+
+func _draw_ev5(n: Node2D) -> void:
+	if ev5.has("spring"):
+		var c := iso(ev5["spring"]["p"])
+		n.draw_set_transform(c, 0.0, Vector2(1.0, 0.5))
+		n.draw_circle(Vector2.ZERO, 2.3 * 45.25, Color(0.35, 0.7, 1.0, 0.10 + 0.04 * sin(t_total * 3.0)))
+		n.draw_circle(Vector2.ZERO, 26.0, Color(0.45, 0.8, 1.0, 0.5))
+		n.draw_arc(Vector2.ZERO, 26.0 + fmod(t_total * 18.0, 30.0), 0.0, TAU, 30, Color(0.7, 0.9, 1.0, 0.5 * (1.0 - fmod(t_total * 18.0, 30.0) / 30.0)), 1.5)
+		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		n.draw_circle(c + Vector2(0, -8.0 - 6.0 * absf(sin(t_total * 4.0))), 4.0, Color(0.8, 0.95, 1.0, 0.8))
+	if ev5.has("met"):
+		for o in ev5["met"]["list"]:
+			var mc := iso(o["p"])
+			var u: float = float(o["t"]) / 1.2
+			n.draw_set_transform(mc, 0.0, Vector2(1.0, 0.5))
+			n.draw_circle(Vector2.ZERO, 1.7 * 45.25, Color(1.0, 0.25, 0.12, 0.12 + 0.1 * sin(t_total * 20.0)))
+			n.draw_arc(Vector2.ZERO, 1.7 * 45.25, 0.0, TAU, 32, Color(1.0, 0.31, 0.19, 0.9), 2.0)
+			n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			var mp := mc + Vector2(120.0, -420.0) * (1.0 - u)
+			n.draw_line(mp + Vector2(34, -120), mp, Color(1.0, 0.6, 0.25, 0.6), 5.0)
+			n.draw_circle(mp, 9.0, Color(1.0, 0.75, 0.4))
+	if ev5.has("anc"):
+		var an: Dictionary = ev5["anc"]
+		var ac := iso(an["p"])
+		var al := clampf(minf(float(an["t"]) / 0.8, (5.2 - float(an["t"])) / 1.2), 0.0, 1.0)
+		var bob := sin(t_total * 2.0) * 4.0
+		n.draw_colored_polygon(PackedVector2Array([ac + Vector2(-20, bob), ac + Vector2(-24, -40 + bob), ac + Vector2(-12, -82 + bob), ac + Vector2(0, -96 + bob), ac + Vector2(12, -82 + bob), ac + Vector2(24, -40 + bob), ac + Vector2(20, bob), ac + Vector2(8, -8 + bob), ac + Vector2(0, 4 + bob), ac + Vector2(-8, -8 + bob)]), Color(0.45, 0.36, 0.8, 0.55 * al))
+		n.draw_circle(ac + Vector2(0, -70 + bob), 9.0, Color(0.04, 0.0, 0.12, 0.9 * al))
+		n.draw_circle(ac + Vector2(-4, -70 + bob), 1.7, Color(1, 1, 1, al))
+		n.draw_circle(ac + Vector2(4, -70 + bob), 1.7, Color(1, 1, 1, al))
+	if ev5.has("wander"):
+		var wc := iso(ev5["wander"]["p"])
+		n.draw_set_transform(wc, 0.0, Vector2(1.0, 0.45))
+		n.draw_circle(Vector2.ZERO, 13.0, Color(0, 0, 0, 0.35))
+		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		n.draw_colored_polygon(PackedVector2Array([wc + Vector2(-11, 0), wc + Vector2(-9, -36), wc + Vector2(0, -50), wc + Vector2(9, -36), wc + Vector2(11, 0)]), Color(0.3, 0.3, 0.36))
+		n.draw_circle(wc + Vector2(0, -50), 7.5, Color(0.22, 0.22, 0.27))
+		n.draw_circle(wc + Vector2(0, -49), 4.5, Color(0.05, 0.05, 0.07))
+		n.draw_line(wc + Vector2(13, 0), wc + Vector2(13, -58), Color(0.35, 0.25, 0.15), 2.0)
+		n.draw_circle(wc + Vector2(0, -30), 34.0, Color(0.78, 0.86, 1.0, 0.07 + 0.03 * sin(t_total * 2.0)))
+
 func fire_event(kind: String) -> void:
+	if EV5_KINDS.has(kind):
+		ev5_fire(kind)
+		return
 	var back_a := last_dir.angle() + PI
 	if kind == "ambush":
 		# 背後からの奇襲
@@ -1150,9 +1493,14 @@ func _update_events(dt: float) -> void:
 		ev_t -= dt
 		if ev_t <= 0.0:
 			ev_t = rng.randf_range(20.0, 45.0)
-			var pool := ["train", "train", "train", "ambush", "ambush", "dash", "dash", "behind", "behind", "blackout", "hunter", "shriek"]
+			var pool := ["train", "train", "train", "ambush", "ambush", "dash", "dash", "behind", "behind", "blackout", "hunter", "shriek", "goblin", "goblin", "bounty", "spring", "spring", "meteor", "goldrain", "goldrain", "blessing", "stampede", "lostgift", "lostgift", "wanderer", "wanderer", "curse", "curse"]
 			var pick: String = pool[rng.randi() % pool.size()]
-			if pick == "train":
+			if EV5_KINDS.has(pick):
+				for tryk in 8:
+					if ev5_fire(pick):
+						break
+					pick = EV5_KINDS[rng.randi() % EV5_KINDS.size()]
+			elif pick == "train":
 				if mode == "":
 					train_start()
 				else:
@@ -1939,6 +2287,7 @@ func _update_traps() -> void:
 
 func _draw_ground_fx(n: Node2D) -> void:
 	_draw_ills(n)
+	_draw_ev5(n)
 	if mode == "cave":
 		_draw_portal(n, cave_exit, Color(0.7, 0.6, 1.0))
 	for dc in decals:
@@ -2916,6 +3265,14 @@ func _enemy_ai(i: int, kind: int, sdt: float, d: float) -> bool:
 		_dark_tick(st, ["dread"], sdt, d)
 	elif tn0 == "faceless":
 		_dark_tick(st, ["blackout"], sdt, d)
+	if kind == 9:
+		# 宝担ぎの小鬼：自分から逃げ続ける（近いほど速い）
+		var away := (p - ppos).normalized()
+		var fsp := 5.6 if d < 9.0 else 1.2
+		if not _e_walk(i, p + away * 2.0, fsp, sdt):
+			_e_walk(i, p + Vector2(-away.y, away.x) * 2.0, fsp, sdt)
+		e_face[i] = away.angle()
+		return true
 	if kind == 4:
 		if float(st.get("fuse", 0.0)) > 0.0:
 			st["fuse"] = float(st["fuse"]) - sdt
@@ -3846,6 +4203,7 @@ func _process(dt: float) -> void:
 	_update_gate(dt)
 	_update_weather(dt)
 	_update_ills(dt)
+	_update_ev5(dt)
 	_update_music(dt)
 	_update_train(dt)
 	_update_events(dt)
@@ -6854,20 +7212,10 @@ class Hud extends Control:
 				draw_string_outline(font, Vector2(vs.x - 314.0, qy), qtx, HORIZONTAL_ALIGNMENT_RIGHT, 300.0, 12, 3, Color(0, 0, 0, 0.8))
 				draw_string(font, Vector2(vs.x - 314.0, qy), qtx, HORIZONTAL_ALIGNMENT_RIGHT, 300.0, 12, Color(0.5, 0.78, 0.54) if qp >= qn else Color(0.8, 0.75, 0.62))
 				qy += 17.0
-		if main.title_open:
-			_title(font, vs)
 		if (main.pause_open or main.help_open) and not (main.title_open and not main.help_open):
 			draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, 0.62))
 			if main.help_open:
-				var hr := Rect2(vs.x * 0.5 - 380.0, 90.0, 760.0, 120.0 + float(main.HELP.size()) * 30.0)
-				draw_rect(hr, Color(0.06, 0.045, 0.04, 0.98))
-				draw_rect(hr, Color(0.5, 0.38, 0.2), false, 3.0)
-				draw_string(font, hr.position + Vector2(0, 44), "操作方法", HORIZONTAL_ALIGNMENT_CENTER, hr.size.x, 24, Color(0.95, 0.8, 0.5))
-				for hi in main.HELP.size():
-					var hy := hr.position.y + 86.0 + float(hi) * 30.0
-					draw_string(font, Vector2(hr.position.x + 30.0, hy), String(main.HELP[hi][0]), HORIZONTAL_ALIGNMENT_LEFT, 150, 15, Color(1.0, 0.85, 0.5))
-					draw_string(font, Vector2(hr.position.x + 190.0, hy), String(main.HELP[hi][1]), HORIZONTAL_ALIGNMENT_LEFT, 550, 14, Color(0.88, 0.84, 0.74))
-				draw_string(font, Vector2(hr.position.x, hr.end.y - 18.0), "クリックで閉じる", HORIZONTAL_ALIGNMENT_CENTER, hr.size.x, 13, Color(0.6, 0.56, 0.48))
+				_help_panel(font, vs)
 			else:
 				var pr2 := Rect2(vs.x * 0.5 - 190.0, 170.0, 380.0, 360.0)
 				draw_rect(pr2, Color(0.06, 0.045, 0.04, 0.98))
@@ -6932,6 +7280,10 @@ class Hud extends Control:
 			draw_string(font, Vector2(vs.x * 0.5 - 330, my), String(main.msgs[mi][0]), HORIZONTAL_ALIGNMENT_CENTER, 660, 18, Color(0.91, 0.86, 0.77, ma) if mi < main.msgs.size() - 1 else Color(1.0, 0.9, 0.5, ma))
 		if main.dbg_hud:
 			draw_string(font, Vector2(14, 200), "左クリック=移動/攻撃  右クリック=技  E=技2  1〜4/Q/W=ポーション  T=ポータル  G=切符  I=持ち物  ［ ］=階層移動", HORIZONTAL_ALIGNMENT_LEFT, vs.x - 280.0, 13, Color(0.7, 0.65, 0.55))
+		if main.title_open:
+			_title(font, vs)
+			if main.help_open:
+				_help_panel(font, vs)
 	## 能力と技の画面（C / S キー）：ブラウザ版と同じく、レベルアップで得たポイントを自分で振る
 	func _char(font: Font) -> void:
 		var pr: Rect2 = main.char_panel()
@@ -7077,6 +7429,17 @@ class Hud extends Control:
 			draw_rect(br, Color(0.16, 0.11, 0.07))
 			draw_rect(br, Color(0.6, 0.45, 0.22), false, 2.0)
 			draw_string(font, br.position + Vector2(0, 26), names[k], HORIZONTAL_ALIGNMENT_CENTER, br.size.x, 16, Color(0.95, 0.88, 0.7))
+	func _help_panel(font: Font, vs: Vector2) -> void:
+		var hr := Rect2(vs.x * 0.5 - 380.0, 90.0, 760.0, 120.0 + float(main.HELP.size()) * 30.0)
+		draw_rect(hr, Color(0.06, 0.045, 0.04, 0.98))
+		draw_rect(hr, Color(0.5, 0.38, 0.2), false, 3.0)
+		draw_string(font, hr.position + Vector2(0, 44), "操作方法", HORIZONTAL_ALIGNMENT_CENTER, hr.size.x, 24, Color(0.95, 0.8, 0.5))
+		for hi in main.HELP.size():
+			var hy := hr.position.y + 86.0 + float(hi) * 30.0
+			draw_string(font, Vector2(hr.position.x + 30.0, hy), String(main.HELP[hi][0]), HORIZONTAL_ALIGNMENT_LEFT, 150, 15, Color(1.0, 0.85, 0.5))
+			draw_string(font, Vector2(hr.position.x + 190.0, hy), String(main.HELP[hi][1]), HORIZONTAL_ALIGNMENT_LEFT, 550, 14, Color(0.88, 0.84, 0.74))
+		draw_string(font, Vector2(hr.position.x, hr.end.y - 18.0), "クリックで閉じる", HORIZONTAL_ALIGNMENT_CENTER, hr.size.x, 13, Color(0.6, 0.56, 0.48))
+
 	## タイトル画面と職業えらび（ブラウザ版 showTitle / showClassSelect）
 	func _title(font: Font, vs: Vector2) -> void:
 		draw_rect(Rect2(Vector2.ZERO, vs), Color(0.02, 0.012, 0.012, 0.93))
