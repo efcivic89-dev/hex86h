@@ -245,9 +245,9 @@ var boss := {}
 var pause_open := false   # 一時停止（Esc）
 var help_open := false    # 操作方法（H）
 var chests_n := 0         # 開けた宝箱の数（クエスト用）
-const HELP := [["左クリック", "移動 ／ 敵を攻撃 ／ 村人・倉庫・ワープポイントを使う（長押しで移動し続ける）"], ["右クリック", "右ボタンの技を使う"], ["E", "もう一つの技を使う"],
-	["F1〜F7", "技を右ボタンに登録（能力・技の画面で行をクリックしても同じ）"], ["1〜4 ／ Q ／ W", "ベルトのポーション（1生命・2マナ・3活力・4大生命。Q=生命 W=マナ）"],
-	["I ／ C ／ S", "持ち物 ／ 能力 ／ 技"], ["X", "武器セットの切替（持ち物で Shift+クリックで予備に装備）"], ["T", "タウンポータルの巻物を使う"], ["5〜8", "精霊の品を使う（SLチケット・霊馬の手綱・妖精の粉・剣霊の護符）"], ["G", "切符を使う（牛の牧場）"],
+const HELP := [["左クリック", "移動（壁は自動でよける）／ 敵を攻撃 ／ 村人・倉庫を使う（長押しで続ける）"], ["右クリック ／ E", "技を使う（長押しで連発。敵の体のどこを指しても狙える）"], ["W A S D ／ 矢印", "移動。動きながら左クリックで攻撃（設定で矢印だけにもできる）"], ["Shift＋左クリック", "その場で攻撃"], ["ホイール ／ 中ボタン", "ホイールで拡大縮小、中ボタンを押しながら動かすと視点を回転（Homeで戻す）"],
+	["F1〜F7", "技を右ボタンに登録（能力・技の画面で行をクリックしても同じ）"], ["1〜4 ／ Q", "ベルトのポーション（1生命・2マナ・3活力・4大生命。Q=生命）"],
+	["I ／ C", "持ち物 ／ 能力・技"], ["X", "武器セットの切替（持ち物で Shift+クリックで予備に装備）"], ["T", "タウンポータルの巻物を使う"], ["5〜8", "精霊の品を使う（SLチケット・霊馬の手綱・妖精の粉・剣霊の護符）"], ["G", "切符を使う（牛の牧場）"],
 	["Esc", "画面を閉じる ／ 一時停止"], ["H", "この操作方法"], ["F9", "FPS などの表示"]]
 var cave_exit := Vector2.ZERO  # 洞窟の出口（入った場所）
 var cave_armed := false        # 出口から一度離れたら有効
@@ -528,14 +528,14 @@ var grade_mat: ShaderMaterial
 var set_open := false
 var set_tab := 0
 const SET_PATH := "user://settings.json"
-var gs := {"vmode": 0, "bright": 1.0, "dark": 1.0, "bloom": 1.0, "shadow": true, "res3d": 1.0, "shake": 1.0, "fps": 0,
-	"dmgin": 1.0, "ehp": 1.0, "xpm": 1.0, "tod": true, "ghost": true, "vol": 1.0, "mute": false}
+var gs := {"vmode": 2, "bright": 1.0, "dark": 1.0, "bloom": 1.0, "shadow": true, "res3d": 1.0, "shake": 1.0, "fps": 0,
+	"keymv": 1, "gsv": 2, "dmgin": 1.0, "ehp": 1.0, "xpm": 1.0, "tod": true, "ghost": true, "vol": 1.0, "mute": false}
 const SET_TABS := ["画面", "ゲーム", "音"]
 # [キー, 表示名, 種類(t=ON/OFF n=数値 c=選択), 最小, 最大, 刻み]
 const SET_R := [
-	[["vmode", "表示モード", "c", [0, 1, 2], ["通常（2D）", "2.5D（試験）", "最高画質（3D・試験）"]], ["bright", "明るさ", "n", 0.6, 1.6, 0.1], ["dark", "闇の濃さ", "n", 0.4, 1.3, 0.1], ["bloom", "光のにじみ", "n", 0.0, 2.0, 0.25],
+	[["vmode", "表示モード", "c", [0, 1, 2], ["通常（2D）", "2.5D（試験）", "最高画質（3D）"]], ["bright", "明るさ", "n", 0.6, 1.6, 0.1], ["dark", "闇の濃さ", "n", 0.4, 1.3, 0.1], ["bloom", "光のにじみ", "n", 0.0, 2.0, 0.25],
 	["shadow", "2.5D: 影", "t"], ["res3d", "2.5D: 描画の細かさ", "n", 0.5, 1.0, 0.25], ["shake", "画面の揺れ", "n", 0.0, 1.5, 0.25], ["fps", "フレーム上限", "c", [0, 30, 60, 120, 144]], ["full", "全画面", "t"]],
-	[["dmgin", "受けるダメージ", "n", 0.5, 2.0, 0.25], ["ehp", "敵の体力", "n", 0.5, 3.0, 0.25], ["xpm", "経験値", "n", 0.5, 3.0, 0.25], ["tod", "昼夜の変化", "t"], ["ghost", "夜の亡霊", "t"]],
+	[["keymv", "キーでの移動", "c", [0, 1], ["矢印キーだけ", "WASD と 矢印"]], ["dmgin", "受けるダメージ", "n", 0.5, 2.0, 0.25], ["ehp", "敵の体力", "n", 0.5, 3.0, 0.25], ["xpm", "経験値", "n", 0.5, 3.0, 0.25], ["tod", "昼夜の変化", "t"], ["ghost", "夜の亡霊", "t"]],
 	[["vol", "音量", "n", 0.0, 1.0, 0.1], ["mute", "ミュート", "t"]]]
 
 func _gs_load() -> void:
@@ -545,6 +545,10 @@ func _gs_load() -> void:
 			for k in j:
 				if gs.has(k):
 					gs[k] = j[k]
+			if int(j.get("gsv", 1)) < 2 and not OS.has_feature("mobile"):
+				# PC版は最高画質(3D)を標準にした。古い設定は一度だけ切り替える
+				gs["vmode"] = 2
+				gs["gsv"] = 2
 	_gs_apply()
 
 func _gs_save() -> void:
@@ -676,6 +680,10 @@ func inv_iso(s: Vector2) -> Vector2:
 	var b := s.y / (TH * 0.5)
 	return Vector2((a + b) * 0.5, (b - a) * 0.5)
 
+## 最高画質の3D素材で描いているか（true のとき、同じ物の絵は重ねて描かない）
+func a4() -> bool:
+	return hq_on and v25 != null and v25.a4_on()
+
 func walkable(x: float, y: float) -> bool:
 	var ix := int(floor(x))
 	var iy := int(floor(y))
@@ -775,6 +783,8 @@ func _ready() -> void:
 	cam.position_smoothing_enabled = true
 	cam.position_smoothing_speed = 9.0
 	cam.zoom = Vector2(1.3, 1.3)
+	if OS.get_environment("ZOOM") != "":
+		zoom_to = float(OS.get_environment("ZOOM"))
 	add_child(cam)
 	cam.make_current()
 	snd = Snd.new()
@@ -910,6 +920,9 @@ func _ready() -> void:
 		if not train.is_empty():
 			train["t"] = 19.0 if test_ui == "train" else 25.0
 			ppos = Vector2(train["st"]) + Vector2(train["px"]) * -3.5 + Vector2(train["ax"]) * 1.0
+			if OS.get_environment("TRV") != "":
+				var tq := OS.get_environment("TRV").split(",")
+				ppos = Vector2(train["st"]) + Vector2(train["px"]) * float(tq[0]) + Vector2(train["ax"]) * float(tq[1])
 	elif test_ui == "char":
 		plvl = 14
 		stat_pts = 10
@@ -1817,10 +1830,10 @@ func _draw_ev3(n: Node2D) -> void:
 			n.draw_circle(fp, 2.4, Color(1, 1, 1, 0.95 * ff))
 			n.draw_line(fp, fp + Vector2(-5, -4 - 2.0 * sin(t_total * 30.0)), Color(fc.r, fc.g, fc.b, 0.7 * ff), 1.5)
 			n.draw_line(fp, fp + Vector2(5, -4 - 2.0 * sin(t_total * 30.0)), Color(fc.r, fc.g, fc.b, 0.7 * ff), 1.5)
-	if float(ev3t["horse"]) > 0.0:
+	if float(ev3t["horse"]) > 0.0 and not a4():
 		var hf := minf(1.0, float(ev3t["horse"]) / 2.0) * 0.55
 		_ghost_horse(n, iso(ppos - last_dir * 1.1), Color(0.67, 0.84, 1.0, hf), false)
-	if ev3.has("par"):
+	if ev3.has("par") and not a4():
 		var par: Dictionary = ev3["par"]
 		var al := clampf(minf(float(par["t"]) / 1.5, (13.0 - float(par["t"])) / 1.5), 0.0, 1.0)
 		for i in 12:
@@ -1843,7 +1856,7 @@ func _draw_ev3(n: Node2D) -> void:
 			var a1 := iso(Vector2(hh["s"]) + Vector2(hh["d"]) * 44.0)
 			n.draw_line(a0, a1, Color(1.0, 0.2, 0.16, (0.18 + 0.4 * u2) * (0.6 + 0.4 * pu)), 46.0)
 			n.draw_line(a0, a1, Color(1.0, 0.67, 0.59, 0.2 + 0.4 * u2), 2.0)
-		else:
+		elif not a4():
 			var hc := iso(hh["p"])
 			_ghost_horse(n, hc, Color(1.0, 0.35, 0.31, 0.9), true)
 
@@ -2123,7 +2136,7 @@ func _eyes(n: Node2D, c: Vector2, sc: float, gold: bool, al: float) -> void:
 
 func _draw_ev4(n: Node2D) -> void:
 	if ev4.has("hands"):
-		for sp in ev4["hands"]["spots"]:
+		for sp in (ev4["hands"]["spots"] if not a4() else []):
 			var c := iso(sp["p"])
 			var t: float = sp["t"]
 			var warn := minf(1.0, t / 1.1)
@@ -2167,7 +2180,7 @@ func _draw_ev4(n: Node2D) -> void:
 			var al := minf(1.0, (et - float(ey["o"])) * 1.5) * (1.0 if bl > -0.7 else 0.1) * k
 			if al > 0.05:
 				_eyes(n, iso(ey["p"]) + Vector2(0, -14), float(ey["s"]), ey["gold"], al)
-	if ev4.has("coffin"):
+	if ev4.has("coffin") and not a4():
 		var cc := iso(ev4["coffin"]["p"])
 		n.draw_set_transform(cc, 0.0, Vector2(1.0, 0.5))
 		n.draw_circle(Vector2.ZERO, 26.0, Color(0, 0, 0, 0.4))
@@ -2178,7 +2191,7 @@ func _draw_ev4(n: Node2D) -> void:
 		n.draw_line(cc + Vector2(-16, -20), cc + Vector2(18, 2), Color(0.55, 0.55, 0.6), 2.0)
 		n.draw_line(cc + Vector2(2, -24), cc + Vector2(-12, 2), Color(0.55, 0.55, 0.6), 2.0)
 		n.draw_circle(cc + Vector2(0, -10), 26.0, Color(0.47, 1.0, 0.67, 0.06 + 0.03 * sin(t_total * 3.0)))
-	if ev4.has("girl"):
+	if ev4.has("girl") and not a4():
 		var g: Dictionary = ev4["girl"]
 		var gc := iso(g["p"])
 		var st: int = g["st"]
@@ -2479,7 +2492,7 @@ func _update_ev5(dt: float) -> void:
 			msg_t = 2.5
 
 func _draw_ev5(n: Node2D) -> void:
-	if ev5.has("spring"):
+	if ev5.has("spring") and not a4():
 		var c := iso(ev5["spring"]["p"])
 		n.draw_set_transform(c, 0.0, Vector2(1.0, 0.5))
 		n.draw_circle(Vector2.ZERO, 2.3 * 45.25, Color(0.35, 0.7, 1.0, 0.10 + 0.04 * sin(t_total * 3.0)))
@@ -2495,10 +2508,12 @@ func _draw_ev5(n: Node2D) -> void:
 			n.draw_circle(Vector2.ZERO, 1.7 * 45.25, Color(1.0, 0.25, 0.12, 0.12 + 0.1 * sin(t_total * 20.0)))
 			n.draw_arc(Vector2.ZERO, 1.7 * 45.25, 0.0, TAU, 32, Color(1.0, 0.31, 0.19, 0.9), 2.0)
 			n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			if a4():
+				continue
 			var mp := mc + Vector2(120.0, -420.0) * (1.0 - u)
 			n.draw_line(mp + Vector2(34, -120), mp, Color(1.0, 0.6, 0.25, 0.6), 5.0)
 			n.draw_circle(mp, 9.0, Color(1.0, 0.75, 0.4))
-	if ev5.has("anc"):
+	if ev5.has("anc") and not a4():
 		var an: Dictionary = ev5["anc"]
 		var ac := iso(an["p"])
 		var al := clampf(minf(float(an["t"]) / 0.8, (5.2 - float(an["t"])) / 1.2), 0.0, 1.0)
@@ -2507,7 +2522,7 @@ func _draw_ev5(n: Node2D) -> void:
 		n.draw_circle(ac + Vector2(0, -70 + bob), 9.0, Color(0.04, 0.0, 0.12, 0.9 * al))
 		n.draw_circle(ac + Vector2(-4, -70 + bob), 1.7, Color(1, 1, 1, al))
 		n.draw_circle(ac + Vector2(4, -70 + bob), 1.7, Color(1, 1, 1, al))
-	if ev5.has("wander"):
+	if ev5.has("wander") and not a4():
 		var wc := iso(ev5["wander"]["p"])
 		n.draw_set_transform(wc, 0.0, Vector2(1.0, 0.45))
 		n.draw_circle(Vector2.ZERO, 13.0, Color(0, 0, 0, 0.35))
@@ -3651,14 +3666,15 @@ func _update_traps() -> void:
 			tp["fired"] = false
 
 func _draw_ground_fx(n: Node2D) -> void:
-	_draw_ponds(n)
-	_draw_ills(n)
+	if not a4():
+		_draw_ponds(n)
+		_draw_ills(n)
 	_draw_ev5(n)
 	_draw_ev4(n)
 	_draw_ev3(n)
-	if mode == "cave":
+	if mode == "cave" and not a4():
 		_draw_portal(n, cave_exit, Color(0.7, 0.6, 1.0))
-	for dc in decals:
+	for dc in (decals if not a4() else []):
 		var dp: Vector2 = dc["p"]
 		if absf(dp.x - ppos.x) + absf(dp.y - ppos.y) > 30.0:
 			continue
@@ -3678,6 +3694,21 @@ func _draw_ground_fx(n: Node2D) -> void:
 		var st: int = tp["st"]
 		var kk: String = tp["k"]
 		var pu := 0.5 + 0.5 * sin(t_total * 22.0)
+		if a4():
+			# 台座は3Dモデル。炎・毒の煙・発動の予告だけ重ねる
+			if st == 1:
+				n.draw_set_transform(c, 0.0, Vector2(1.0, 0.6))
+				n.draw_arc(Vector2.ZERO, 24.0, 0.0, TAU, 24, Color(1.0, 0.3, 0.2, 0.35 + 0.45 * pu), 2.0)
+				n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			elif st == 2 and kk == "F":
+				for fk in 5:
+					var fx := float(fk - 2) * 6.0
+					var fh := 34.0 + 16.0 * sin(t_total * 21.0 + float(fk) * 2.1)
+					n.draw_colored_polygon(PackedVector2Array([c + Vector2(fx - 6.0, 0), c + Vector2(fx + 6.0, 0), c + Vector2(fx + pu * 3.0, -fh)]), Color(1.0, 0.45 + 0.1 * float(fk % 2), 0.12, 0.55))
+			elif st == 2 and kk == "G":
+				for gk in 4:
+					n.draw_circle(c + Vector2(12.0 * sin(t_total * 2.0 + float(gk) * 1.7), -8.0 - 9.0 * float(gk)), 15.0 - float(gk) * 1.5, Color(0.42, 0.8, 0.28, 0.16))
+			continue
 		n.draw_set_transform(c, 0.0, Vector2(1.0, 0.47))
 		n.draw_circle(Vector2.ZERO, 14.0, Color(0, 0, 0, 0.45))
 		n.draw_circle(Vector2(0, -1), 12.0, Color(0.22, 0.19, 0.17) if kk == "F" else (Color(0.29, 0.27, 0.31) if kk == "S" else Color(0.18, 0.23, 0.16)))
@@ -3768,13 +3799,15 @@ func _draw_wobjs(n: Node2D, behind: bool) -> void:
 			continue
 		if o["kind"] == "cave":
 			var ctx2 := obj_tex("cave")
-			if ctx2 != null:
+			if ctx2 != null and not a4():
 				n.draw_texture(ctx2, iso(wp) - Vector2(35, 70))
 			var cf := ThemeDB.fallback_font
 			n.draw_string_outline(cf, iso(wp) + Vector2(-40, -78), "洞窟", HORIZONTAL_ALIGNMENT_CENTER, 80, 12, 3, Color(0, 0, 0, 0.85))
 			n.draw_string(cf, iso(wp) + Vector2(-40, -78), "洞窟", HORIZONTAL_ALIGNMENT_CENTER, 80, 12, Color(0.7, 0.62, 1.0))
 			continue
 		var key := ("chest1" if o["open"] else "chest0") if o["kind"] == "chest" else ("shrine_used" if o["used"] else "shrine_" + String(o["type"]))
+		if a4():
+			continue
 		var tx := obj_tex(key)
 		if tx != null:
 			n.draw_texture(tx, iso(wp) - OBJ_ANCH.get(key, Vector2(30, 60)))
@@ -5425,7 +5458,12 @@ func _unhandled_input(ev: InputEvent) -> void:
 		if ev.button_index == MOUSE_BUTTON_LEFT:
 			_left_press(g)
 		elif ev.button_index == MOUSE_BUTTON_RIGHT:
-			use_skill(1, g)
+			hold_r = true
+			use_skill(1, _aim())
+		elif ev.button_index == MOUSE_BUTTON_WHEEL_UP:
+			zoom_to = clampf(zoom_to * 1.08, 0.95, 2.1)
+		elif ev.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			zoom_to = clampf(zoom_to / 1.08, 0.95, 2.1)
 	elif ev is InputEventKey and ev.pressed and not ev.echo:
 		if ev.keycode == KEY_X:
 			swap_weapons()
@@ -5449,7 +5487,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 			shop_open = false
 		elif ev.keycode == KEY_SPACE:
 			_jump()
-		elif ev.keycode == KEY_A:
+		elif ev.keycode == KEY_R or (ev.keycode == KEY_A and not wasd()):
 			_auto_cycle()
 		elif ev.keycode == KEY_O:
 			acfg_open = true
@@ -5468,7 +5506,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 			else:
 				pause_open = true
 		elif ev.keycode == KEY_E:
-			use_skill(2, inv_iso(get_global_mouse_position()))
+			use_skill(2, _aim())
 		elif ev.keycode == KEY_BRACKETRIGHT and (dbg_hud or testing):
 			enter_floor(floor_no + 1)
 		elif ev.keycode == KEY_BRACKETLEFT and (dbg_hud or testing):
@@ -5491,30 +5529,218 @@ func _unhandled_input(ev: InputEvent) -> void:
 			set_class(Heroes.ORDER[(Heroes.ORDER.find(cls) + 1) % Heroes.ORDER.size()])
 		elif ev.keycode >= KEY_1 and ev.keycode <= KEY_4:
 			drink_pot(POT_T[ev.keycode - KEY_1])
-		elif ev.keycode == KEY_C or ev.keycode == KEY_S:
+		elif ev.keycode == KEY_C or (ev.keycode == KEY_S and not wasd()):
 			char_open = not char_open
 			if char_open:
 				inv_open = false
 				quest_open = false
 		elif ev.keycode == KEY_Q:
 			drink_pot("hp")
-		elif ev.keycode == KEY_W:
+		elif ev.keycode == KEY_W and not wasd():
 			drink_pot("mp")
+
+## 画面で指している敵を選ぶ。足元だけでなく体のどこを指しても当たる（主は -2、いなければ -1）
+func _pick_at(ms: Vector2) -> int:
+	var g := inv_iso(ms)
+	var best := -1
+	var bd := 1.0
+	var h := 74.0 if hq_on else 56.0
+	for i in query(g, 3.4):
+		var f := iso(e_pos[i])
+		var c := Geometry2D.get_closest_point_to_segment(ms, f, f + Vector2(0, -h))
+		var d := ms.distance_to(c) / 27.0
+		if d < bd:
+			bd = d
+			best = i
+	if best < 0 and not boss.is_empty() and boss["alive"]:
+		var bf := iso(boss["p"])
+		if ms.distance_to(Geometry2D.get_closest_point_to_segment(ms, bf, bf + Vector2(0, -170.0))) < 58.0:
+			best = -2
+	return best
+
+## 技の狙い：敵の体を指していればその敵、そうでなければ地面の位置
+func _aim() -> Vector2:
+	var ms := get_global_mouse_position()
+	var k := _pick_at(ms)
+	if k >= 0:
+		return e_pos[k]
+	if k == -2:
+		return boss["p"]
+	return inv_iso(ms)
+
+var atk_boss := false        # 主を狙っている
+var atk_once := false        # クリックで選んだ相手に、離しても1回は殴りに行く
+var hold_l := false
+var hold_r := false
+var nav := PackedVector2Array()
+var nav_goal := Vector2.ZERO
+var nav_t := 0.0
+var nav_pt := Vector2(-999, -999)
+var wall_t := 0.0
 
 func _left_press(g: Vector2) -> void:
 	if _npc_click(g):
 		return
-	var best := -1
-	var bd := 1e9
-	for i in query(g, 1.2):
-		var d := e_pos[i].distance_squared_to(g)
-		if d < bd:
-			bd = d
-			best = i
-	atk_target = best
-	if best == -1:
+	hold_l = true
+	atk_boss = false
+	atk_once = false
+	if Input.is_key_pressed(KEY_SHIFT):
+		return
+	var k := _pick_at(get_global_mouse_position())
+	atk_target = k if k >= 0 else -1
+	atk_boss = k == -2
+	atk_once = k != -1
+	if k == -1:
+		nav_t = 0.0
+		_nav_to(g)
+
+## 障害物をよけて歩く。見通せるときは直進、だめなら道を探す
+func _nav_to(g: Vector2) -> void:
+	if not walkable(g.x, g.y):
+		# 壁や木を指したときは、いちばん近い歩ける所へ
+		var bq := g
+		var bd := 99.0
+		for r in [0.6, 1.2, 2.0, 3.0]:
+			for q in 16:
+				var t: Vector2 = g + Vector2.from_angle(float(q) / 16.0 * TAU) * r
+				if walkable(t.x, t.y) and t.distance_to(ppos) * 0.3 + r < bd:
+					bd = t.distance_to(ppos) * 0.3 + r
+					bq = t
+			if bd < 99.0:
+				break
+		g = bq
+	moving = true
+	if _los_wide(ppos, g, 0.2):
+		nav.clear()
+		nav_goal = g
 		ptarget = g
-		moving = true
+		nav_pt = g
+		return
+	if nav_t > 0.0 and nav_goal.distance_to(g) < 1.0 and not nav.is_empty():
+		return
+	nav_t = 0.18
+	nav_goal = g
+	nav = _nav_path(ppos, g)
+	if nav.is_empty():
+		ptarget = g
+		nav_pt = g
+	else:
+		_nav_step()
+
+func _nav_step() -> void:
+	while nav.size() > 1 and nav[0].distance_to(ppos) < 0.35:
+		nav.remove_at(0)
+	var wp := nav[0]
+	for k in range(mini(nav.size(), 14) - 1, 0, -1):
+		if _los_wide(ppos, nav[k], 0.2):
+			wp = nav[k]
+			for q in k:
+				nav.remove_at(0)
+			break
+	ptarget = wp
+	nav_pt = wp
+
+## 幅優先探索（最大4000マス）。届かないときは、いちばん近づける所まで
+func _nav_path(from: Vector2, goal: Vector2) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var st := int(floor(from.y)) * MW + int(floor(from.x))
+	var gl := int(floor(goal.y)) * MW + int(floor(goal.x))
+	var gx := int(floor(goal.x))
+	var gy := int(floor(goal.y))
+	var prev := {st: -1}
+	var q := PackedInt32Array([st])
+	var head := 0
+	var best := st
+	var bd := 1 << 30
+	while head < q.size() and head < 4000:
+		var c := q[head]
+		head += 1
+		var dd := absi(c % MW - gx) + absi(c / MW - gy)
+		if dd < bd:
+			bd = dd
+			best = c
+			if c == gl:
+				break
+		for o in [1, -1, MW, -MW]:
+			var ni: int = c + o
+			if ni < 0 or ni >= map.size() or map[ni] != 1 or prev.has(ni) or blk.has(ni):
+				continue
+			prev[ni] = c
+			q.append(ni)
+	if best == st:
+		return out
+	var k := best
+	while k != st:
+		out.append(Vector2(float(k % MW) + 0.5, float(k / MW) + 0.5))
+		k = prev[k]
+	out.reverse()
+	if best == gl:
+		out.append(goal)
+	return out
+
+## マウスの押しっぱなし・クリックでの移動と攻撃（毎フレーム）
+func _update_mouse(dt: float, kb: bool) -> void:
+	nav_t = maxf(0.0, nav_t - dt)
+	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		hold_l = false
+	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		hold_r = false
+	if _ui_blocks() or php <= 0.0:
+		atk_once = false
+		return
+	if hold_r and cds[1] <= 0.0 and leap_t <= 0.0 and pmp >= float(skills[1]["mp"]):
+		use_skill(1, _aim())
+	if Input.is_key_pressed(KEY_E) and cds[2] <= 0.0 and leap_t <= 0.0 and pmp >= float(skills[2]["mp"]) and not touch_mode:
+		use_skill(2, _aim())
+	if leap_t > 0.0:
+		return
+	var held := hold_l and not ui_hold
+	if held and (Input.is_key_pressed(KEY_SHIFT) or kb):
+		# Shift または キー移動中：足を止めずに、指した方向へ攻撃
+		if not kb:
+			moving = false
+		if cds[0] <= 0.0:
+			use_skill(0, _aim())
+		return
+	if atk_target >= 0 and e_alive[atk_target] != 1:
+		# 倒したら、押している間は近くの次の敵へ
+		atk_target = -1
+		atk_once = false
+		if held:
+			var k := _pick_at(get_global_mouse_position())
+			if k < 0:
+				var bd := 3.4
+				for q in query(ppos, 3.4):
+					var d: float = e_pos[q].distance_to(ppos)
+					if d < bd and _los(ppos, e_pos[q]):
+						bd = d
+						k = q
+			if k >= 0:
+				atk_target = k
+	if atk_boss and (boss.is_empty() or not boss["alive"]):
+		atk_boss = false
+		atk_once = false
+	if (atk_target >= 0 or atk_boss) and (held or atk_once):
+		var tp: Vector2 = boss["p"] if atk_boss else e_pos[atk_target]
+		var rg := attack_range() + (1.0 if atk_boss else 0.0)
+		if ppos.distance_to(tp) <= rg and _los(ppos, tp):
+			moving = false
+			nav.clear()
+			if cds[0] <= 0.0:
+				use_skill(0, tp)
+				if not held:
+					atk_once = false
+		else:
+			_nav_to(tp)
+	elif held:
+		_nav_to(inv_iso(get_global_mouse_position()))
+
+var zoom_to := 1.3
+func wasd() -> bool:
+	return int(gs["keymv"]) == 1
+
+func _ui_blocks() -> bool:
+	return inv_open or char_open or wp_open or acfg_open or merc_open or pause_open or help_open or title_open or shop_open or stash_open or quest_open
 
 func _set_mult(m: int) -> void:
 	mult = m
@@ -5708,26 +5934,8 @@ func _process(dt: float) -> void:
 	_run_script()
 	hover_pos = get_viewport().get_mouse_position()
 	hover_e = -1
-	var hm := inv_iso(get_global_mouse_position())
-	var hbest := 1.1
-	for hi in query(hm, 1.1):
-		var hd: float = e_pos[hi].distance_to(hm)
-		if hd < hbest:
-			hbest = hd
-			hover_e = hi
-	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and leap_t <= 0.0 and not (inv_open and inv_panel().has_point(hover_pos)) and not inv_button().has_point(hover_pos) and not ham_btn().has_point(hover_pos) and not (menu_open and menu_panel().has_point(hover_pos)) and not (quest_open and quest_panel().has_point(hover_pos)) and not char_open and not wp_open and not ui_hold and not acfg_open and not merc_open and not pause_open and not help_open and not title_open and not shop_open and not stash_open:
-		var g := inv_iso(get_global_mouse_position())
-		if atk_target >= 0 and e_alive[atk_target] == 1:
-			var ep := e_pos[atk_target]
-			if ppos.distance_to(ep) <= attack_range():
-				moving = false
-				use_skill(0, ep)
-			else:
-				ptarget = ep
-				moving = true
-		elif atk_target == -1:
-			ptarget = g
-			moving = true
+	if not touch_mode:
+		hover_e = maxi(-1, _pick_at(get_global_mouse_position()))
 	# 矢印キーで移動（画面の向きに合わせて斜めのマップ上を歩く）
 	var kd := Vector2.ZERO
 	if not (inv_open or char_open or wp_open or acfg_open or merc_open or pause_open or help_open or title_open or shop_open or stash_open or quest_open) and php > 0.0:
@@ -5735,17 +5943,30 @@ func _process(dt: float) -> void:
 		if Input.is_key_pressed(KEY_RIGHT): kd.x += 1.0
 		if Input.is_key_pressed(KEY_UP): kd.y -= 1.0
 		if Input.is_key_pressed(KEY_DOWN): kd.y += 1.0
+		if wasd():
+			if Input.is_key_pressed(KEY_A): kd.x -= 1.0
+			if Input.is_key_pressed(KEY_D): kd.x += 1.0
+			if Input.is_key_pressed(KEY_W): kd.y -= 1.0
+			if Input.is_key_pressed(KEY_S): kd.y += 1.0
 	if kd != Vector2.ZERO:
 		var wd := inv_iso(iso(ppos) + kd.normalized() * 80.0) - ppos
 		if wd.length() > 0.001:
 			ptarget = ppos + wd.normalized() * 2.2
 			moving = true
 			atk_target = -1
+			atk_boss = false
+			atk_once = false
+			nav.clear()
 			kb_move = true
 	elif kb_move:
 		kb_move = false
 		if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 			moving = false
+	if not touch_mode:
+		_update_mouse(dt, kd != Vector2.ZERO)
+	if absf(zoom_to - cam.zoom.x) > 0.001:
+		var zz := lerpf(cam.zoom.x, zoom_to, 1.0 - exp(-10.0 * dt))
+		cam.zoom = Vector2(zz, zz)
 	_reveal()
 	_update_loot(dt)
 	_update_wobjs()
@@ -5808,7 +6029,19 @@ func _process(dt: float) -> void:
 	actors.queue_redraw()
 	_shot_check()
 
+var pf_n := 0
+var pf_t0 := 0
+var pf_dc := 0.0
+var pf_pr := 0.0
 func _shot_check() -> void:
+	if shot_path != "" and shot_after >= 0.0 and t_total > shot_after - 1.5:
+		if pf_n == 0:
+			pf_t0 = Time.get_ticks_usec()
+		pf_n += 1
+		pf_dc += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+		pf_pr += Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
+		if t_total > shot_after:
+			print("PERF ms=%.0f draws=%.0f tris=%.0fk script=%.1fms vram=%.0fMB" % [float(Time.get_ticks_usec() - pf_t0) / 1000.0 / float(maxi(1, pf_n - 1)), pf_dc / pf_n, pf_pr / pf_n / 1000.0, Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0])
 	if shot_path != "" and shot_after >= 0.0 and t_total > shot_after:
 		get_viewport().get_texture().get_image().save_png(shot_path)
 		print("SHOT ", shot_path, " fps=", snappedf(fps_avg, 0.1), " enemies=", e_count, " alive=", _alive(), " kills=", kills, " class=", cls)
@@ -5908,6 +6141,29 @@ func _run_script() -> void:
 				if atk_target >= 0:
 					e_hp[atk_target] *= 0.6
 			"goto": tg_on = true
+			"press", "release", "epress":
+				# 実際のマウス操作を再現する（press=地面を押す epress=近くの敵の胴体を押す release=離す）
+				var wpos := tgt
+				var oy := 0.0
+				if f[1] == "epress":
+					var ebd := 99.0
+					for ti3 in query(ppos, 12.0):
+						var ed: float = e_pos[ti3].distance_to(ppos)
+						if ed < ebd and ed > 2.5 and _los(ppos, e_pos[ti3]):
+							ebd = ed
+							wpos = e_pos[ti3]
+							oy = -40.0
+				var sp := get_viewport().get_canvas_transform() * (iso(wpos) + Vector2(0, oy))
+				var wsp: Vector2 = get_viewport().get_screen_transform() * sp
+				Input.warp_mouse(sp)
+				var mb := InputEventMouseButton.new()
+				mb.button_index = MOUSE_BUTTON_LEFT
+				mb.pressed = f[1] != "release"
+				mb.position = wsp
+				mb.global_position = wsp
+				Input.parse_input_event(mb)
+				print("INPUT %s t=%.1f ppos=%s -> %s" % [f[1], t_total, ppos, wpos])
+			"info": print("INFO t=%.1f ppos=%s moving=%s tgt=%d once=%s kills=%d hover=%d" % [t_total, ppos, moving, atk_target, atk_once, kills, hover_e])
 			"skill0": use_skill(0, tgt)
 			"right":
 				sk_right = String(xy[0]) if xy.size() > 0 else sk_right
@@ -6401,19 +6657,37 @@ func _update_player(dt: float) -> void:
 		return
 	if not moving:
 		return
+	if not nav.is_empty():
+		if ptarget != nav_pt:
+			nav.clear()      # 別の操作（オート・技など）が行き先を変えた
+		else:
+			_nav_step()
 	var d := ptarget - ppos
 	var l := d.length()
-	if l < 0.15:
-		moving = false
+	if l < (0.1 if nav.size() <= 1 else 0.02):
+		if nav.size() > 1:
+			nav.remove_at(0)
+		else:
+			nav.clear()
+			moving = false
 		return
 	last_dir = d / l
 	face = (iso(ppos + d / l) - iso(ppos)).angle()
 	var step := minf(l, 5.5 * (1.0 + float(pst.get("mspd", 0.0)) / 100.0) * (0.5 if p_slow > 0.0 else 1.0) * (1.4 if float(ev3t["horse"]) > 0.0 else 1.0) * dt)
+	var p0 := ppos
 	var nx := ppos + d / l * step
-	if walkable(nx.x, ppos.y):
+	var B := 0.2
+	if walkable(nx.x + signf(d.x) * B, ppos.y) or not walkable(ppos.x + signf(d.x) * B * 0.5, ppos.y) and walkable(nx.x, ppos.y):
 		ppos.x = nx.x
-	if walkable(ppos.x, nx.y):
+	if walkable(ppos.x, nx.y + signf(d.y) * B) or not walkable(ppos.x, ppos.y + signf(d.y) * B * 0.5) and walkable(ppos.x, nx.y):
 		ppos.y = nx.y
+	if ppos.distance_to(p0) < step * 0.12:
+		wall_t += dt
+		if wall_t > 0.12 and not hold_l and not kb_move:
+			moving = false
+			nav.clear()
+	else:
+		wall_t = 0.0
 
 func _update_effects(dt: float) -> void:
 	# 飛び道具
@@ -6735,7 +7009,7 @@ func draw_actors(n: Node2D) -> void:
 	var wood2 := Color(0.52, 0.35, 0.18)
 	# 柵と門（ブラウザ版 OBJ2.fence）：尖った杭・横木2本・門柱の篝火・所々に髑髏と提灯・門の結界
 	var fi := 0
-	for f in fence:
+	for f in (fence if not a4() else []):
 		var fc: Vector2i = f
 		fi += 1
 		if absf(float(fc.x) - ppos.x) + absf(float(fc.y) - ppos.y) > 44.0:
@@ -6777,7 +7051,7 @@ func draw_actors(n: Node2D) -> void:
 		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# 壁の松明（ブラウザ版と同じく、壁の一部に灯る）
 	var tcl := Color(AMB[floor_no - 1][5] / 255.0, AMB[floor_no - 1][6] / 255.0, AMB[floor_no - 1][7] / 255.0)
-	for tp in torches:
+	for tp in (torches if not a4() else []):
 		if absf(tp.x - ppos.x) + absf(tp.y - ppos.y) > 34.0:
 			continue
 		var ts := iso(tp) + Vector2(0, -30)
@@ -6789,23 +7063,24 @@ func draw_actors(n: Node2D) -> void:
 		n.draw_circle(ts + Vector2(0, 0.5), 2.2, Color(1.0, 0.95, 0.7))
 	if not train.is_empty():
 		_draw_train(n)
-	if gate_on:
+	if gate_on and not a4():
 		_draw_portal(n, gate_p, Color(0.45, 1.0, 0.55))
 	# タウンポータル
-	if portal_on:
+	if portal_on and not a4():
 		_draw_portal(n, portal_a)
 		_draw_portal(n, portal_b())
 	# 階段（ボス撃破後）
 	if stairs_on:
 		var sc := iso(boss_c)
 		n.draw_set_transform(sc, 0.0, Vector2(1.0, 0.5))
-		for q in 3:
+		for q in (3 if not a4() else 0):
 			n.draw_arc(Vector2.ZERO, 26.0 - q * 6.0, t_total * 3.0 + q, t_total * 3.0 + q + 4.5, 20, Color(1.0, 0.85, 0.4, 0.9 - q * 0.2), 3.0)
-		n.draw_circle(Vector2.ZERO, 14.0, Color(1.0, 0.8, 0.3, 0.3))
+		if not a4():
+			n.draw_circle(Vector2.ZERO, 14.0, Color(1.0, 0.8, 0.3, 0.3))
 		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		n.draw_string(font, sc + Vector2(-20, -20), "階段", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 0.9, 0.5))
 	# 影の者たち（恐怖イベント）
-	for sp in specials:
+	for sp in (specials if not a4() else []):
 		var sc2 := iso(sp["p"])
 		n.draw_set_transform(sc2, 0.0, Vector2(1.0, 0.42))
 		n.draw_circle(Vector2.ZERO, 15.0, Color(0, 0, 0, 0.5))
@@ -9823,7 +10098,8 @@ func _draw_allies(n: Node2D) -> void:
 		n.draw_set_transform(s + Vector2(0, -1), 0.0, Vector2(1.0, 0.47))
 		n.draw_arc(Vector2.ZERO, 15.0, 0.0, TAU, 20, Color(0.47, 1.0, 0.75, 0.7), 1.5)
 		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		n.draw_texture_rect_region(tx, Rect2(s + Vector2(-80.0, -124.8) * 0.77, Vector2(160.0, 160.0) * 0.77), _msrc(tx, f, d), Color(0.75, 1.0, 0.9))
+		if not a4():
+			n.draw_texture_rect_region(tx, Rect2(s + Vector2(-80.0, -124.8) * 0.77, Vector2(160.0, 160.0) * 0.77), _msrc(tx, f, d), Color(0.75, 1.0, 0.9))
 		var nm: String = a["name"]
 		var nw := fnt.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 		n.draw_string(fnt, s + Vector2(-nw * 0.5, -62.0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.55, 1.0, 0.8))
@@ -10136,6 +10412,8 @@ func _draw_dread_circle(n: Node2D, ma: Dictionary) -> void:
 
 func _draw_boss(n: Node2D, font: Font) -> void:
 	var bc := iso(boss["p"])
+	if a4():
+		bc.y += 128.0 if mode == "" or mode == "cave" else 45.0     # 3Dの背丈に合わせて名前を下げる
 	for ma in maoes:
 		_draw_dread_circle(n, ma)
 	if false:
@@ -10668,7 +10946,7 @@ class Hud extends Control:
 		draw_string(font, mb.position + Vector2(8, 20), "傭兵 %d/%d (M)" % [main.merc_on.size(), main.MERC_MAX], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.95, 0.88, 0.7))
 		var ab: Rect2 = main.auto_btn()
 		_stone(ab, Color(0.12, 0.09, 0.07, 0.95), Color(1.0, 0.6, 0.25) if main.auto_mode > 0 else Color(0.42, 0.32, 0.18), 2.0)
-		draw_string(font, ab.position + Vector2(8, 20), "オート: " + String(main.AUTO_N[main.auto_mode]) + " (A)", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.8, 0.5) if main.auto_mode > 0 else Color(0.95, 0.88, 0.7))
+		draw_string(font, ab.position + Vector2(8, 20), "オート: " + String(main.AUTO_N[main.auto_mode]) + " (R)", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.8, 0.5) if main.auto_mode > 0 else Color(0.95, 0.88, 0.7))
 		var acb: Rect2 = main.acfg_btn()
 		_stone(acb, Color(0.12, 0.09, 0.07, 0.95), Color(0.42, 0.32, 0.18), 2.0)
 		draw_string(font, acb.position + Vector2(8, 20), "ペット・自動設定 (O)", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.95, 0.88, 0.7))
@@ -11025,11 +11303,12 @@ class Hud extends Control:
 			_stone(br, Color(0.16, 0.11, 0.07), Color(0.6, 0.45, 0.22), 2.0)
 			draw_string(font, br.position + Vector2(0, 26), names[k], HORIZONTAL_ALIGNMENT_CENTER, br.size.x, 16, Color(0.95, 0.88, 0.7))
 	func _help_panel(font: Font, vs: Vector2) -> void:
-		var hr := Rect2(vs.x * 0.5 - 380.0, 90.0, 760.0, 120.0 + float(main.HELP.size()) * 30.0)
+		var hp_ := minf(30.0, (vs.y - 150.0) / float(main.HELP.size()))
+		var hr := Rect2(vs.x * 0.5 - 380.0, 14.0, 760.0, 120.0 + float(main.HELP.size()) * hp_)
 		_stone(hr, Color(0.06, 0.045, 0.04, 0.98), Color(0.5, 0.38, 0.2), 3.0)
 		draw_string(font, hr.position + Vector2(0, 44), "操作方法", HORIZONTAL_ALIGNMENT_CENTER, hr.size.x, 24, Color(0.95, 0.8, 0.5))
 		for hi in main.HELP.size():
-			var hy := hr.position.y + 86.0 + float(hi) * 30.0
+			var hy := hr.position.y + 86.0 + float(hi) * hp_
 			draw_string(font, Vector2(hr.position.x + 30.0, hy), String(main.HELP[hi][0]), HORIZONTAL_ALIGNMENT_LEFT, 150, 15, Color(1.0, 0.85, 0.5))
 			draw_string(font, Vector2(hr.position.x + 190.0, hy), String(main.HELP[hi][1]), HORIZONTAL_ALIGNMENT_LEFT, 550, 14, Color(0.88, 0.84, 0.74))
 		draw_string(font, Vector2(hr.position.x, hr.end.y - 18.0), "クリックで閉じる", HORIZONTAL_ALIGNMENT_CENTER, hr.size.x, 13, Color(0.6, 0.56, 0.48))

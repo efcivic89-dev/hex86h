@@ -30,6 +30,11 @@ var tree_mat: StandardMaterial3D
 var noise_tex: NoiseTexture2D
 var ready_ok := false
 const Models = preload("res://models25.gd")
+const A4 = preload("res://art4.gd")
+const Stage4 = preload("res://stage4.gd")
+var stage                    # 最高画質の舞台（新しい3D素材が入っているとき）
+var mist_mat: ShaderMaterial
+var mist: MeshInstance3D
 var ent_root: Node3D
 var rigs := {}
 var hq := false
@@ -171,7 +176,13 @@ func setup(m) -> void:
 	expl_tex = ImageTexture.create_from_image(expl_img)
 	floor_mat.set_shader_parameter("expl", expl_tex)
 	wall_mat.set_shader_parameter("expl", expl_tex)
+	if A4.has("hero_warrior"):
+		stage = Stage4.new()
+		stage.setup(self, ent_root)
 	ready_ok = true
+
+func a4_on() -> bool:
+	return hq and stage != null
 
 func set_on(on: bool) -> void:
 	layer.visible = on
@@ -196,7 +207,7 @@ var tr_steam: CPUParticles3D = null
 var tr_key := -1.0
 
 func has_prop(i: int) -> bool:
-	return hq and P3D.has(i) and Props.scene(P3D[i]) != null
+	return hq and P3D.has(i) and (stage != null or Props.scene(P3D[i]) != null)
 
 ## 村の建物・街灯・墓・枯れ木を3Dモデルで置く（最高画質のとき）
 func sync_props() -> void:
@@ -257,7 +268,7 @@ func _tr_free() -> void:
 	tr_key = -1.0
 
 func train_ok() -> bool:
-	return hq and Props.scene("loco") != null and Props.scene("coach") != null
+	return hq and (stage != null or (Props.scene("loco") != null and Props.scene("coach") != null))
 
 ## 幽霊列車（SL・客車・無人駅・線路）を3Dモデルで置いて走らせる。赤い目と緑の窓明かりと蒸気で不気味に
 func sync_train(dt: float) -> void:
@@ -275,7 +286,7 @@ func sync_train(dt: float) -> void:
 	if tr_key != tkey:
 		_tr_free()
 		tr_key = tkey
-		var sn: Node3D = Props.make("station")
+		var sn: Node3D = _prop("station")
 		if sn != null:
 			sn.position = Vector3(st.x, 0.0, st.y)
 			sn.rotation.y = yaw
@@ -290,7 +301,7 @@ func sync_train(dt: float) -> void:
 		ent_root.add_child(sl)
 		tr_static.append(sl)
 		for k in range(-13, 14):
-			var tn: Node3D = Props.make("track")
+			var tn: Node3D = _prop("track")
 			if tn == null:
 				break
 			var m := tp + ax * float(k * 2)
@@ -300,7 +311,7 @@ func sync_train(dt: float) -> void:
 			ent_root.add_child(tn)
 			tr_static.append(tn)
 		for i in 4:
-			var cn: Node3D = Props.make("loco" if i == 0 else "coach")
+			var cn: Node3D = _prop("loco" if i == 0 else "coach")
 			if cn == null:
 				continue
 			cn.scale = Vector3.ONE * (1.7 if i == 0 else 1.5)
@@ -348,7 +359,20 @@ func sync_train(dt: float) -> void:
 		tr_steam.emitting = vis
 		var h2 := tp + ax * (s + 1.0)
 		tr_steam.position = Vector3(h2.x, 3.4, h2.y)
-	Props.set_flick(0.5 + 0.5 * sin(main.t_total * 9.0) * sin(main.t_total * 3.7))
+	if stage == null:
+		Props.set_flick(0.5 + 0.5 * sin(main.t_total * 9.0) * sin(main.t_total * 3.7))
+
+func _prop(nm: String) -> Node3D:
+	return A4.prop(nm) if stage != null else Props.make(nm)
+
+## カメラに映る範囲か
+func on_screen(p: Vector3, r: float) -> bool:
+	var q := cam3.global_transform.affine_inverse() * (p + Vector3(0, 1.0, 0))
+	if q.z > 0.0:
+		return false
+	var hh: float = -q.z * tan(deg_to_rad(cam3.fov * 0.5))
+	var hw: float = hh * float(sub.size.x) / maxf(1.0, float(sub.size.y))
+	return absf(q.x) < hw + r and absf(q.y) < hh + r
 
 func _hero3(cls: String, hc: Dictionary) -> Dictionary:
 	var r: Dictionary = Chars.hero(cls, hc["col"], hc["trim"], hc["cape"])
@@ -367,11 +391,17 @@ func set_hq(on: bool) -> void:
 		return
 	hq = on
 	L = 56.0 if on else 24.0
-	sun.directional_shadow_max_distance = 80.0 if on else 42.0
+	sun.directional_shadow_max_distance = 78.0 if on else 42.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if on else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	key = ""
 	cam3.far = 260.0 if on else 140.0
 	ent_root.visible = on
-	sub.msaa_3d = Viewport.MSAA_4X if on else Viewport.MSAA_2X
+	sub.msaa_3d = Viewport.MSAA_2X
+	if mist != null:
+		mist.visible = on
 	if not on:
+		if stage != null:
+			stage.clear_rigs()
 		for k in rigs:
 			rigs[k]["rig"]["root"].queue_free()
 		rigs.clear()
@@ -576,9 +606,15 @@ func update(dt: float) -> void:
 	var tanh: float = vs.y / (2.0 * L * ppu)
 	cam3.fov = rad_to_deg(2.0 * atan(tanh))
 	_ensure_geo()
-	_update_light(dt)
+	if stage == null or not hq:
+		_update_light(dt)
 	if hq:
-		sync_entities(dt)
+		if stage != null:
+			stage.sync(dt)
+		else:
+			sync_entities(dt)
+	if stage != null and hq:
+		_light4(dt)
 	expl_t -= dt
 	if expl_t <= 0.0:
 		expl_t = 0.35
@@ -674,6 +710,97 @@ func _update_light(dt: float) -> void:
 		else:
 			o.light_energy = 0.0
 
+## 最高画質の光：月明かりは冷たく弱く、灯りは暖かく。暗がりを残して怖さを出す
+func _light4(dt: float) -> void:
+	var od: bool = main._outdoor()
+	var nf: float = main.tod_nf if od else 0.0
+	var dusk: float = main.tod_dusk if od else 0.0
+	var out: bool = main.OUT_FLOORS.has(main.floor_no) and main.mode == ""
+	var amb: Array = main.AMB[clampi(main.floor_no - 1, 0, 17)]
+	var ac := Color(float(amb[5]) / 255.0, float(amb[6]) / 255.0, float(amb[7]) / 255.0)
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 1.15
+	env.fog_density = 0.0
+	env.fog_enabled = false
+	var bg := Color(0.008, 0.009, 0.013)
+	if main._in_village() and main.mode == "":
+		sun.light_color = Color(0.50, 0.62, 1.0)
+		sun.light_color = Color(0.58, 0.66, 0.92)
+		sun.light_energy = 1.35
+		env.ambient_light_color = Color(0.27, 0.30, 0.38)
+		env.ambient_light_energy = 1.0
+	elif out:
+		var night := Color(1.0, 0.25, 0.18) if main.tod_blood and nf > 0.4 else Color(0.48, 0.60, 1.0)
+		sun.light_color = Color(0.95, 0.90, 0.80).lerp(night, nf).lerp(Color(1.0, 0.45, 0.22), clampf(dusk, 0.0, 1.0) * 0.6)
+		sun.light_energy = lerpf(0.95, 0.60, nf)
+		env.ambient_light_color = Color(0.34, 0.37, 0.44).lerp(Color(0.16, 0.20, 0.36), nf)
+		env.ambient_light_energy = lerpf(0.80, 0.72, nf)
+	else:
+		sun.light_color = Color(0.55, 0.62, 0.95).lerp(ac, 0.35)
+		sun.light_energy = 0.34
+		env.ambient_light_color = Color(0.17, 0.18, 0.25).lerp(ac * 0.3, 0.45)
+		env.ambient_light_energy = 0.85
+	if OS.get_environment("ZOO") != "":
+		env.ambient_light_color = Color(0.7, 0.72, 0.8)
+		env.ambient_light_energy = 1.0
+	env.background_color = bg
+	if mist == null:
+		mist = MeshInstance3D.new()
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(46, 46)
+		mist.mesh = pm
+		mist.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mist_mat = ShaderMaterial.new()
+		var ms := Shader.new()
+		ms.code = "shader_type spatial; render_mode unshaded, blend_mix, depth_draw_never, shadows_disabled; uniform sampler2D noise : repeat_enable, filter_linear_mipmap; uniform vec3 col : source_color = vec3(0.2); uniform float amt = 0.3; uniform vec2 me; uniform sampler2D expl : filter_linear; varying vec3 wp; void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; } void fragment() { float a = texture(noise, wp.xz * 0.045 + TIME * vec2(0.006, 0.004)).r; float b = texture(noise, wp.xz * 0.11 - TIME * vec2(0.010, 0.007)).r; float d = smoothstep(0.42, 0.78, a * 0.62 + b * 0.38); float r = length(wp.xz - me); ALBEDO = col; ALPHA = d * amt * smoothstep(1.2, 5.0, r) * smoothstep(22.0, 15.0, r) * texture(expl, wp.xz / 120.0).r; }"
+		mist_mat.shader = ms
+		mist_mat.set_shader_parameter("noise", noise_tex)
+		mist_mat.set_shader_parameter("expl", expl_tex)
+		mist.material_override = mist_mat
+		root.add_child(mist)
+	mist.position = Vector3(foc.x, 0.42, foc.y)
+	mist_mat.set_shader_parameter("me", main.ppos)
+	var mc := Color(0.20, 0.25, 0.33)
+	if out and (main.floor_no == 7 or main.floor_no == 8):
+		mc = Color(0.18, 0.28, 0.14)
+	elif out and main.floor_no == 13:
+		mc = Color(0.30, 0.14, 0.09)
+	elif out and main.floor_no == 4:
+		mc = Color(0.36, 0.28, 0.18)
+	elif main.floor_no >= 16:
+		mc = Color(0.24, 0.16, 0.40)
+	mist_mat.set_shader_parameter("col", mc)
+	mist_mat.set_shader_parameter("amt", 0.42 if out or main._in_village() else 0.22)
+	# 灯り：自分のランタン＋近い順に7つ
+	var bo: float = 0.35 if main.blackout_t > 0.0 else 1.0
+	var pl: OmniLight3D = lamps[0]
+	pl.position = Vector3(main.ppos.x + 0.5, 3.6, main.ppos.y + 0.7)
+	pl.light_color = Color(1.0, 0.80, 0.55)
+	pl.light_energy = (1.9 + 0.12 * sin(main.t_total * 9.0) + 0.08 * sin(main.t_total * 23.0)) * bo
+	pl.omni_range = 10.5 if bo == 1.0 else 5.0
+	pl.omni_attenuation = 1.0
+	var cand: Array = stage.lights
+	if main.mode == "":
+		for vl in main.vil_lights:
+			var vp: Vector2 = vl[0]
+			if vp.distance_squared_to(main.ppos) < 420.0:
+				var vc: Color = vl[2]
+				cand.append([vp, Color(vc.r, vc.g, vc.b), 4.2, 9.0, 2.1])
+	var mp: Vector2 = main.ppos
+	cand.sort_custom(func(a, b): return Vector2(a[0]).distance_squared_to(mp) < Vector2(b[0]).distance_squared_to(mp))
+	for i in range(1, lamps.size()):
+		var o: OmniLight3D = lamps[i]
+		if i - 1 < cand.size():
+			var c: Array = cand[i - 1]
+			var pp: Vector2 = c[0]
+			o.visible = true
+			o.position = Vector3(pp.x, float(c[4]), pp.y)
+			o.light_color = c[1]
+			o.light_energy = float(c[2]) * bo * (0.84 + 0.10 * sin(main.t_total * 11.0 + pp.x * 3.0) + 0.06 * sin(main.t_total * 27.0 + pp.y * 5.0))
+			o.omni_range = float(c[3])
+		else:
+			o.visible = false
+
 func _ensure_geo() -> void:
 	var nk := "%d:%s:%d" % [main.floor_no, main.mode, main.map_serial]
 	if nk == key:
@@ -683,7 +810,10 @@ func _ensure_geo() -> void:
 		geo.queue_free()
 	geo = Node3D.new()
 	root.add_child(geo)
-	_build_geo()
+	if stage != null and hq:
+		stage.build(geo)
+	else:
+		_build_geo()
 
 func _hash(x: int, y: int) -> float:
 	var h := (x * 73856093) ^ (y * 19349663)
