@@ -449,9 +449,6 @@ var auto_mode := 0          # 0=OFF 1=戦闘のみ 2=ボス直攻略 3=オール
 const AUTO_N := ["OFF", "戦闘のみ", "ボス直攻略", "オール攻略"]
 var auto_t := 0.0
 var auto_pot := 0.0
-var auto_path: Array = []
-var auto_last := Vector2.ZERO
-var auto_stuck := 0.0
 var corpses: Array = []  # 倒した敵の死体（死霊術師の技に使う）
 var e_curse := PackedFloat32Array()
 var blackout_t := 0.0
@@ -3065,7 +3062,7 @@ func use_portal() -> void:
 
 func _update_portal(dt: float) -> void:
 	portal_cd = maxf(0.0, portal_cd - dt)
-	if not portal_on or portal_cd > 0.0:
+	if not portal_on or portal_cd > 0.0 or (auto_mode >= 2 and not au_man and not _in_village()):
 		return
 	if not _in_village() and ppos.distance_to(portal_a) < 1.2:
 		_tp_to(portal_b() + Vector2(0.0, 1.8))
@@ -3747,7 +3744,7 @@ func _update_wobjs() -> void:
 			var cd: float = o["p"].distance_to(ppos)
 			if cd > 2.5:
 				cave_lock = false
-			elif cd < 1.2 and not cave_lock and mode == "":
+			elif cd < 1.2 and not cave_lock and mode == "" and (auto_mode < 2 or au_man):
 				enter_special("cave")
 				return
 			continue
@@ -5300,7 +5297,8 @@ func use_skill(slot: int, target: Vector2) -> void:
 			add_ring(ppos, 2.4, 0.5, col)
 
 func attack_range() -> float:
-	return 1.9 if Heroes.CLASSES[cls]["melee"] else 9.0
+	# 職業ではなく、いま持っている武器で決める（弓使いが弓を持っていないと、離れて空振りし続けていた）
+	return 9.0 if String(pst.get("wt", "fist")) in ["bow", "xbow", "staff", "wand"] else 1.9
 
 # ---------- タッチ操作（スマホ）----------
 # 左半分: ドラッグで移動する仮想スティック / 右下: 攻撃・スキルボタン / 画面タップ: 移動・攻撃
@@ -5590,6 +5588,7 @@ func _left_press(g: Vector2) -> void:
 	atk_target = k if k >= 0 else -1
 	atk_boss = k == -2
 	atk_once = k != -1
+	au_man = true      # オート中でも、自分のクリックを優先する
 	if k == -1:
 		nav_t = 0.0
 		_nav_to(g)
@@ -6094,7 +6093,39 @@ func _t_goto() -> void:
 		var tot := float(tg_n * maxi(1, mact.size()))
 		print("FOLLOW floor=%d frames=%d legs=%d far7=%.1f%% stuck=%.1f%% max=%.1f recalls=%d" % [floor_no, tg_n, tg_leg, 100.0 * tg_far / tot, 100.0 * tg_stop / tot, tg_max, mtp])
 
+## 自動テスト：オートの各モードが止まらずに進むかを数える（ALOG=1。GOD=1 で倒れない）
+var al_p := Vector2.ZERO
+var al_k := 0
+var al_t := 0.0
+var al_idle := 0.0
+var al_max := 0.0
+var al_sum := 0.0
+var al_pr := 0.0
+var al_fl := []
+func _auto_log(dt: float) -> void:
+	if OS.get_environment("GOD") != "":
+		php = pmaxhp
+	var key := "%d%s" % [floor_no, mode]
+	if al_fl.is_empty() or al_fl[-1] != key:
+		al_fl.append(key)
+	if ppos.distance_to(al_p) > 1.0 or kills != al_k:
+		al_p = ppos
+		al_k = kills
+		al_idle = 0.0
+	else:
+		al_idle += dt
+		al_max = maxf(al_max, al_idle)
+		if al_idle > 3.0:
+			al_sum += dt
+	al_t += dt
+	al_pr -= dt
+	if al_pr <= 0.0:
+		al_pr = 30.0
+		print("ALOG t=%.0f am=%d fl=%s p=(%.0f,%.0f) vil=%s kills=%d open=%d idle=%.0f maxidle=%.0f stop=%.0f%% boss=%s %s" % [al_t, auto_mode, ">".join(al_fl), ppos.x, ppos.y, _in_village(), kills, chests_n, al_idle, al_max, 100.0 * al_sum / al_t, "none" if boss.is_empty() else ("%s d=%.0f hp=%.0f" % [boss["alive"], Vector2(boss["p"]).distance_to(ppos), boss["hp"]]), au_note + (" tgt=%d ty=%s d=%.1f hp=%.0f tt=%.1f see=%s mp=%.0f/%.0f wt=%s st=%.1f" % [au_tid, mon_types[e_type[au_tid]], e_pos[au_tid].distance_to(ppos), e_hp[au_tid], au_tt, _los(ppos, e_pos[au_tid]), pmp, pmaxmp, pst.get("wt"), au_st] if au_tid >= 0 else "")])
+
 func _run_script() -> void:
+	if testing and OS.get_environment("ALOG") != "":
+		_auto_log(get_process_delta_time())
 	if tg_on:
 		_t_goto()
 	if testing and not mact.is_empty():
@@ -6180,6 +6211,7 @@ func _run_script() -> void:
 				Input.parse_input_event(mb)
 				print("INPUT %s t=%.1f ppos=%s -> %s" % [f[1], t_total, ppos, wpos])
 			"info":
+				print("INFO am=%d note=%s man=%s" % [auto_mode, au_note, au_man])
 				if atk_target >= 0 and atk_target < e_pos.size():
 					print("INFO  tgt hp=%.0f alive=%d dist=%.2f los=%s type=%s" % [e_hp[atk_target], e_alive[atk_target], e_pos[atk_target].distance_to(ppos), _los(ppos, e_pos[atk_target]), e_type[atk_target]])
 				print("INFO mp=%.0f zoom=%.2f " % [pmp, cam.zoom.x], "t=%.1f ppos=%s moving=%s tgt=%d once=%s kills=%d hover=%d" % [t_total, ppos, moving, atk_target, atk_once, kills, hover_e])
@@ -6655,6 +6687,16 @@ func _update_player(dt: float) -> void:
 			return
 	if p_freeze > 0.0:
 		return
+	if leap_t <= 0.0 and not walkable(ppos.x, ppos.y):
+		# 壁や木の中に入ってしまったら、いちばん近い歩ける所へ戻す
+		for ur in range(1, 14):
+			for ua in 16:
+				var uq := ppos + Vector2.from_angle(float(ua) / 16.0 * TAU) * float(ur) * 0.5
+				if walkable(uq.x, uq.y):
+					ppos = Vector2(floor(uq.x) + 0.5, floor(uq.y) + 0.5)
+					ptarget = ppos
+					nav.clear()
+					return
 	if leap_t > 0.0:
 		leap_t -= dt
 		var u := 1.0 - maxf(leap_t, 0.0) / 0.28
@@ -7361,7 +7403,7 @@ func _update_gate(dt: float) -> void:
 			leave_special()
 			msg_text = "洞窟を出た"
 			return
-	if gate_on and gate_cd <= 0.0 and mode == "" and ppos.distance_to(gate_p) < 1.2:
+	if gate_on and gate_cd <= 0.0 and mode == "" and (auto_mode < 2 or au_man) and ppos.distance_to(gate_p) < 1.2:
 		gate_on = false
 		enter_special("cow")
 
@@ -9179,7 +9221,10 @@ func auto_btn() -> Rect2:
 
 func _auto_cycle() -> void:
 	auto_mode = (auto_mode + 1) % 4
-	auto_path = []
+	nav.clear()
+	au_man = false
+	au_re = 0.0
+	au_skip.clear()
 	moving = false
 	atk_target = -1
 	msg_text = "オート：" + String(AUTO_N[auto_mode])
@@ -9872,28 +9917,6 @@ func _bfs_path(from: Vector2, goal: Vector2, frontier: bool) -> Array:
 	path.reverse()
 	return path
 
-func _auto_goto(goal: Vector2, direct_ok: bool) -> void:
-	if direct_ok and _los(ppos, goal):
-		ptarget = goal
-		moving = true
-		return
-	if auto_t <= 0.0 or auto_path.is_empty():
-		auto_t = 0.7
-		auto_path = _bfs_path(ppos, goal, false)
-	_auto_follow()
-
-func _auto_follow() -> void:
-	while auto_path.size() > 1 and Vector2(auto_path[0]).distance_to(ppos) < 0.9:
-		auto_path.remove_at(0)
-	if auto_path.is_empty():
-		return
-	var wp: Vector2 = auto_path[0]
-	for k in mini(auto_path.size(), 9):
-		if _los(ppos, auto_path[k]):
-			wp = auto_path[k]
-	ptarget = wp
-	moving = true
-
 ## オート中の技選び：覚えている技の中から、状況（敵の数・自分の体力・強化の有無）で最良のものを選ぶ
 func _auto_pick_skill(tp: Vector2, dist: float, n_near: int, big: bool) -> String:
 	var best := ""
@@ -9984,11 +10007,130 @@ func _auto_support() -> bool:
 			return true
 	return false
 
+var au_note := ""          # いま何をしているか（画面に出す）
+var au_goal := Vector2(-999, -999)
+var au_re := 0.0           # 道を引き直すまでの時間
+var au_noway := false
+var au_fl := ""            # 階が変わったら覚えていることを消す
+var au_skip := {}          # しばらく狙わない敵：番号 → 時刻
+var au_tid := -99          # 攻撃が効いているかの見張り
+var au_thp := 0.0
+var au_tt := 0.0
+var au_sp := Vector2.ZERO  # 進んでいるかの見張り
+var au_st := 0.0
+var au_what = null         # いま向かっている宝箱・落とし物
+var au_man := false        # 自分でクリックした移動の途中
+var au_front := Vector2(-999, -999)
+var au_side := 0.0         # 引っかかったとき、横へずれる残り時間
+
+## 全体の地図で道を探す。goal が木や箱でふさがっていれば、その隣まで
+func _auto_path(from: Vector2, goal: Vector2) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var st := clampi(int(floor(from.y)), 0, MH - 1) * MW + clampi(int(floor(from.x)), 0, MW - 1)
+	var gl := clampi(int(floor(goal.y)), 0, MH - 1) * MW + clampi(int(floor(goal.x)), 0, MW - 1)
+	var ends := {}
+	if map[gl] == 1 and not blk.has(gl):
+		ends[gl] = true
+	else:
+		for o in [1, -1, MW, -MW, MW + 1, MW - 1, -MW + 1, -MW - 1]:
+			var e: int = gl + o
+			if e >= 0 and e < map.size() and map[e] == 1 and not blk.has(e):
+				ends[e] = true
+	if ends.is_empty():
+		return out
+	var prev := PackedInt32Array()
+	prev.resize(MW * MH)
+	prev.fill(-1)
+	prev[st] = st
+	var q := PackedInt32Array([st])
+	var head := 0
+	var found := -1
+	while head < q.size():
+		var c := q[head]
+		head += 1
+		if ends.has(c):
+			found = c
+			break
+		for o2 in [1, -1, MW, -MW]:
+			var ni: int = c + o2
+			if ni < 0 or ni >= prev.size() or prev[ni] != -1 or map[ni] != 1 or blk.has(ni):
+				continue
+			prev[ni] = c
+			q.append(ni)
+	if found < 0:
+		return out
+	var k := found
+	while k != st:
+		out.append(Vector2(float(k % MW) + 0.5, float(k / MW) + 0.5))
+		k = prev[k]
+	out.reverse()
+	out.append(goal)
+	return out
+
+## goal へ歩く。道がなければ false
+func _auto_goto(goal: Vector2, _direct_ok: bool) -> bool:
+	if _los_wide(ppos, goal, 0.22):
+		nav.clear()
+		au_goal = goal
+		au_noway = false
+		ptarget = goal
+		nav_pt = goal
+		moving = true
+		return true
+	if au_goal.distance_to(goal) > 1.0 or au_re <= 0.0 or (nav.is_empty() and not au_noway):
+		au_re = 2.0
+		au_goal = goal
+		nav = _auto_path(ppos, goal)
+		au_noway = nav.is_empty()
+	if au_noway:
+		moving = false
+		return false
+	moving = true
+	_nav_step()
+	return true
+
+func _auto_skip(sec: float) -> void:
+	if au_what is Dictionary:
+		au_what["au_skip"] = t_total + sec
+	au_what = null
+	au_front = Vector2(-999, -999)
+	au_re = 0.0
+	nav.clear()
+
+func _auto_ok(o: Dictionary) -> bool:
+	return float(o.get("au_skip", 0.0)) <= t_total
+
+## 自分で動かしている間は、オートは移動に口を出さない
+func _auto_manual() -> bool:
+	if kb_move or (hold_l and not ui_hold) or stick_id != -1:
+		au_man = true
+		return true
+	if au_man:
+		if moving or atk_once:
+			return true
+		au_man = false
+		au_re = 0.0
+	return false
+
 func _update_auto(dt: float) -> void:
-	if auto_mode == 0 or php <= 0.0 or _in_village() or merc_open:
+	if auto_mode == 0 or php <= 0.0:
+		au_note = ""
+		au_man = false
 		return
+	var key := "%d_%d_%s" % [diff, floor_no, mode]
+	if key != au_fl:
+		au_fl = key
+		au_skip.clear()
+		au_what = null
+		au_front = Vector2(-999, -999)
+		au_goal = Vector2(-999, -999)
+		au_tid = -99
+		au_st = 0.0
+		au_man = false
+		nav.clear()
 	auto_t -= dt
 	auto_pot -= dt
+	au_re -= dt
 	if auto_pot <= 0.0:
 		if php < pmaxhp * 0.45 and int(pots.get("hp", 0)) > 0:
 			drink_pot("hp")
@@ -9996,114 +10138,229 @@ func _update_auto(dt: float) -> void:
 		elif pmp < pmaxmp * 0.12 and int(pots.get("mp", 0)) > 0:
 			drink_pot("mp")
 			auto_pot = 1.5
-	var am: int = auto_mode if mode == "" else mini(auto_mode, 1)
-	# 詰まり検知
-	if moving and ppos.distance_to(auto_last) < 0.02:
-		auto_stuck += dt
-	else:
-		auto_stuck = 0.0
-	auto_last = ppos
-	if auto_stuck > 2.0:
-		auto_stuck = 0.0
-		auto_path = []
-		auto_t = 0.0
-		ptarget = _safe_pos(ppos + Vector2.from_angle(rng.randf() * TAU) * 2.5)
-		moving = true
+	if _auto_manual():
+		au_note = "手動で移動中"
+		au_st = 0.0
+		au_sp = ppos
 		return
+	if p_freeze > 0.0 or leap_t > 0.0 or not p_pull.is_empty():
+		au_st = 0.0
+		return
+	var am: int = auto_mode
+	var vil := _in_village()
+	# 進んでいるかの見張り：2.5秒ほとんど動けなければ、横へずれて道を引き直す
+	if ppos.distance_to(au_sp) > 0.6:
+		au_sp = ppos
+		au_st = 0.0
+	else:
+		au_st += dt
+	if au_side > 0.0:
+		au_side -= dt
+		if moving:
+			return
+		au_side = 0.0
 	# 戦う
+	if not vil and _auto_fight(dt, am):
+		return
+	atk_target = -1
+	if au_st > 2.5 and am >= 2 or au_st > 2.5 and au_what != null:
+		au_st = 0.0
+		_auto_skip(40.0)
+		for k in 10:
+			var sq := ppos + Vector2.from_angle(rng.randf() * TAU) * 1.6
+			if _los_wide(ppos, sq, 0.2):
+				ptarget = sq
+				nav_pt = sq
+				moving = true
+				au_side = 0.8
+				break
+		au_note = "回り道"
+		return
+	# 拾う
+	if not vil:
+		var bd: float = [0.0, 6.0, 7.0, 11.0][am]
+		var bl = null
+		if bag.find(null) >= 0:
+			for g in ground:
+				var gd: float = Vector2(g["p"]).distance_to(ppos)
+				if gd < bd and pk_ok(g["item"]) and _auto_ok(g):
+					bd = gd
+					bl = g
+		for l in loot:
+			var ld: float = Vector2(l["p"]).distance_to(ppos)
+			if ld < bd and pk_ok_loot(l) and _auto_ok(l):
+				bd = ld
+				bl = l
+		if bl != null:
+			au_what = bl
+			if _auto_goto(bl["p"], true):
+				au_note = "拾いに行く"
+				return
+			_auto_skip(60.0)
+	au_what = null
+	if am <= 1:
+		moving = false
+		au_note = "村の外へ出ると戦います" if vil else "敵を待っています（移動は自分で）"
+		return
+	if am == 3 and mode == "" and _auto_explore():
+		return
+	# 主のもとへ。倒したら階段へ
+	var alive: bool = not boss.is_empty() and boss["alive"]
+	var gp: Vector2 = Vector2(boss["p"]) if alive else boss_c
+	au_note = "主のもとへ" if alive else ("階段へ" if mode == "" else "元の世界へ")
+	if ppos.distance_to(gp) < 0.3:
+		moving = false
+	elif not _auto_goto(gp, false):
+		au_note = "道を探しています"
+		if not alive or not _auto_goto(boss_c, false):
+			_auto_wander()
+
+## 宝箱・祠・まだ見ていない場所を回る。行く所がなくなったら false
+func _auto_explore() -> bool:
+	var wb = null
+	var wd := 45.0
+	for o in wobjs:
+		if ((o["kind"] == "chest" and not o["open"]) or (o["kind"] == "shrine" and not o["used"])) and _auto_ok(o):
+			var d2: float = Vector2(o["p"]).distance_to(ppos)
+			if d2 < wd:
+				wd = d2
+				wb = o
+	if wb != null:
+		au_what = wb
+		if _auto_goto(wb["p"], false):
+			au_note = "宝箱へ" if wb["kind"] == "chest" else "祠へ"
+			return true
+		_auto_skip(120.0)
+		return true
+	var fc := int(au_front.y) * MW + int(au_front.x)
+	if au_front.x < 0.0 or expl[fc] != 0 or ppos.distance_to(au_front) < 0.6:
+		if auto_t > 0.0 and au_front.x < 0.0:
+			return false
+		var fp := _bfs_path(ppos, Vector2.ZERO, true)
+		if fp.is_empty():
+			au_front = Vector2(-999, -999)
+			auto_t = 5.0
+			return false
+		au_front = fp[-1]
+	if _auto_goto(au_front, false):
+		au_note = "探索中"
+		return true
+	au_front = Vector2(-999, -999)
+	auto_t = 5.0
+	return false
+
+func _auto_wander() -> void:
+	for k in 12:
+		var q := ppos + Vector2.from_angle(rng.randf() * TAU) * 3.0
+		if _los_wide(ppos, q, 0.2):
+			ptarget = q
+			nav_pt = q
+			moving = true
+			au_side = 1.0
+			return
+
+## 魔法がいっさい効かない敵か（杖の職業では倒せないので、オートは相手にせず先へ進む）
+func _imm_magic(i: int) -> bool:
+	var tr = e_tr[i] if i < e_tr.size() else null
+	return tr != null and tr.has("imm") and (tr["imm"].has("magic") or tr["imm"].has("arcane"))
+
+## 近くの敵と戦う。相手がいなければ false
+func _auto_fight(dt: float, am: int) -> bool:
 	var rr: float = [0.0, 9.0, 6.5, 13.0][am]
 	var tgt := -1
-	var td := rr
+	var bs := 999.0
+	var mag: bool = String(pst.get("wt", "fist")) in ["staff", "wand"]
 	for e in query(ppos, rr):
+		if e_alive[e] != 1 or float(au_skip.get(e, 0.0)) > t_total:
+			continue
 		var d: float = e_pos[e].distance_to(ppos)
-		if d < td:
-			td = d
-			tgt = e
+		if d > rr or d >= bs or (mag and _imm_magic(e)):
+			continue
+		# 壁の向こうの敵は、すぐそばまで来たものだけ相手にする
+		if not _los(ppos, e_pos[e]):
+			d += 3.0
+			if d > 6.5 or d >= bs:
+				continue
+		elif e == au_tid:
+			d -= 1.0
+		bs = d
+		tgt = e
 	var tp := Vector2.ZERO
-	var have := false
-	if tgt >= 0:
-		tp = e_pos[tgt]
-		have = true
-	if not boss.is_empty() and boss["alive"] and Vector2(boss["p"]).distance_to(ppos) < rr + 3.0 and (not have or Vector2(boss["p"]).distance_to(ppos) < td):
+	var big := false
+	if not boss.is_empty() and boss["alive"]:
+		var bd: float = Vector2(boss["p"]).distance_to(ppos)
+		if bd < rr + 3.0 and bd < bs + 1.0 and _los(ppos, boss["p"]):
+			tgt = -2
+	if tgt == -1:
+		au_tid = -99
+		return false
+	if tgt == -2:
 		tp = boss["p"]
-		have = true
-		tgt = -1
-	if have:
-		atk_target = tgt
-		var dist := ppos.distance_to(tp)
-		if _auto_support():
-			return
-		var nn := query(ppos, 3.5).size()
-		var bigt := tgt < 0 or (e_mod[tgt] > 0)
-		var pick := _auto_pick_skill(tp, dist, nn, bigt) if bool(acfg.get("autoskill", true)) else ""
-		var can_hit: bool = dist <= attack_range() or (pick != "" and dist <= (9.0 if not Heroes.CLASSES[cls]["melee"] else 3.4))
-		if pick != "" and dist <= 12.0 and cds[1] <= 0.0:
-			can_hit = can_hit or ["meteor", "zone", "smite", "divine", "proj", "arrow", "beam", "chain", "gx"].has(String(SkData.SK[pick]["kind"]))
-		if can_hit:
-			moving = false
-			if pick != "" and cds[1] <= 0.0:
+		big = true
+	else:
+		tp = e_pos[tgt]
+		big = e_mod[tgt] > 0
+	atk_target = tgt if tgt >= 0 else -1
+	au_note = "主と戦闘中" if tgt == -2 else "戦闘中"
+	# 攻撃が効いているか：3秒減らなければ近づいて通常攻撃、9秒なら別の相手へ
+	var hp: float = float(boss["hp"]) if tgt == -2 else float(e_hp[tgt])
+	if tgt != au_tid or hp < au_thp - 0.01:
+		au_tid = tgt
+		au_thp = hp
+		au_tt = 0.0
+	else:
+		au_tt += dt
+	if au_tt > 9.0:
+		au_tt = 0.0
+		if tgt >= 0:
+			au_skip[tgt] = t_total + 15.0
+		else:
+			_auto_wander()
+		return true
+	var dist := ppos.distance_to(tp)
+	var see := _los(ppos, tp)
+	if _auto_support():
+		return true
+	var weak := au_tt > 3.0
+	var melee: bool = attack_range() < 5.0
+	var rg := attack_range() + (1.0 if tgt == -2 and not weak else 0.0)
+	if weak:
+		rg = minf(rg, 1.4 if melee else 4.0)
+	if see and cds[1] <= 0.0:
+		if bool(acfg.get("autoskill", true)):
+			var pick := "" if weak else _auto_pick_skill(tp, dist, query(ppos, 3.5).size(), big)
+			if pick != "":
+				moving = false
+				nav.clear()
+				au_st = 0.0
 				sk_right = pick
 				_class_skills()
 				au_last[pick] = t_total
 				use_skill(1, tp)
-			else:
-				var sk1: Dictionary = skills[1]
-				if pick == "" and cds[1] <= 0.0 and not bool(acfg.get("autoskill", true)) and pmp >= float(sk1["mp"]) * (1.0 if sk1.get("kind", "") == "w" else 0.2) + 5.0 and sk1.get("kind", "") != "heal":
-					use_skill(1, tp)
-				else:
-					use_skill(0, tp)
-		else:
-			_auto_goto(tp, true)
-		return
-	atk_target = -1
-	# 拾う
-	var lr: float = [0.0, 6.0, 7.0, 11.0][am]
-	var best := Vector2.ZERO
-	var bd := lr
-	var free_slot := bag.find(null) >= 0
-	if free_slot:
-		for g in ground:
-			var gd: float = Vector2(g["p"]).distance_to(ppos)
-			if gd < bd and pk_ok(g["item"]):
-				bd = gd
-				best = g["p"]
-	for l in loot:
-		var ld: float = Vector2(l["p"]).distance_to(ppos)
-		if ld < bd and pk_ok_loot(l):
-			bd = ld
-			best = l["p"]
-	if bd < lr and best != Vector2.ZERO:
-		_auto_goto(best, true)
-		return
-	if am <= 1:
+				return true
+		elif dist <= rg:
+			var sk1: Dictionary = skills[1]
+			if pmp >= float(sk1["mp"]) * (1.0 if sk1.get("kind", "") == "w" else 0.2) + 5.0 and sk1.get("kind", "") != "heal":
+				moving = false
+				nav.clear()
+				use_skill(1, tp)
+				return true
+	if see and dist <= rg:
 		moving = false
-		return
-	if am == 3:
-		# 宝箱・祠
-		var wb := Vector2.ZERO
-		var wd := 45.0
-		for o in wobjs:
-			if (o["kind"] == "chest" and not o["open"]) or (o["kind"] == "shrine" and not o["used"]):
-				var d2: float = Vector2(o["p"]).distance_to(ppos)
-				if d2 < wd:
-					wd = d2
-					wb = o["p"]
-		if wb != Vector2.ZERO:
-			_auto_goto(wb, false)
-			return
-		# 未探索の場所
-		if mode == "":
-			if auto_t <= 0.0 or auto_path.is_empty():
-				auto_t = 0.9
-				auto_path = _bfs_path(ppos, Vector2.ZERO, true)
-			if not auto_path.is_empty():
-				_auto_follow()
-				return
-	# ボス（階段）へ
-	if ppos.distance_to(boss_c) > 1.2:
-		_auto_goto(boss_c, false)
-	else:
-		moving = false
+		nav.clear()
+		au_st = 0.0
+		if cds[0] <= 0.0:
+			use_skill(0, tp)
+		return true
+	if au_st > 2.5 or not _auto_goto(tp, true):
+		# たどり着けない敵はしばらく無視する
+		au_st = 0.0
+		if tgt >= 0:
+			au_skip[tgt] = t_total + 12.0
+		au_tid = -99
+		au_re = 0.0
+		return false
+	return true
 
 func _draw_allies(n: Node2D) -> void:
 	var fnt := ThemeDB.fallback_font
@@ -10975,6 +11232,12 @@ class Hud extends Control:
 		var ab: Rect2 = main.auto_btn()
 		_stone(ab, Color(0.12, 0.09, 0.07, 0.95), Color(1.0, 0.6, 0.25) if main.auto_mode > 0 else Color(0.42, 0.32, 0.18), 2.0)
 		draw_string(font, ab.position + Vector2(8, 20), "オート: " + String(main.AUTO_N[main.auto_mode]) + " (R)", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.8, 0.5) if main.auto_mode > 0 else Color(0.95, 0.88, 0.7))
+		if main.auto_mode > 0 and main.au_note != "":
+			var an: String = "%s：%s" % [main.AUTO_N[main.auto_mode], main.au_note]
+			var aw := font.get_string_size(an, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+			var ax := vs.x * 0.5 - aw * 0.5
+			draw_rect(Rect2(ax - 10.0, vs.y - 138.0, aw + 20.0, 20.0), Color(0, 0, 0, 0.55))
+			draw_string(font, Vector2(ax, vs.y - 123.0), an, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.82, 0.55))
 		var acb: Rect2 = main.acfg_btn()
 		_stone(acb, Color(0.12, 0.09, 0.07, 0.95), Color(0.42, 0.32, 0.18), 2.0)
 		draw_string(font, acb.position + Vector2(8, 20), "ペット・自動設定 (O)", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.95, 0.88, 0.7))
