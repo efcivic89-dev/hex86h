@@ -528,13 +528,13 @@ var grade_mat: ShaderMaterial
 var set_open := false
 var set_tab := 0
 const SET_PATH := "user://settings.json"
-var gs := {"vmode": 2, "bright": 1.0, "dark": 1.0, "bloom": 1.0, "shadow": true, "res3d": 1.0, "shake": 1.0, "fps": 0,
+var gs := {"vmode": 2, "bright": 1.0, "dark": 1.0, "bloom": 1.0, "shadow": true, "res3d": 1.0, "autoq": true, "shake": 1.0, "fps": 0,
 	"keymv": 1, "gsv": 2, "dmgin": 1.0, "ehp": 1.0, "xpm": 1.0, "tod": true, "ghost": true, "vol": 1.0, "mute": false}
 const SET_TABS := ["画面", "ゲーム", "音"]
 # [キー, 表示名, 種類(t=ON/OFF n=数値 c=選択), 最小, 最大, 刻み]
 const SET_R := [
 	[["vmode", "表示モード", "c", [0, 1, 2], ["通常（2D）", "2.5D（試験）", "最高画質（3D）"]], ["bright", "明るさ", "n", 0.6, 1.6, 0.1], ["dark", "闇の濃さ", "n", 0.4, 1.3, 0.1], ["bloom", "光のにじみ", "n", 0.0, 2.0, 0.25],
-	["shadow", "2.5D: 影", "t"], ["res3d", "2.5D: 描画の細かさ", "n", 0.5, 1.0, 0.25], ["shake", "画面の揺れ", "n", 0.0, 1.5, 0.25], ["fps", "フレーム上限", "c", [0, 30, 60, 120, 144]], ["full", "全画面", "t"]],
+	["shadow", "影", "t"], ["res3d", "描画の細かさ", "n", 0.5, 1.0, 0.25], ["autoq", "重いとき自動で軽くする", "t"], ["shake", "画面の揺れ", "n", 0.0, 1.5, 0.25], ["fps", "フレーム上限", "c", [0, 30, 60, 120, 144]], ["full", "全画面", "t"]],
 	[["keymv", "キーでの移動", "c", [0, 1], ["矢印キーだけ", "WASD と 矢印"]], ["dmgin", "受けるダメージ", "n", 0.5, 2.0, 0.25], ["ehp", "敵の体力", "n", 0.5, 3.0, 0.25], ["xpm", "経験値", "n", 0.5, 3.0, 0.25], ["tod", "昼夜の変化", "t"], ["ghost", "夜の亡霊", "t"]],
 	[["vol", "音量", "n", 0.0, 1.0, 0.1], ["mute", "ミュート", "t"]]]
 
@@ -577,7 +577,7 @@ func set_tab_rect(i: int) -> Rect2:
 	return Rect2(p.position.x + 40.0 + float(i) * 200.0, p.position.y + 62.0, 190.0, 36.0)
 
 func set_row_y(i: int) -> float:
-	return set_panel().position.y + 116.0 + float(i) * 42.0
+	return set_panel().position.y + 114.0 + float(i) * 38.5
 
 func set_minus(i: int) -> Rect2:
 	return Rect2(set_panel().position.x + 400.0, set_row_y(i), 40.0, 34.0)
@@ -6041,7 +6041,7 @@ func _shot_check() -> void:
 		pf_dc += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
 		pf_pr += Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
 		if t_total > shot_after:
-			print("PERF ms=%.0f draws=%.0f tris=%.0fk script=%.1fms vram=%.0fMB" % [float(Time.get_ticks_usec() - pf_t0) / 1000.0 / float(maxi(1, pf_n - 1)), pf_dc / pf_n, pf_pr / pf_n / 1000.0, Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0])
+			print("PERF aq=%d " % (v25.aq if v25 != null else 0), "ms=%.0f draws=%.0f tris=%.0fk script=%.1fms vram=%.0fMB" % [float(Time.get_ticks_usec() - pf_t0) / 1000.0 / float(maxi(1, pf_n - 1)), pf_dc / pf_n, pf_pr / pf_n / 1000.0, Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0])
 	if shot_path != "" and shot_after >= 0.0 and t_total > shot_after:
 		get_viewport().get_texture().get_image().save_png(shot_path)
 		print("SHOT ", shot_path, " fps=", snappedf(fps_avg, 0.1), " enemies=", e_count, " alive=", _alive(), " kills=", kills, " class=", cls)
@@ -6141,6 +6141,22 @@ func _run_script() -> void:
 				if atk_target >= 0:
 					e_hp[atk_target] *= 0.6
 			"goto": tg_on = true
+			"key":
+				var ke := InputEventKey.new()
+				ke.keycode = int(xy[0]) as Key
+				ke.physical_keycode = ke.keycode
+				ke.pressed = xy[1] == "1"
+				Input.parse_input_event(ke)
+				print("KEY %s ppos=%s" % [f[2], ppos])
+			"btn":
+				var be := InputEventMouseButton.new()
+				be.button_index = int(xy[0]) as MouseButton
+				be.pressed = xy[1] == "1"
+				be.shift_pressed = xy.size() > 2
+				be.position = get_viewport().get_mouse_position()
+				be.global_position = be.position
+				Input.parse_input_event(be)
+				print("BTN %s ppos=%s mp=%.0f zoom=%s" % [f[2], ppos, pmp, cam.zoom])
 			"press", "release", "epress":
 				# 実際のマウス操作を再現する（press=地面を押す epress=近くの敵の胴体を押す release=離す）
 				var wpos := tgt
@@ -6163,7 +6179,10 @@ func _run_script() -> void:
 				mb.global_position = wsp
 				Input.parse_input_event(mb)
 				print("INPUT %s t=%.1f ppos=%s -> %s" % [f[1], t_total, ppos, wpos])
-			"info": print("INFO t=%.1f ppos=%s moving=%s tgt=%d once=%s kills=%d hover=%d" % [t_total, ppos, moving, atk_target, atk_once, kills, hover_e])
+			"info":
+				if atk_target >= 0 and atk_target < e_pos.size():
+					print("INFO  tgt hp=%.0f alive=%d dist=%.2f los=%s type=%s" % [e_hp[atk_target], e_alive[atk_target], e_pos[atk_target].distance_to(ppos), _los(ppos, e_pos[atk_target]), e_type[atk_target]])
+				print("INFO mp=%.0f zoom=%.2f " % [pmp, cam.zoom.x], "t=%.1f ppos=%s moving=%s tgt=%d once=%s kills=%d hover=%d" % [t_total, ppos, moving, atk_target, atk_once, kills, hover_e])
 			"skill0": use_skill(0, tgt)
 			"right":
 				sk_right = String(xy[0]) if xy.size() > 0 else sk_right
@@ -6786,8 +6805,8 @@ func orbit_pos(k: int) -> Vector2:
 	var a := t_total * 3.0 + TAU * float(k) / float(maxi(orbit_n, 1))
 	return ppos + Vector2(cos(a), sin(a)) * 2.4
 
-const E_REACH2 := 1.1     # 近接の敵が殴り始める距離の2乗
-const E_SEP := 0.78        # 敵どうしの間隔
+const E_REACH2 := 1.7     # 近接の敵が殴り始める距離の2乗
+const E_SEP := 0.92        # 敵どうしの間隔
 
 ## 近くの仲間から離れる向き（重なり防止）。調べるのは多くても6体まで
 func _e_sep(i: int, p: Vector2) -> Vector2:
@@ -6876,8 +6895,11 @@ func _update_enemies(dt: float) -> void:
 			elif l2 <= E_REACH2:
 				# 殴れる距離でも、重なっている分は少しずつ離れる
 				var sep2 := _e_sep(i, p)
+				# 相手（主人公・護衛）の体にめり込まず、まわりを取り囲む
+				if l2 < 0.95 * 0.95:
+					sep2 += (-d / sqrt(l2) if l2 > 0.0004 else Vector2.from_angle(float(i) * 2.399)) * 1.4
 				if sep2 != Vector2.ZERO:
-					var q2 := p + sep2 * 1.6 * sdt
+					var q2 := p + sep2 * 2.4 * sdt
 					if walkable(q2.x, q2.y) and not in_vr(q2):
 						e_pos[i] = q2
 						p = q2
@@ -8352,6 +8374,7 @@ func _cast(sk: Dictionary, target: Vector2, dir: Vector2, ang: float) -> void:
 	var id: String = sk["id"]
 	var l: int = sk["lv"]
 	var col: Color = sk["col"]
+	cast_at = target
 	_cast_sfx(id)
 	if id == "attack":
 		var awt: String = pst.get("wt", "fist")
@@ -10104,14 +10127,19 @@ func _draw_allies(n: Node2D) -> void:
 		var nw := fnt.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 		n.draw_string(fnt, s + Vector2(-nw * 0.5, -62.0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.55, 1.0, 0.8))
 
+var cast_at := Vector2.ZERO
 func _melee_one(mult: float, ar_m: float, ang: float, dir: Vector2, col: Color, arc: float) -> void:
+	# 指した場所にいちばん近い敵を打つ（以前は、狙いと関係なく自分に一番近い敵に当たっていた）
 	var best := -1
-	var bd := 2.1
+	var bd := 99.0
 	for i in query(ppos, 2.1):
 		var v := e_pos[i] - ppos
-		if absf(angle_difference(ang, v.angle())) <= 1.2 and v.length() < bd:
-			bd = v.length()
+		var td: float = e_pos[i].distance_to(cast_at)
+		if absf(angle_difference(ang, v.angle())) <= 1.2 and td < bd:
+			bd = td
 			best = i
+	if best >= 0 and not boss.is_empty() and boss["alive"] and Vector2(boss["p"]).distance_to(ppos) < 2.9 and Vector2(boss["p"]).distance_to(cast_at) < bd:
+		best = -1
 	if best >= 0:
 		strike(best, mult, ar_m)
 	else:

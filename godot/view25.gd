@@ -576,16 +576,60 @@ func sync_entities(dt: float) -> void:
 	for k in dead:
 		rigs.erase(k)
 
+## 重いPCでは、なめらかさ→灯りの数→解像度→影 の順に自動で落とす（0=最高〜4=最軽量）
+var aq := 0
+var aq_us := 0
+var aq_sum := 0.0
+var aq_n := 0
+var aq_good := 0
+var aq_block := 0.0
+const AQ_RES := [1.0, 1.0, 0.85, 0.7, 0.6]
+func _autoq() -> void:
+	var now := Time.get_ticks_usec()
+	var ft: float = float(now - aq_us) * 0.001
+	aq_us = now
+	var on: bool = hq and bool(main.gs.get("autoq", true)) and (not main.v25_test or OS.get_environment("AQ") != "")
+	if not on:
+		aq = 0
+		return
+	if ft > 400.0 and OS.get_environment("AQ") == "":
+		return # 読み込みや、別の窓に切り替えたとき
+	aq_sum += ft
+	aq_n += 1
+	if aq_sum < 2000.0 or aq_n < 4:
+		return
+	var avg: float = aq_sum / float(aq_n)
+	aq_sum = 0.0
+	aq_n = 0
+	var cap: float = float(Engine.max_fps) if Engine.max_fps > 0 else 60.0
+	var lim: float = 1000.0 / minf(48.0, cap * 0.8)
+	aq_block = maxf(0.0, aq_block - 2.0)
+	if avg > lim and aq < 4:
+		aq += 1
+		aq_good = 0
+		aq_block = 60.0
+	elif avg < lim * 0.86:
+		aq_good += 1
+		if aq > 0 and aq_good >= 8 and aq_block <= 0.0:
+			aq -= 1
+			aq_good = 0
+	else:
+		aq_good = 0
+
 ## 画面の大きさとカメラ位置を毎フレーム合わせる
 func update(dt: float) -> void:
 	if not ready_ok:
 		return
+	_autoq()
+	var ms_w := Viewport.MSAA_2X if aq == 0 else Viewport.MSAA_DISABLED
+	if hq and sub.msaa_3d != ms_w:
+		sub.msaa_3d = ms_w
 	var vs: Vector2 = main.get_viewport().get_visible_rect().size
 	var win := Vector2(main.get_window().size)
 	var sc: float = maxf(0.5, win.x / maxf(1.0, vs.x))
-	sc *= float(main.gs["res3d"])
+	sc *= float(main.gs["res3d"]) * float(AQ_RES[aq])
 	var want := Vector2i(int(vs.x * sc), int(vs.y * sc))
-	sun.shadow_enabled = bool(main.gs["shadow"]) and not main.touch_mode
+	sun.shadow_enabled = bool(main.gs["shadow"]) and not main.touch_mode and aq < 4
 	if sub.size != want:
 		sub.size = want
 	k = vs.x / float(want.x)
@@ -700,7 +744,7 @@ func _update_light(dt: float) -> void:
 	cand.sort_custom(func(a, b): return a[0] < b[0])
 	for i in range(1, lamps.size()):
 		var o: OmniLight3D = lamps[i]
-		if i - 1 < cand.size():
+		if i - 1 < cand.size() and (aq < 2 or i < 5):
 			var c: Array = cand[i - 1]
 			var pp: Vector2 = c[1]
 			o.position = Vector3(pp.x, 1.9, pp.y)

@@ -365,7 +365,7 @@ func _sync_objs() -> void:
 				yaw = fmod(wp.x * 7.3 + wp.y * 3.1, TAU) if kd == "deadtree" else fmod(wp.x, 0.6) - 0.3
 			elif kd == "house" and wp.y > main.village_c.y + 2.0:
 				yaw = PI       # 南側の家は村の広場を向く
-			var n := _obj(key, nm, wp, 0.0, yaw)
+			var n := _obj(key, nm, wp, 0.0, yaw, 0.62 if nm == "stash" else 1.0)
 			if id == 15:
 				_fire(n, 0.55, 1.0)
 	# 宝箱・祠・洞窟
