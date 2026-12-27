@@ -5819,7 +5819,51 @@ var _script_done := {}
 var mdbg_t := 0.0
 var mtp := 0
 
+## 自動テスト：主を目指して迷宮を歩き、護衛がついて来られたかを数える（--do="1:goto:0,0" / 敵なしは NOE=1）
+var tg_on := false
+var tg_leg := 0
+var tg_n := 0
+var tg_far := 0
+var tg_max := 0.0
+var tg_stop := 0
+var tg_last := {}
+func _t_goto() -> void:
+	php = pmaxhp
+	if OS.get_environment("NOE") != "" and tg_n == 0:
+		for i in e_count:
+			e_alive[i] = 0
+		boss["alive"] = false
+	var goals: Array = []
+	for r in rooms_list:
+		goals.append(Vector2(r.get_center()) + Vector2(0.5, 0.5))
+	if goals.is_empty() or tg_leg >= goals.size() * 2:
+		return
+	var g: Vector2 = goals[tg_leg % goals.size()]
+	if ppos.distance_to(g) < 2.0 or tg_n > 1200 * (tg_leg + 1):
+		tg_leg += 1
+		auto_t = 0.0
+	auto_t -= get_process_delta_time()
+	_auto_goto(g, false)
+	tg_n += 1
+	for m in mact:
+		if m["dead"]:
+			tg_last.erase(m["cls"])
+			continue
+		var mp: Vector2 = m["p"]
+		var d: float = mp.distance_to(ppos)
+		tg_max = maxf(tg_max, d)
+		if d > 7.0:
+			tg_far += 1
+		if d > 5.0 and tg_last.has(m["cls"]) and Vector2(tg_last[m["cls"]]).distance_to(mp) < 0.01:
+			tg_stop += 1
+		tg_last[m["cls"]] = mp
+	if tg_n % 1800 == 0:
+		var tot := float(tg_n * maxi(1, mact.size()))
+		print("FOLLOW floor=%d frames=%d legs=%d far7=%.1f%% stuck=%.1f%% max=%.1f recalls=%d" % [floor_no, tg_n, tg_leg, 100.0 * tg_far / tot, 100.0 * tg_stop / tot, tg_max, mtp])
+
 func _run_script() -> void:
+	if tg_on:
+		_t_goto()
 	if testing and not mact.is_empty():
 		mdbg_t -= get_process_delta_time()
 		if mdbg_t <= 0.0:
@@ -5863,6 +5907,7 @@ func _run_script() -> void:
 						atk_target = ti2
 				if atk_target >= 0:
 					e_hp[atk_target] *= 0.6
+			"goto": tg_on = true
 			"skill0": use_skill(0, tgt)
 			"right":
 				sk_right = String(xy[0]) if xy.size() > 0 else sk_right
@@ -6467,6 +6512,33 @@ func orbit_pos(k: int) -> Vector2:
 	var a := t_total * 3.0 + TAU * float(k) / float(maxi(orbit_n, 1))
 	return ppos + Vector2(cos(a), sin(a)) * 2.4
 
+const E_REACH2 := 1.1     # 近接の敵が殴り始める距離の2乗
+const E_SEP := 0.78        # 敵どうしの間隔
+
+## 近くの仲間から離れる向き（重なり防止）。調べるのは多くても6体まで
+func _e_sep(i: int, p: Vector2) -> Vector2:
+	var out := Vector2.ZERO
+	var gx := clampi(int(p.x / GC), 0, g_w - 1)
+	var gy := clampi(int(p.y / GC), 0, g_w - 1)
+	var n := 0
+	var x1 := clampi(int((p.x + (E_SEP if fposmod(p.x, GC) > GC * 0.5 else -E_SEP)) / GC), 0, g_w - 1)
+	var y1 := clampi(int((p.y + (E_SEP if fposmod(p.y, GC) > GC * 0.5 else -E_SEP)) / GC), 0, g_w - 1)
+	for cy in ([gy] if y1 == gy else [gy, y1]):
+		for cx in ([gx] if x1 == gx else [gx, x1]):
+			var k := g_head[cy * g_w + cx]
+			while k != -1 and n < 6:
+				if k != i and e_alive[k] == 1:
+					var v := p - e_pos[k]
+					var l := v.length()
+					if l < E_SEP:
+						n += 1
+						if l < 0.02:
+							v = Vector2.from_angle(float(i) * 2.399)
+							l = 1.0
+						out += v / l * (1.0 - minf(l, E_SEP) / E_SEP)
+				k = g_next[k]
+	return out.limit_length(1.0)
+
 func _update_enemies(dt: float) -> void:
 	var sdt := dt * ENEMY_SLICES
 	var i := slice
@@ -6509,18 +6581,33 @@ func _update_enemies(dt: float) -> void:
 				if e_cd[i] <= 0.0 and not _in_village():
 					e_cd[i] = e_acd[i]
 					_enemy_shoot(i, d, sqrt(l2))
-			elif l2 < a2 and l2 > 0.6:
+			elif l2 < a2 and l2 > E_REACH2:
 				var l := sqrt(l2)
-				var nx := p.x + d.x / l * sp * sdt
-				var ny := p.y + d.y / l * sp * sdt
+				var u := d / l
+				# 味方どうしの押し合い：前がふさがっていたら左右に回り込んで囲む
+				var sep := _e_sep(i, p)
+				if sep != Vector2.ZERO:
+					u = (u + sep * 1.15)
+					u = u.normalized() if u.length() > 0.05 else d.orthogonal() / l
+				var p0 := p
+				var nx := p.x + u.x * sp * sdt
+				var ny := p.y + u.y * sp * sdt
 				if walkable(nx, p.y) and not in_vr(Vector2(nx, p.y)):
 					p.x = nx
 				if walkable(p.x, ny) and not in_vr(Vector2(p.x, ny)):
 					p.y = ny
 				e_pos[i] = p
-				e_face[i] = d.angle()
-				e_mv[i] = 1
-			elif l2 <= 0.6:
+				e_face[i] = lerp_angle(e_face[i], d.angle(), 0.5)
+				e_mv[i] = 1 if p.distance_squared_to(p0) > 0.000001 else 0
+			elif l2 <= E_REACH2:
+				# 殴れる距離でも、重なっている分は少しずつ離れる
+				var sep2 := _e_sep(i, p)
+				if sep2 != Vector2.ZERO:
+					var q2 := p + sep2 * 1.6 * sdt
+					if walkable(q2.x, q2.y) and not in_vr(q2):
+						e_pos[i] = q2
+						p = q2
+						d = (Vector2(tm["p"]) if tm != null else ppos) - p
 				# 近接の敵：攻撃間隔ごとに一撃（ブラウザ版と同じく「振りかぶって殴る」）
 				e_face[i] = d.angle()
 				e_mv[i] = 2 if e_cd[i] > e_acd[i] - 0.3 else 0
@@ -8834,9 +8921,9 @@ func _merc_hurt(a: Dictionary, din: float) -> void:
 		sfx("die")
 
 ## 傭兵の歩行：障害物を避けて斜めにも進み、詰まったら一定時間後に主人の近くへ戻る
-## 傭兵が歩ける場所か（村の中に主人公がいるときは村の中も歩ける）
+## 傭兵が歩ける場所か（村の中も外も自由に歩ける。以前は主人公が村を出た瞬間に村の中の傭兵が固まっていた）
 func _merc_ok0(p: Vector2) -> bool:
-	return walkable(p.x, p.y) and (_in_village() or not in_vr(p))
+	return walkable(p.x, p.y)
 
 ## 体の幅を考えて、壁から少し離れた所だけを歩ける場所とみなす
 func _merc_ok(p: Vector2) -> bool:
@@ -8850,102 +8937,174 @@ func _merc_ok(p: Vector2) -> bool:
 func _pspd() -> float:
 	return 5.5 * (1.0 + float(pst.get("mspd", 0.0)) / 100.0) * (1.4 if float(ev3t["horse"]) > 0.0 else 1.0)
 
-## 壁や建物をよける道を探す（幅優先探索）。次に向かう中継点を返す。道がなければ ZERO
-func _merc_route(from: Vector2, to: Vector2) -> Vector2:
-	var R := 22
-	var cx0 := int(floor(from.x)) - R
-	var cy0 := int(floor(from.y)) - R
-	var W := R * 2 + 1
-	var sx := int(floor(from.x)) - cx0
-	var sy := int(floor(from.y)) - cy0
-	var gx := clampi(int(floor(to.x)) - cx0, 0, W - 1)
-	var gy := clampi(int(floor(to.y)) - cy0, 0, W - 1)
-	var prev := PackedInt32Array()
-	prev.resize(W * W)
-	prev.fill(-2)
-	var q := PackedInt32Array([sy * W + sx])
-	prev[sy * W + sx] = -1
-	var qi := 0
-	var found := false
-	while qi < q.size():
-		var cur := q[qi]
-		qi += 1
-		var cx := cur % W
-		var cy := cur / W
-		if cx == gx and cy == gy:
-			found = true
+# 主人公までの道のり（マス数）を1回の探索で全員分まとめて求める。護衛・敵が共有して使う
+var ff := PackedInt32Array()      # 各マスから主人公までの歩数（-1=未到達）
+var ff_seen := PackedInt32Array() # 前回書き込んだマス（消去用）
+var ff_cell := Vector2i(-9999, -9999)
+var ff_ser := -1
+var ff_t := 0.0
+const FF_MAX := 5200
+
+func _ff_update(dt: float) -> void:
+	ff_t -= dt
+	var pc := Vector2i(int(floor(ppos.x)), int(floor(ppos.y)))
+	if pc == ff_cell and ff_ser == map_serial and ff_t > 0.0 and ff.size() == MW * MH:
+		return
+	if ff.size() != MW * MH or ff_ser != map_serial:
+		ff.resize(MW * MH)
+		ff.fill(-1)
+	else:
+		for c0 in ff_seen:
+			ff[c0] = -1
+	ff_seen.clear()
+	ff_cell = pc
+	ff_ser = map_serial
+	ff_t = 1.0
+	if pc.x < 1 or pc.y < 1 or pc.x >= MW - 1 or pc.y >= MH - 1:
+		return
+	# 護衛のいるマスまで届いたら（少し余分に広げて）打ち切る
+	var need := {}
+	for m in mact:
+		if not m["dead"]:
+			var mp: Vector2 = m["p"]
+			need[int(floor(mp.y)) * MW + int(floor(mp.x))] = true
+	var st := pc.y * MW + pc.x
+	ff[st] = 0
+	ff_seen.append(st)
+	var head := 0
+	var stop_d := 100000
+	while head < ff_seen.size() and head < FF_MAX:
+		var cur := ff_seen[head]
+		head += 1
+		var d := ff[cur]
+		if d > stop_d:
 			break
-		for d in [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]:
-			var nx: int = cx + int(d[0])
-			var ny: int = cy + int(d[1])
-			if nx < 0 or ny < 0 or nx >= W or ny >= W or prev[ny * W + nx] != -2:
+		if need.has(cur):
+			need.erase(cur)
+		if need.is_empty() and stop_d == 100000:
+			stop_d = maxi(d + 3, 14)
+		for o in [1, -1, MW, -MW]:
+			var ni: int = cur + o
+			if ni < 0 or ni >= ff.size() or ff[ni] != -1 or map[ni] != 1 or blk.has(ni):
 				continue
-			if not _merc_ok(Vector2(float(cx0 + nx) + 0.5, float(cy0 + ny) + 0.5)):
-				continue
-			if int(d[0]) != 0 and int(d[1]) != 0:
-				if not _merc_ok(Vector2(float(cx0 + cx + int(d[0])) + 0.5, float(cy0 + cy) + 0.5)) or not _merc_ok(Vector2(float(cx0 + cx) + 0.5, float(cy0 + cy + int(d[1])) + 0.5)):
-					continue
-			prev[ny * W + nx] = cur
-			q.append(ny * W + nx)
-	if not found:
+			ff[ni] = d + 1
+			ff_seen.append(ni)
+
+func _ff_at(p: Vector2) -> int:
+	var ix := int(floor(p.x))
+	var iy := int(floor(p.y))
+	if ff.size() != MW * MH or ix < 0 or iy < 0 or ix >= MW or iy >= MH:
+		return -1
+	return ff[iy * MW + ix]
+
+## 体の幅を考えて、まっすぐ歩いて行けるか（角に肩がぶつからないか）
+func _los_wide(a: Vector2, b: Vector2, w: float = 0.29) -> bool:
+	var d := b - a
+	var l := d.length()
+	if l < 0.01:
+		return true
+	var u := d / l
+	var sd := Vector2(-u.y, u.x) * w
+	var k := int(l / 0.3) + 1
+	for i in range(1, k + 1):
+		var q := a + d * (float(i) / float(k))
+		if not walkable(q.x + sd.x, q.y + sd.y) or not walkable(q.x - sd.x, q.y - sd.y) or not walkable(q.x, q.y):
+			return false
+	return true
+
+## 主人公へ向かう道のうち、まっすぐ見通せる一番先の点を返す。道がなければ ZERO
+func _ff_wp(from: Vector2) -> Vector2:
+	var ix := int(floor(from.x))
+	var iy := int(floor(from.y))
+	var d := _ff_at(from)
+	if d < 0:
 		return Vector2.ZERO
-	var path: Array = []
-	var c := gy * W + gx
-	while c >= 0:
-		path.append(Vector2(float(cx0 + c % W) + 0.5, float(cy0 + c / W) + 0.5))
-		c = prev[c]
-	path.reverse()
-	# 見通せる限り先の点を選ぶ（角を無駄に回らない）
-	var best: Vector2 = path[mini(1, path.size() - 1)]
-	for k in range(1, mini(path.size(), 14)):
-		if _los(from, path[k]):
-			best = path[k]
-		else:
+	var best := Vector2(float(ix) + 0.5, float(iy) + 0.5)
+	var c := iy * MW + ix
+	var misses := 0
+	for q in 14:
+		if d <= 0:
 			break
+		var nx := -1
+		for o in [1, -1, MW, -MW]:
+			var ni: int = c + o
+			if ni >= 0 and ni < ff.size() and ff[ni] == d - 1:
+				nx = ni
+				break
+		if nx < 0:
+			break
+		c = nx
+		d -= 1
+		var pt := Vector2(float(c % MW) + 0.5, float(c / MW) + 0.5)
+		if _los_wide(from, pt):
+			best = pt
+			misses = 0
+		else:
+			misses += 1
+			if misses >= 4:
+				break
 	return best
 
-func _merc_step(a: Dictionary, dir: Vector2, spd: float, dt: float) -> void:
+## 護衛を1歩進める。exact=true は経路どおり（角で首を振らない）
+func _merc_step(a: Dictionary, dir: Vector2, spd: float, dt: float, exact: bool = false) -> void:
 	var ap: Vector2 = a["p"]
-	var moved := false
+	var p0 := ap
 	if not _merc_ok(ap):
-		# 壁にめり込んでいたら、近い自由な場所へそっと押し出す
-		for rr in [0.12, 0.25, 0.4, 0.6]:
-			var done := false
-			for k in 12:
-				var q: Vector2 = ap + Vector2.from_angle(float(k) / 12.0 * TAU) * rr
+		# 壁に寄りすぎていたら、いちばん近い自由な場所へそっと戻す
+		var done := false
+		for rr in [0.08, 0.16, 0.3, 0.45, 0.7, 1.0]:
+			for k in 16:
+				var q: Vector2 = ap + Vector2.from_angle(float(k) / 16.0 * TAU) * rr
 				if _merc_ok(q):
-					ap = q
+					ap = ap.move_toward(q, maxf(spd * dt, 0.06))
 					done = true
 					break
 			if done:
 				break
-	for ang in [0.0, 0.7, -0.7, 1.4, -1.4, 2.2, -2.2]:
-		var v: Vector2 = dir.rotated(ang) * spd * dt
-		var np: Vector2 = ap + v
-		if _merc_ok(np):
-			ap = np
-			moved = true
-			break
-		if absf(v.x) > 0.0001 and _merc_ok(Vector2(np.x, ap.y)):
-			ap.x = np.x
-			moved = true
-			break
-		if absf(v.y) > 0.0001 and _merc_ok(Vector2(ap.x, np.y)):
-			ap.y = np.y
-			moved = true
-			break
-	a["p"] = ap
-	a["mv"] = 1 if moved else 0
-	if moved:
-		a["stk"] = maxf(0.0, float(a.get("stk", 0.0)) - dt * 2.0)
 	else:
-		a["stk"] = float(a.get("stk", 0.0)) + dt
-	# 最後の手段：6秒以上どうしても進めず、遠く離れたときだけ呼び寄せる
-	if float(a.get("stk", 0.0)) > 6.0 and ap.distance_to(ppos) > 8.0:
-		a["stk"] = 0.0
-		mtp += 1
-		a["p"] = _safe_pos(ppos + Vector2(1.5, 1.0))
-		add_ring(a["p"], 1.4, 0.4, Color(0.7, 0.9, 1.0))
+		var left := spd * dt
+		# 速いときは細かく刻んで壁抜け・引っかかりを防ぐ
+		while left > 0.0:
+			var stp := minf(left, 0.14)
+			left -= stp
+			var moved := false
+			for ang in ([0.0, 0.35, -0.35] if exact else [0.0, 0.6, -0.6, 1.2, -1.2]):
+				var v: Vector2 = dir.rotated(ang) * stp
+				var np: Vector2 = ap + v
+				if _merc_ok(np):
+					ap = np
+					moved = true
+					break
+				if absf(v.x) > stp * 0.25 and _merc_ok(Vector2(np.x, ap.y)):
+					ap.x = np.x
+					moved = true
+					break
+				if absf(v.y) > stp * 0.25 and _merc_ok(Vector2(ap.x, np.y)):
+					ap.y = np.y
+					moved = true
+					break
+			if not moved:
+				break
+	a["p"] = ap
+	a["mv"] = 1 if ap.distance_to(p0) > spd * dt * 0.2 else 0
+
+## 敵のそばや壁の中を避けて、主人公のすぐ近くの空いた場所を返す（呼び寄せ用）
+func _merc_free_near(k: int) -> Vector2:
+	var bk := (-last_dir).angle()
+	for r in [1.4, 1.0, 2.0, 0.6]:
+		for o in [0.0, 0.7, -0.7, 1.4, -1.4, 2.2, -2.2, PI]:
+			var q: Vector2 = ppos + Vector2.from_angle(bk + o + float(k) * 0.3) * r
+			if _merc_ok(q) and _los(ppos, q):
+				return q
+	return ppos
+
+func _merc_recall(a: Dictionary, k: int) -> void:
+	a["p"] = _merc_free_near(k)
+	a["stk"] = 0.0
+	a["far"] = false
+	a["wpt"] = 0.0
+	mtp += 1
+	add_ring(a["p"], 1.4, 0.4, Color(0.7, 0.9, 1.0))
 
 ## 傭兵の装備の強さ（点数の合計）
 func _merc_gear_pow(g: Dictionary) -> float:
@@ -9138,6 +9297,8 @@ func _merc_cast(a: Dictionary, tgt: int, tboss: bool, tp: Vector2) -> bool:
 	return true
 
 func _update_mercs(dt: float) -> void:
+	if not mact.is_empty():
+		_ff_update(dt)
 	mg_t -= dt
 	if mg_t <= 0.0:
 		mg_t = 4.0
@@ -9166,9 +9327,20 @@ func _update_mercs(dt: float) -> void:
 		a["sw"] = maxf(0.0, float(a["sw"]) - dt)
 		a["mv"] = 0
 		var ap: Vector2 = a["p"]
-		if ap.distance_to(ppos) > 28.0:
-			a["p"] = _safe_pos(ppos + Vector2(1.5, 1.0))
+		var mi := mact.find(a)
+		var pdist := _ff_at(ap)          # 道のり（壁を回り込んだ距離）
+		var crow := ap.distance_to(ppos)
+		if crow > 28.0 or pdist > 60:
+			_merc_recall(a, mi)
 			ap = a["p"]
+			pdist = _ff_at(ap)
+			crow = ap.distance_to(ppos)
+		# はぐれたら戦いを切り上げて合流を優先し、近くまで戻ったら戦いに戻る
+		var road: float = float(pdist) if pdist >= 0 else 99.0
+		if road > 9.0 or (road > 5.5 and moving):
+			a["far"] = true
+		elif road < 3.5:
+			a["far"] = false
 		if a["cls"] == "healer" and float(a["hcd"]) <= 0.0:
 			var hurt_m = null
 			for b in mact:
@@ -9187,15 +9359,25 @@ func _update_mercs(dt: float) -> void:
 		# 標的：近くの敵 → ボス
 		var tgt := -1
 		var td := 10.0
-		for e in query(ap, 10.0):
-			var d: float = e_pos[e].distance_to(ap)
-			if d < td:
-				td = d
-				tgt = e
+		if not bool(a.get("far", false)):
+			# 壁の向こうの敵や、主人公から離れすぎた敵は追わない（調べるのは0.2秒おき）
+			a["tgt_t"] = float(a.get("tgt_t", 0.0)) - dt
+			var keep: int = int(a.get("tgt", -1))
+			if float(a["tgt_t"]) > 0.0 and keep >= 0 and keep < e_count and e_alive[keep] == 1 and e_pos[keep].distance_to(ap) < 10.0:
+				tgt = keep
+				td = e_pos[keep].distance_to(ap)
+			elif float(a["tgt_t"]) <= 0.0:
+				a["tgt_t"] = 0.2 + 0.03 * float(mi)
+				for e in query(ap, 9.0):
+					var d: float = e_pos[e].distance_to(ap)
+					if d < td and e_pos[e].distance_to(ppos) < 9.5 and _los(ap, e_pos[e]):
+						td = d
+						tgt = e
+				a["tgt"] = tgt
 		var tboss := false
 		if not boss.is_empty() and boss["alive"]:
 			var bd: float = Vector2(boss["p"]).distance_to(ap)
-			if bd < td and bd < 12.0:
+			if bd < td and bd < 12.0 and not bool(a.get("far", false)) and _los(ap, boss["p"]):
 				tboss = true
 				td = bd
 		var reach: float = 1.5 if float(a["rng"]) <= 0.0 else float(a["rng"]) * 0.85
@@ -9204,7 +9386,7 @@ func _update_mercs(dt: float) -> void:
 			var dv: Vector2 = tp - ap
 			a["face"] = (iso(ap + dv.normalized()) - iso(ap)).angle()
 			if td > reach:
-				_merc_step(a, dv / maxf(td, 0.01), 5.2, dt)
+				_merc_step(a, dv / maxf(td, 0.01), maxf(6.0, _pspd() * 1.1), dt)
 				ap = a["p"]
 			elif float(a["cd"]) <= 0.0:
 				if _merc_cast(a, tgt, tboss, tp):
@@ -9225,34 +9407,7 @@ func _update_mercs(dt: float) -> void:
 						add_ring(tp, 1.5, 0.25, ct[4])
 				sparks(tp, ct[4], 4, 2.5)
 		else:
-			# 隊列：傭兵ごとに主人の周りの別々の持ち場へ（重なって団子にならない）
-			var mi := mact.find(a)
-			var sang := 0.9 + float(mi) * 2.1
-			var srad := 2.3 + 0.55 * float(mi % 3)
-			var slot: Vector2 = ppos + Vector2(cos(sang), sin(sang)) * srad
-			if not _merc_ok(slot) or not _los(ppos, slot):
-				slot = ppos
-			var dp: Vector2 = slot - ap
-			var dl := dp.length()
-			var far := ap.distance_to(ppos)
-			if dl > 0.9 or far > 6.0:
-				var wdir := dp.normalized()
-				if not _los(ap, slot):
-					# 建物や壁に遮られているときは道を探して歩く
-					a["wpt"] = float(a.get("wpt", 0.0)) - dt
-					if float(a["wpt"]) <= 0.0 or not a.has("wp") or Vector2(a["wp"]).distance_to(ap) < 0.5:
-						a["wpt"] = 0.45
-						a["wp"] = _merc_route(ap, slot)
-					var wv: Vector2 = a["wp"]
-					if wv != Vector2.ZERO:
-						wdir = (wv - ap).normalized()
-				var ps := _pspd()
-				var wspd := ps * 1.05 if far < 4.0 else minf(13.0, ps * 1.25 + (far - 4.0) * 0.6)
-				a["face"] = (iso(ap + wdir) - iso(ap)).angle()
-				_merc_step(a, wdir, maxf(wspd, 5.0), dt)
-				ap = a["p"]
-			else:
-				a["stk"] = 0.0
+			_merc_follow(a, mi, dt)
 	# 傭兵どうしが重ならないよう押し合う
 	for i1 in mact.size():
 		var m1: Dictionary = mact[i1]
@@ -9264,14 +9419,86 @@ func _update_mercs(dt: float) -> void:
 				continue
 			var dv2: Vector2 = Vector2(m2["p"]) - Vector2(m1["p"])
 			var dd2 := dv2.length()
-			if dd2 < 1.3:
-				var push: Vector2 = (dv2 / dd2 if dd2 > 0.01 else Vector2(1, 0.3).normalized()) * (1.3 - dd2) * 0.5
+			if dd2 < 0.95:
+				var push: Vector2 = (dv2 / dd2 if dd2 > 0.01 else Vector2(1, 0.3).normalized()) * (0.95 - dd2) * minf(0.5, dt * 6.0)
 				var q1: Vector2 = Vector2(m1["p"]) - push
 				var q2: Vector2 = Vector2(m2["p"]) + push
-				if walkable(q1.x, q1.y):
+				if _merc_ok(q1) and _los(m1["p"], q1):
 					m1["p"] = q1
-				if walkable(q2.x, q2.y):
+				if _merc_ok(q2) and _los(m2["p"], q2):
 					m2["p"] = q2
+
+## 主人公についていく：広い所では周りの持ち場へ、通路や迷路では道なりに後ろへ並ぶ
+func _merc_follow(a: Dictionary, mi: int, dt: float) -> void:
+	var ap: Vector2 = a["p"]
+	var road := _ff_at(ap)
+	var ps := _pspd()
+	if road < 0:
+		# 道が見つからない（閉じ込められた等）：少し待って呼び寄せる
+		a["stk"] = float(a.get("stk", 0.0)) + dt
+		if float(a["stk"]) > 0.8:
+			_merc_recall(a, mi)
+		return
+	var crow := ap.distance_to(ppos)
+	var dist := maxf(float(road), crow)
+	var clear := crow < 9.0 and _los_wide(ap, ppos)
+	var goal := ppos
+	var hold := 1.1 + 0.75 * float(mi)      # 通路で並ぶときの間隔
+	if clear:
+		# 見通せる：持ち場（主人公の進む向きの斜め後ろ）へ
+		var bk := (-last_dir).angle()
+		var slot: Vector2 = ppos + Vector2.from_angle(bk + [0.75, -0.75, 0.0, 1.5, -1.5, 0.35, -0.35][mi % 7]) * (1.7 + 0.5 * float(mi / 3))
+		if _merc_ok(slot) and _los(ppos, slot) and _los_wide(ap, slot):
+			goal = slot
+			hold = 0.25
+			dist = ap.distance_to(slot)
+		else:
+			dist = crow
+	# 動き出し・止まりに差をつけて、足踏みやガタつきを防ぐ
+	var going: bool = bool(a.get("go", false))
+	if going and dist < hold:
+		going = false
+	elif not going and dist > hold + (0.9 if not moving else 0.35):
+		going = true
+	a["go"] = going
+	if not going:
+		a["stk"] = 0.0
+		return
+	var wp := goal
+	if not clear:
+		a["wpt"] = float(a.get("wpt", 0.0)) - dt
+		var w0: Vector2 = a.get("wp", Vector2.ZERO)
+		if float(a["wpt"]) <= 0.0 or w0 == Vector2.ZERO or w0.distance_to(ap) < 0.2:
+			a["wpt"] = 0.12
+			a["wp"] = _ff_wp(ap)
+		wp = a["wp"]
+		if wp == Vector2.ZERO:
+			return
+	var dv := wp - ap
+	var l := dv.length()
+	if l < 0.02:
+		a["wpt"] = 0.0
+		return
+	# 離れるほど速く走って追いつく（最大で主人公の約2倍）
+	var lead := maxf(crow, float(road)) - 2.0
+	var spd: float = maxf(ps, 5.5) * (1.08 + clampf(lead / 5.0, 0.0, 1.0) * 0.95)
+	if clear:
+		spd = minf(spd, maxf(2.2, l * 6.0))
+	_merc_step(a, dv / l, minf(spd, l / maxf(dt, 0.001)), dt, true)
+	var np: Vector2 = a["p"]
+	var mvv := np - ap
+	if mvv.length() > 0.004:
+		var fd: Vector2 = Vector2(a.get("fd", mvv.normalized())).lerp(mvv.normalized(), 1.0 - exp(-14.0 * dt))
+		if fd.length() > 0.01:
+			a["fd"] = fd
+			a["face"] = (iso(np + fd.normalized()) - iso(np)).angle()
+	# 進めない時間を数え、2.5秒続いたら呼び寄せる
+	if mvv.length() < spd * dt * 0.25 and l > 0.3:
+		a["stk"] = float(a.get("stk", 0.0)) + dt
+		if float(a["stk"]) > 2.5:
+			_merc_recall(a, mi)
+	else:
+		a["stk"] = maxf(0.0, float(a.get("stk", 0.0)) - dt * 2.0)
 
 func _draw_mercs(n: Node2D) -> void:
 	var font := ThemeDB.fallback_font
@@ -10330,7 +10557,7 @@ class Hud extends Control:
 		var nm: String = main._enemy_name(ti)
 		draw_string_outline(font, Vector2(x, y - 5.0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 3, Color(0, 0, 0, 0.9))
 		draw_string(font, Vector2(x, y - 5.0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.82, 0.4) if el else Color(0.95, 0.9, 0.82))
-		var ht := "%d / %d" % [maxi(0, int(ceil(main.e_hp[ti]))), int(main.e_max[ti])]
+		var ht := "%d / %d" % [maxi(0, int(ceil(minf(main.e_hp[ti], main.e_max[ti])))), int(ceil(main.e_max[ti]))]
 		draw_string(font, Vector2(x, y - 5.0), ht, HORIZONTAL_ALIGNMENT_RIGHT, w, 12, Color(0.85, 0.8, 0.75))
 		var pct := clampf(main.e_hp[ti] / maxf(main.e_max[ti], 1.0), 0.0, 1.0)
 		draw_rect(Rect2(x, y, w, 10.0), Color.BLACK)
