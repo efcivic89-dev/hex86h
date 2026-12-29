@@ -504,6 +504,8 @@ var snd: Node = null
 const Snd = preload("res://audio.gd")
 const IcoData = preload("res://icodata.gd")
 const Gear = preload("res://gear.gd")
+const Tactics = preload("res://tactics.gd")
+var tac = Tactics.new()      # 護衛と敵の戦いの判断
 var doll: Node = null       # 装備画面の人物
 const ICO_RAR := ["normal", "magic", "rare", "unique", "set", "elite", "class"]
 
@@ -874,6 +876,7 @@ func _ready() -> void:
 	minimap.offset_top = 12.0
 	minimap.offset_bottom = 172.0
 	cl.add_child(minimap)
+	tac.m = self
 	doll = preload("res://doll.gd").new()
 	doll.main = self
 	add_child(doll)
@@ -1429,7 +1432,7 @@ func boss_special(force: String = "") -> void:
 	var sps: Array = boss["sp"]
 	if sps.is_empty() and force == "":
 		return
-	var sp: String = force if force != "" else String(sps[rng.randi() % sps.size()])
+	var sp: String = force if force != "" else tac.boss_pick(sps)
 	if sp == "both":
 		sp = "nova" if rng.randf() < 0.5 else "meteor"
 	var bp: Vector2 = boss["p"]
@@ -2805,8 +2808,19 @@ func _update_boss(dt: float) -> void:
 					boss["tele"] = 0.3
 					eprojs.append({"p": bp, "v": d / l * 7.0, "life": 2.4, "dmg": float(boss["dmg"]) * rng.randf_range(0.7, 1.3), "t": 0, "el": "fire" if String(boss["type"]) == "mage" else "cold"})
 					sfx("cast")
+			elif tac.boss_foe(l) != null:
+				# 主人公が遠いときは、目の前の護衛を殴る
+				if float(boss["cd"]) <= 0.0:
+					boss["cd"] = float(boss["acd"])
+					boss["tele"] = 0.3
+					_merc_hurt(tac.boss_foe(l), float(boss["dmg"]) * rng.randf_range(0.5, 0.9))
 			elif l > 1.9:
-				var np: Vector2 = bp + d / l * float(boss["spd"]) * dt
+				var bu := d / l
+				if not _los(bp, ppos):
+					var bw: Vector2 = tac.way(bp)
+					if bw != Vector2.ZERO:
+						bu = bw.normalized()
+				var np: Vector2 = bp + bu * float(boss["spd"]) * dt
 				if walkable(np.x, bp.y) and not in_vr(Vector2(np.x, bp.y)):
 					bp.x = np.x
 				if walkable(bp.x, np.y) and not in_vr(Vector2(bp.x, np.y)):
@@ -2831,6 +2845,7 @@ func _update_boss(dt: float) -> void:
 			sparks(ma["p"], mcol, 18, 5.0)
 			sfx("boom")
 			shake = maxf(shake, 0.2)
+			tac.blast(ma["p"], float(ma["r"]), rng.randf_range(float(ma["lo"]), float(ma["hi"])) * 0.6)
 			if not _in_village() and ppos.distance_to(ma["p"]) <= float(ma["r"]):
 				var md := rng.randf_range(float(ma["lo"]), float(ma["hi"]))
 				hurt_player(md, "phys" if ma["pois"] else String(ma["el"]))
@@ -4817,6 +4832,7 @@ func spawn_enemy(tname: String, at: Vector2, hp_m: float, tr = null, src: int = 
 	e_tr[idx] = tr
 	e_aik[idx] = int(AIK.get(String(MonTr.X.get(tname, {}).get("ai", "")), 10 if tname == "keeper" else 0))
 	e_st.erase(idx)
+	tac.born(idx)
 	e_stun[idx] = 0.3
 	e_slow[idx] = 0.0
 	e_curse[idx] = 0.0
@@ -4882,16 +4898,18 @@ func _e_walk(i: int, to: Vector2, sp: float, sdt: float) -> bool:
 	return moved
 
 ## 敵の特別な動き（ブラウザ版 AI）：自爆・突進・飛び回る・瞬間移動。true なら通常の行動をしない
-func _enemy_ai(i: int, kind: int, sdt: float, d: float) -> bool:
+func _enemy_ai(i: int, kind: int, sdt: float, pd: float, tm = null) -> bool:
 	if not e_st.has(i):
 		e_st[i] = {}
 	var st: Dictionary = e_st[i]
 	var p := e_pos[i]
+	var tp: Vector2 = ppos if tm == null else tm["p"]      # 狙っている相手
+	var d := p.distance_to(tp)
 	var tn0: String = mon_types[e_type[i]]
 	if tn0 == "wraith":
-		_dark_tick(st, ["dread"], sdt, d)
+		_dark_tick(st, ["dread"], sdt, pd)
 	elif tn0 == "faceless":
-		_dark_tick(st, ["blackout"], sdt, d)
+		_dark_tick(st, ["blackout"], sdt, pd)
 	if kind == 10:
 		# 時の番人：近くで倒れて5秒以内の死体を巻き戻して甦らせる
 		st["rwt"] = float(st.get("rwt", 0.0)) - sdt
@@ -4920,7 +4938,7 @@ func _enemy_ai(i: int, kind: int, sdt: float, d: float) -> bool:
 	if kind == 9:
 		# 宝担ぎの小鬼：自分から逃げ続ける（近いほど速い）
 		var away := (p - ppos).normalized()
-		var fsp := 5.6 if d < 9.0 else 1.2
+		var fsp := 5.6 if pd < 9.0 else 1.2
 		if not _e_walk(i, p + away * 2.0, fsp, sdt):
 			_e_walk(i, p + Vector2(-away.y, away.x) * 2.0, fsp, sdt)
 		e_face[i] = away.angle()
@@ -4928,8 +4946,8 @@ func _enemy_ai(i: int, kind: int, sdt: float, d: float) -> bool:
 	if kind == 4:
 		if float(st.get("fuse", 0.0)) > 0.0:
 			st["fuse"] = float(st["fuse"]) - sdt
-			e_face[i] = (ppos - p).angle()
-			_e_walk(i, ppos, e_spd[i] * 1.45, sdt)
+			e_face[i] = (tp - p).angle()
+			_e_walk(i, tp, e_spd[i] * 1.45, sdt)
 			if float(st["fuse"]) <= 0.0 or d < 0.8:
 				st["fuse"] = 0.0
 				hurt(i, e_hp[i] / maxf(dmg_mult, 0.01) + 1.0)
@@ -4954,6 +4972,12 @@ func _enemy_ai(i: int, kind: int, sdt: float, d: float) -> bool:
 			st["ct"] = float(st["ct"]) - sdt
 			var dir: Vector2 = st["dir"]
 			var moved := _e_walk(i, p + dir * 3.0, 11.5, sdt)
+			if not st.get("hit", false):
+				for mh in mact:
+					if not mh["dead"] and e_pos[i].distance_to(mh["p"]) < 1.0:
+						st["hit"] = true
+						_merc_hurt(mh, e_dmg[i] * rng.randf_range(0.7, 1.3) * 1.3)
+						break
 			if not st.get("hit", false) and e_pos[i].distance_to(ppos) < 1.0 and not _in_village():
 				st["hit"] = true
 				var ex: Array = MonData.EXT.get(mon_types[e_type[i]], [10.0, 30.0, 1.0])
@@ -4977,30 +5001,35 @@ func _enemy_ai(i: int, kind: int, sdt: float, d: float) -> bool:
 			st["cs"] = "w"
 			st["cw"] = 0.55
 			st["hit"] = false
-			st["dir"] = (ppos - p).normalized()
+			st["dir"] = (tp - p).normalized()
 			st["cd"] = rng.randf_range(3.2, 5.2)
-			e_face[i] = (ppos - p).angle()
+			e_face[i] = (tp - p).angle()
 			sfx("swing")
 			return true
 		return false
 	if kind == 2:
 		if not st.has("ph"):
 			st["ph"] = rng.randf() * TAU
-		e_face[i] = (ppos - p).angle()
+		e_face[i] = (tp - p).angle()
 		if d < 1.35 and e_cd[i] <= 0.0:
 			e_cd[i] = e_acd[i] * rng.randf_range(0.9, 1.2)
 			e_mv[i] = 2
-			_enemy_hit(e_type[i], e_dmg[i])
+			if tm != null:
+				_merc_hurt(tm, e_dmg[i] * rng.randf_range(0.6, 1.1))
+			else:
+				_enemy_hit(e_type[i], e_dmg[i])
 			return true
 		var a := t_total * 2.7 + float(st["ph"])
 		var rr := 0.0 if d > 5.0 else 2.2
-		_e_walk(i, ppos + Vector2.from_angle(a) * rr, e_spd[i] * (0.5 if e_slow[i] > 0.0 else 1.0), sdt)
+		_e_walk(i, tp + Vector2.from_angle(a) * rr, e_spd[i] * (0.5 if e_slow[i] > 0.0 else 1.0), sdt)
 		return true
 	if kind == 3:
 		st["bk"] = float(st.get("bk", rng.randf_range(2.0, 4.0))) - sdt
 		if float(st["bk"]) <= 0.0 and d > 4.0 and d < 12.0 and not _in_village():
 			st["bk"] = rng.randf_range(5.0, 7.5)
 			var q := ppos + Vector2.from_angle(last_dir.angle() + PI + rng.randf_range(-0.5, 0.5)) * 1.5
+			if tm != null:
+				q = tp + (tp - p).normalized().rotated(rng.randf_range(-0.5, 0.5)) * 1.3      # 背後へ回る
 			if walkable(q.x, q.y) and not in_vr(q):
 				sparks(p, Color(0.78, 0.39, 1.0), 10, 4.0)
 				e_pos[i] = q
@@ -5115,6 +5144,7 @@ func hurt_player(a: float, el: String = "phys") -> void:
 	if d <= 0.0:
 		sfx("miss")
 		return
+	tl_in += d
 	php = maxf(0.0, php - d)
 	ftext(ppos, "-%d" % int(d), EL_COL.get(el, Color(1.0, 0.35, 0.29)) if el != "phys" else Color(1.0, 0.35, 0.29), 16)
 	flash = maxf(flash, 0.06)
@@ -5320,6 +5350,7 @@ func hurt(i: int, dmg: float) -> void:
 			sparks(e_pos[i], EL_COL.get(dbe, Color(1.0, 0.54, 0.17)), 24, 6.0)
 			shake = maxf(shake, 0.3)
 			sfx("boom")
+			tac.blast(e_pos[i], dbr, e_dmg[i] * 1.2)
 			if e_pos[i].distance_to(ppos) <= dbr:
 				hurt_player(e_dmg[i] * 2.0 * float(db.get("k", 1.3)), dbe)
 				if dbe == "psn":
@@ -5334,6 +5365,7 @@ func hurt(i: int, dmg: float) -> void:
 			# 爆裂：倒すと爆発する（近くにいると巻き込まれる）
 			add_ring(e_pos[i], 2.4, 0.45, Color(1.0, 0.75, 0.25))
 			shake = maxf(shake, 0.2)
+			tac.blast(e_pos[i], 2.4, e_dmg[i] * 1.2)
 			if e_pos[i].distance_to(ppos) < 2.4 and not _in_village():
 				hurt_player(e_dmg[i] * 2.0, "fire")
 		if was_ch and mode == "":
@@ -6295,6 +6327,8 @@ var al_max := 0.0
 var al_sum := 0.0
 var al_pr := 0.0
 var al_fl := []
+var tl_dead := 0
+var tl_in := 0.0
 func _auto_log(dt: float) -> void:
 	if OS.get_environment("GOD") != "":
 		php = pmaxhp
@@ -6314,6 +6348,8 @@ func _auto_log(dt: float) -> void:
 	al_pr -= dt
 	if al_pr <= 0.0:
 		al_pr = 30.0
+		if OS.get_environment("TLOG") != "":
+			print("ALOG TAC ", tac.stat, " php=%d dead=%d dmgin=%d" % [int(php), tl_dead, int(tl_in)])
 		print("ALOG t=%.0f am=%d fl=%s p=(%.0f,%.0f) vil=%s kills=%d open=%d idle=%.0f maxidle=%.0f stop=%.0f%% boss=%s %s" % [al_t, auto_mode, ">".join(al_fl), ppos.x, ppos.y, _in_village(), kills, chests_n, al_idle, al_max, 100.0 * al_sum / al_t, "none" if boss.is_empty() else ("%s d=%.0f hp=%.0f" % [boss["alive"], Vector2(boss["p"]).distance_to(ppos), boss["hp"]]), au_note + (" tgt=%d ty=%s d=%.1f hp=%.0f tt=%.1f see=%s mp=%.0f/%.0f wt=%s st=%.1f" % [au_tid, mon_types[e_type[au_tid]], e_pos[au_tid].distance_to(ppos), e_hp[au_tid], au_tt, _los(ppos, e_pos[au_tid]), pmp, pmaxmp, pst.get("wt"), au_st] if au_tid >= 0 else "")])
 
 func _run_script() -> void:
@@ -7140,6 +7176,8 @@ func _e_sep(i: int, p: Vector2) -> Vector2:
 	return out.limit_length(1.0)
 
 func _update_enemies(dt: float) -> void:
+	_ff_update(dt)
+	tac.tick(dt)
 	var sdt := dt * ENEMY_SLICES
 	var i := slice
 	var a2 := AGGRO * AGGRO
@@ -7160,7 +7198,8 @@ func _update_enemies(dt: float) -> void:
 				continue
 			if e_tr[i] != null and l2 < a2:
 				_trait_tick(i, e_tr[i], sdt, sqrt(l2))
-			if e_aik[i] != 0 and l2 < a2 and e_alive[i] == 1 and _enemy_ai(i, e_aik[i], sdt, sqrt(l2)):
+			var tm = tac.foe_target(i, p, a2) if l2 < a2 * 1.6 else null
+			if e_aik[i] != 0 and l2 < a2 and e_alive[i] == 1 and _enemy_ai(i, e_aik[i], sdt, sqrt(l2), tm):
 				i += ENEMY_SLICES
 				continue
 			if e_alive[i] == 0:
@@ -7169,21 +7208,35 @@ func _update_enemies(dt: float) -> void:
 			p = e_pos[i]
 			d = ppos - p
 			l2 = d.length_squared()
-			var tm = _etarget(p, l2, a2)
 			if tm != null:
 				d = Vector2(tm["p"]) - p
 				l2 = d.length_squared()
+			var sees := true
+			if l2 < a2 and not _in_village():
+				sees = tac.see(i, p, p + d)
+				if sees and tac.foe_move(i, p, d, sqrt(l2), sp, sdt):
+					i += ENEMY_SLICES
+					continue
 			var er: float = e_rng[i]
-			if er > 0.0 and l2 < er * er * 0.72 and l2 < a2:
+			if er > 0.0 and l2 < er * er * 0.72 and l2 < a2 and sees:
 				# 遠距離の敵：間合いで止まって弾を撃つ（ブラウザ版の射手・呪術師など）
 				e_face[i] = d.angle()
 				e_mv[i] = 2 if e_cd[i] > e_acd[i] - 0.3 else 0
 				if e_cd[i] <= 0.0 and not _in_village():
 					e_cd[i] = e_acd[i]
-					_enemy_shoot(i, d, sqrt(l2))
+					# 動いている主人公には、少し先を狙って撃つ
+					var ld: Vector2 = d if tm != null else d + tac.pvel * minf(sqrt(l2) / 10.0, 0.8) * 0.5
+					_enemy_shoot(i, ld, ld.length())
 			elif l2 < a2 and l2 > E_REACH2:
 				var l := sqrt(l2)
 				var u := d / l
+				if not sees:
+					# 壁の向こうにいる相手へは、角を回って近づく
+					var wy: Vector2 = tac.way(p)
+					if wy != Vector2.ZERO:
+						u = wy.normalized()
+				elif er <= 0.0 and l < 4.5 and l > 1.6 and int(tac.crowd[tac.f_tg[i] + 1]) >= 3:
+					u = u.rotated(0.55 if i % 2 == 0 else -0.55)     # 混んでいたら横へ回り込んで囲む
 				# 味方どうしの押し合い：前がふさがっていたら左右に回り込んで囲む
 				var sep := _e_sep(i, p)
 				if sep != Vector2.ZERO:
@@ -9498,25 +9551,6 @@ func _auto_cycle() -> void:
 	msg_text = "オート：" + String(AUTO_N[auto_mode])
 	msg_t = 2.0
 
-## 敵の狙い先：プレイヤーより近い傭兵がいればそちらを狙う（いなければ null）
-func _etarget(p: Vector2, pl2: float, a2: float):
-	if mact.is_empty() or _in_village():
-		return null
-	var best = null
-	var bd := a2
-	for m in mact:
-		if m["dead"]:
-			continue
-		var dd: float = Vector2(m["p"]).distance_squared_to(p)
-		if dd < bd:
-			bd = dd
-			best = m
-	if best == null:
-		return null
-	if pl2 >= a2 or bd <= pl2 + 2.0:
-		return best
-	return null
-
 func _merc_hurt(a: Dictionary, din: float) -> void:
 	if a["dead"] or din <= 0.0:
 		return
@@ -9526,6 +9560,7 @@ func _merc_hurt(a: Dictionary, din: float) -> void:
 	if float(a["hp"]) <= 0.0:
 		a["dead"] = true
 		a["rev"] = 15.0
+		tl_dead += 1
 		sparks(a["p"], Color(0.6, 0.85, 1.0), 12, 3.0)
 		msg_text = "%s が倒れた… 15秒後に復帰する" % a["name"]
 		msg_t = 2.5
@@ -9802,102 +9837,61 @@ func _merc_levelup(a: Dictionary) -> void:
 		msg_t = 3.0
 		ftext(a["p"], "習得！", ct[4], 14)
 
-## 技の自動発動：状況（敵の数・味方の体力）で最良の技を選ぶ。使ったら true
+## 技の自動発動：その場でいちばん得な技を tactics が選ぶ。使ったら true
 func _merc_cast(a: Dictionary, tgt: int, tboss: bool, tp: Vector2) -> bool:
-	var sks := _merc_known(a)
-	if sks.is_empty():
+	var bk: Array = tac.best_skill(a, -2 if tboss else tgt, tp)
+	if int(bk[0]) < 0:
 		return false
-	var scd: Dictionary = a["scd"]
+	var s: Array = _merc_known(a)[bk[0]]
+	tp = bk[1]
 	var ap: Vector2 = a["p"]
 	var ct: Array = MERC_CT[a["cls"]]
-	var nn_t := query(tp, 2.6).size() + (2 if tboss else 0)
-	var nn_s := query(ap, 3.0).size()
-	var worst := php / maxf(1.0, pmaxhp)
-	for m in mact:
-		if not m["dead"]:
-			worst = minf(worst, float(m["hp"]) / maxf(1.0, float(m["max"])))
-	var bi := -1
-	var bsc := 0.0
-	for k in sks.size():
-		var sk: Array = sks[k]
-		if float(scd.get(k, 0.0)) > 0.0:
-			continue
-		var sc := 0.0
-		match String(sk[1]):
-			"heal":
-				sc = 6.0 if worst < 0.5 else (2.5 if worst < 0.7 else 0.0)
-			"buff":
-				sc = 3.0 if float(a["bf"]) <= 0.0 and (nn_s + nn_t) > 0 else 0.0
-			"self":
-				sc = float(sk[3]) * (0.4 + 0.4 * float(nn_s)) if nn_s >= 2 or (tboss and ap.distance_to(tp) < float(sk[4])) else 0.0
-			"tgt":
-				sc = float(sk[3]) * (0.5 + 0.3 * float(nn_t))
-			"chain", "multi", "single":
-				sc = float(sk[3]) * (0.6 + 0.1 * float(nn_t))
-		if sc > bsc:
-			bsc = sc
-			bi = k
-	if bi < 0:
-		return false
-	var s: Array = sks[bi]
-	scd[bi] = float(s[5])
+	a["scd"][bk[0]] = float(s[5])
+	var el: String = tac.SK_EL.get(s[0], "phys")
 	var sl: int = 1 + (int(a["lv"]) - int(s[2])) / 6
-	var dmg: float = float(a["dm"]) * float(s[3]) * (1.0 + 0.08 * float(sl - 1)) * rng.randf_range(0.9, 1.15)
+	var dmg: float = float(a["dm"]) * float(s[3]) * (1.0 + 0.08 * float(sl - 1)) * rng.randf_range(0.9, 1.15) * (1.3 if float(a["bf"]) > 0.0 else 1.0)
 	var col: Color = ct[4]
+	var far: bool = float(a["rng"]) > 0.0
 	a["cd"] = float(a["acd"]) * 0.8
 	a["sw"] = 0.3
 	ftext(ap + Vector2(0, -0.6), String(s[0]), col, 13)
 	sfx("cast")
+	if far and not String(s[1]) in ["self", "buff"]:
+		beams.append({"a": ap, "b": tp, "t": 0.15, "col": col})
 	match String(s[1]):
 		"self":
-			hit_circle(ap, float(s[4]), dmg, 1.2 if String(s[0]) == "氷結波" else 0.0)
+			tac.area(a, ap, float(s[4]), dmg, el, 1.2 if String(s[0]) == "氷結波" else 0.0)
 			add_ring(ap, float(s[4]), 0.4, col)
 		"tgt":
-			hit_circle(tp, float(s[4]), dmg)
+			tac.area(a, tp, float(s[4]), dmg, el)
 			add_ring(tp, float(s[4]), 0.45, col)
 			sparks(tp, col, 8, 3.0)
-			if float(a["rng"]) > 0.0:
-				beams.append({"a": ap, "b": tp, "t": 0.15, "col": col})
-		"single":
-			if tboss:
-				boss_hurt(dmg)
-			elif tgt >= 0:
-				hurt(tgt, dmg)
-			ftext(tp, str(int(dmg)), col, 13)
-			sparks(tp, col, 6, 3.0)
-			if float(a["rng"]) > 0.0:
-				beams.append({"a": ap, "b": tp, "t": 0.15, "col": col})
-			if String(s[0]) == "生命吸収":
-				a["hp"] = minf(float(a["max"]), float(a["hp"]) + dmg * 0.4)
-		"multi":
-			for h in 3:
+		"single", "multi":
+			var did := 0.0
+			for h in (3 if String(s[1]) == "multi" else 1):
 				if tboss:
 					boss_hurt(dmg)
-				elif tgt >= 0 and e_alive[tgt] == 1:
-					hurt(tgt, dmg)
-			ftext(tp, str(int(dmg * 3.0)), col, 13)
-			beams.append({"a": ap, "b": tp, "t": 0.15, "col": col})
+					ftext(tp, str(int(dmg)), col, 13)
+					did += dmg
+				elif tgt >= 0:
+					did += tac.hit(a, tgt, dmg, el)
 			sparks(tp, col, 6, 3.0)
+			if String(s[0]) == "生命吸収":
+				a["hp"] = minf(float(a["max"]), float(a["hp"]) + did * 0.4)
 		"chain":
 			var hit := 0
 			var last := tp
 			for e in query(tp, 5.0):
 				if hit >= 4:
 					break
-				hurt(e, dmg)
+				if tac.eff(e, el) <= 0.0:
+					continue
+				tac.hit(a, e, dmg, el)
 				beams.append({"a": last, "b": e_pos[e], "t": 0.18, "col": col})
 				last = e_pos[e]
 				hit += 1
-			beams.append({"a": ap, "b": tp, "t": 0.15, "col": col})
-		"heal":
-			var amt: float = pmaxhp * float(s[3])
-			if php < pmaxhp * 0.9:
-				php = minf(pmaxhp, php + amt)
-				add_ring(ppos, 1.8, 0.5, col)
-			for m in mact:
-				if not m["dead"]:
-					m["hp"] = minf(float(m["max"]), float(m["hp"]) + float(m["max"]) * float(s[3]))
-					add_ring(m["p"], 1.3, 0.4, col)
+			if tboss:
+				boss_hurt(dmg)
 		"buff":
 			for m in mact:
 				if not m["dead"]:
@@ -9908,8 +9902,6 @@ func _merc_cast(a: Dictionary, tgt: int, tboss: bool, tp: Vector2) -> bool:
 	return true
 
 func _update_mercs(dt: float) -> void:
-	if not mact.is_empty():
-		_ff_update(dt)
 	mg_t -= dt
 	if mg_t <= 0.0:
 		mg_t = 4.0
@@ -9952,49 +9944,46 @@ func _update_mercs(dt: float) -> void:
 			a["far"] = true
 		elif road < 3.5:
 			a["far"] = false
-		if a["cls"] == "healer" and float(a["hcd"]) <= 0.0:
-			var hurt_m = null
-			for b in mact:
-				if not b["dead"] and float(b["hp"]) < float(b["max"]) * 0.6:
-					hurt_m = b
-			var need := php < pmaxhp * 0.75 and not _in_village()
-			if need or hurt_m != null:
-				a["hcd"] = 2.6
-				if need:
-					php = minf(pmaxhp, php + pmaxhp * 0.16)
-					add_ring(ppos, 1.8, 0.5, ct[4])
-				if hurt_m != null:
-					hurt_m["hp"] = minf(float(hurt_m["max"]), float(hurt_m["hp"]) + float(hurt_m["max"]) * 0.3)
-					add_ring(hurt_m["p"], 1.4, 0.5, ct[4])
-				sfx("cast")
-		# 標的：近くの敵 → ボス
+		tac.heal(a)
+		# 狙い：効く相手・先に倒すべき相手を選ぶ（選び直しは0.25秒おき）
 		var tgt := -1
-		var td := 10.0
+		var tboss := false
 		if not bool(a.get("far", false)):
-			# 壁の向こうの敵や、主人公から離れすぎた敵は追わない（調べるのは0.2秒おき）
 			a["tgt_t"] = float(a.get("tgt_t", 0.0)) - dt
 			var keep: int = int(a.get("tgt", -1))
-			if float(a["tgt_t"]) > 0.0 and keep >= 0 and keep < e_count and e_alive[keep] == 1 and e_pos[keep].distance_to(ap) < 10.0:
-				tgt = keep
-				td = e_pos[keep].distance_to(ap)
-			elif float(a["tgt_t"]) <= 0.0:
-				a["tgt_t"] = 0.2 + 0.03 * float(mi)
-				for e in query(ap, 9.0):
-					var d: float = e_pos[e].distance_to(ap)
-					if d < td and e_pos[e].distance_to(ppos) < 9.5 and _los(ap, e_pos[e]):
-						td = d
-						tgt = e
+			var ok: bool = keep >= 0 and keep < e_count and e_alive[keep] == 1 and e_pos[keep].distance_to(ap) < 11.0
+			if keep == -2:
+				ok = not boss.is_empty() and boss["alive"]
+			if float(a["tgt_t"]) <= 0.0 or (keep != -1 and not ok):
+				a["tgt_t"] = 0.25 + 0.03 * float(mi)
+				tgt = tac.pick(a, mi)
+				if tgt != keep:
+					a["ef_t"] = 0.0
 				a["tgt"] = tgt
-		var tboss := false
-		if not boss.is_empty() and boss["alive"]:
-			var bd: float = Vector2(boss["p"]).distance_to(ap)
-			if bd < td and bd < 12.0 and not bool(a.get("far", false)) and _los(ap, boss["p"]):
-				tboss = true
-				td = bd
-		var reach: float = 1.5 if float(a["rng"]) <= 0.0 else float(a["rng"]) * 0.85
+			elif ok:
+				tgt = keep
+			tboss = tgt == -2
+		if tac.guard(a, dt):
+			ap = a["p"]
+			if float(a["cd"]) > 0.0:
+				continue
 		if tgt >= 0 or tboss:
 			var tp: Vector2 = boss["p"] if tboss else e_pos[tgt]
 			var dv: Vector2 = tp - ap
+			var td := dv.length()
+			var reach: float = (2.0 if tboss else 1.5) if float(a["rng"]) <= 0.0 else float(a["rng"]) * 0.85
+			# 6秒かけても減らない・たどり着けない相手は、しばらく後回し
+			var thp: float = float(boss["hp"]) if tboss else e_hp[tgt]
+			if float(a.get("ef_t", 0.0)) <= 0.0 or thp < float(a.get("ef_h", 0.0)) - 0.01:
+				a["ef_h"] = thp
+				a["ef_t"] = 6.0
+			else:
+				a["ef_t"] = float(a["ef_t"]) - dt
+				if float(a["ef_t"]) <= 0.0 and not tboss:
+					if not a.has("skip") or a["skip"].size() > 20:
+						a["skip"] = {}
+					a["skip"][tgt] = t_total + 8.0
+					a["tgt_t"] = 0.0
 			a["face"] = (iso(ap + dv.normalized()) - iso(ap)).angle()
 			if td > reach:
 				_merc_step(a, dv / maxf(td, 0.01), maxf(6.0, _pspd() * 1.1), dt)
@@ -10011,10 +10000,10 @@ func _update_mercs(dt: float) -> void:
 					boss_hurt(dmg)
 					ftext(tp, str(int(dmg)), ct[4], 12)
 				else:
-					ftext(tp, str(int(dmg)), ct[4], 12)
-					hurt(tgt, dmg)
+					var el: String = tac.best_el(a["cls"], tgt)
+					tac.hit(a, tgt, dmg, el)
 					if a["cls"] == "mage" or a["cls"] == "warlock":
-						hit_circle(tp, 1.5, dmg * 0.5)
+						tac.area(a, tp, 1.5, dmg * 0.5, el)
 						add_ring(tp, 1.5, 0.25, ct[4])
 				sparks(tp, ct[4], 4, 2.5)
 		else:
