@@ -126,7 +126,7 @@ func setup(m) -> void:
 	cam3.current = true
 	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-58.0, 135.0, 0.0)
-	sun.shadow_enabled = not main.touch_mode
+	sun.shadow_enabled = not OS.has_feature("mobile")
 	sun.directional_shadow_max_distance = 42.0
 	sun.shadow_blur = 1.6
 	root.add_child(sun)
@@ -629,7 +629,7 @@ func update(dt: float) -> void:
 	var sc: float = maxf(0.5, win.x / maxf(1.0, vs.x))
 	sc *= float(main.gs["res3d"]) * float(AQ_RES[aq])
 	var want := Vector2i(int(vs.x * sc), int(vs.y * sc))
-	sun.shadow_enabled = bool(main.gs["shadow"]) and not main.touch_mode and aq < 4
+	sun.shadow_enabled = bool(main.gs["shadow"]) and not OS.has_feature("mobile") and aq < 4
 	if sub.size != want:
 		sub.size = want
 	k = vs.x / float(want.x)
