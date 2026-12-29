@@ -18,13 +18,18 @@ var pending := ""
 var pending_t := 0
 var last_push := 0.0
 var busy := false
+const GLogin = preload("res://glogin.gd")
+var gl = null              # Googleログインの受付（待っている間だけ）
+var choice := {}           # どちらのセーブを使うか選んでもらう間、クラウド側のセーブ
 var layer: CanvasLayer
-var panel: PanelContainer
+var panel: Control
+var body: VBoxContainer
+var scroll: ScrollContainer
+var page := "main"
 var le_mail: LineEdit
 var le_pw: LineEdit
 var le_code: LineEdit
 var lb_status: Label
-var lb_user: Label
 
 func logged_in() -> bool:
 	return uid != "" and token != ""
@@ -88,12 +93,103 @@ func sign_in(mail: String, pw: String, signup: bool) -> bool:
 	token = str(d["idToken"])
 	refresh_tok = str(d["refreshToken"])
 	email = mail
-	_save_cfg()
-	await _after_login()
+	await _after_login(true)
 	busy = false
+	page = "main"
+	_build()
 	return true
 
+## Googleでログイン：ブラウザを開き、結果を待つ
+func google_login() -> void:
+	if busy:
+		return
+	_gl_close()
+	gl = GLogin.new()
+	if not gl.start(API_KEY):
+		gl = null
+		_set_status("ログインの準備ができませんでした。ゲームを起動し直してください")
+		return
+	_gl_save(true)
+	page = "wait"
+	_set_status("ブラウザでGoogleログインを済ませて、この画面に戻ってください")
+	_build()
+	if OS.shell_open(gl.url()) != OK:
+		_gl_close()
+		page = "main"
+		_set_status("ブラウザを開けませんでした")
+		_build()
+
+## 待っている間にゲームが閉じられても、開き直せば続きから受け取れるように控えておく
+func _gl_save(on: bool) -> void:
+	var cf := ConfigFile.new()
+	cf.load(CFG)
+	cf.set_value("g", "port", gl.port if on else 0)
+	cf.set_value("g", "state", gl.state if on else "")
+	cf.set_value("g", "t", int(Time.get_unix_time_from_system()) if on else 0)
+	cf.save(CFG)
+
+func _gl_close() -> void:
+	if gl != null:
+		gl.close()
+		_gl_save(false)
+		gl = null
+
+func _gl_resume() -> void:
+	var cf := ConfigFile.new()
+	if cf.load(CFG) != OK:
+		return
+	var p := int(cf.get_value("g", "port", 0))
+	if p <= 0 or Time.get_unix_time_from_system() - float(cf.get_value("g", "t", 0)) > 600.0:
+		return
+	gl = GLogin.new()
+	if not gl.start(API_KEY, p, String(cf.get_value("g", "state", ""))):
+		gl = null
+
+func _gl_poll() -> void:
+	if gl == null or busy:
+		return
+	var g: Dictionary = gl.take()
+	if g.is_empty():
+		if gl.expired():
+			_gl_close()
+			page = "main"
+			_set_status("時間切れです。もう一度「Googleでログイン」を押してください")
+			_build()
+		return
+	_gl_close()
+	busy = true
+	refresh_tok = g["rt"]
+	email = g["em"]
+	_set_status("ログインしています…")
+	if await _refresh():
+		await _after_login(true)
+	else:
+		refresh_tok = ""
+		_set_status("ログインを完了できませんでした。もう一度お試しください")
+	busy = false
+	page = "main"
+	if panel != null and choice.is_empty():
+		_build()
+
+## 更新トークンから、使えるトークンをもらう
+func _refresh() -> bool:
+	var res := await _req("https://securetoken.googleapis.com/v1/token?key=" + API_KEY, HTTPClient.METHOD_POST,
+		"grant_type=refresh_token&refresh_token=" + refresh_tok.uri_encode(), "application/x-www-form-urlencoded")
+	if int(res["code"]) != 200 or not (res["data"] is Dictionary):
+		return false
+	uid = str(res["data"]["user_id"])
+	token = str(res["data"]["id_token"])
+	refresh_tok = str(res["data"]["refresh_token"])
+	return true
+
+func _exit_tree() -> void:
+	# 受付の糸を止めてから終わる（控えは残し、次の起動で続きから受け取る）
+	if gl != null:
+		gl.close()
+		gl = null
+
 func auto_login() -> void:
+	_gl_resume()
 	var cf := ConfigFile.new()
 	if cf.load(CFG) != OK:
 		return
@@ -102,18 +198,14 @@ func auto_login() -> void:
 	if refresh_tok == "":
 		return
 	busy = true
-	var res := await _req("https://securetoken.googleapis.com/v1/token?key=" + API_KEY, HTTPClient.METHOD_POST,
-		"grant_type=refresh_token&refresh_token=" + refresh_tok.uri_encode(), "application/x-www-form-urlencoded")
-	if int(res["code"]) == 200:
-		var d: Dictionary = res["data"]
-		uid = str(d["user_id"])
-		token = str(d["id_token"])
-		refresh_tok = str(d["refresh_token"])
+	if await _refresh():
 		_save_cfg()
-		await _after_login()
+		await _after_login(false)
 	else:
-		_set_status("自動ログインに失敗（再ログインしてください）")
+		_set_status("自動ログインに失敗しました。もう一度ログインしてください")
 	busy = false
+	if is_open():
+		_build()
 
 func sign_out() -> void:
 	uid = ""
@@ -121,28 +213,35 @@ func sign_out() -> void:
 	refresh_tok = ""
 	pending = ""
 	_save_cfg()
+	choice = {}
 	_set_status("ログアウトしました")
 
 func _save_cfg() -> void:
 	var cf := ConfigFile.new()
+	cf.load(CFG)
 	cf.set_value("c", "refresh", refresh_tok)
 	cf.set_value("c", "email", email)
 	cf.save(CFG)
 
-func _after_login() -> void:
+func _after_login(ask: bool) -> void:
 	# 招待制：members/<uid> が無ければ紹介コードで参加（ブラウザ版と同じ）
 	var m := await _req("%s/members/%s.json?auth=%s" % [DB, uid, token], HTTPClient.METHOD_GET)
 	if int(m["code"]) == 200 and m["data"] == null:
 		await _req("%s/members/%s.json?auth=%s" % [DB, uid, token], HTTPClient.METHOD_PUT, JSON.stringify(INV))
 	_set_status("ログイン中: " + email + "　同期しています…")
-	var r := await pull()
+	var r := await pull(ask)
 	if r == "":
 		_set_status("ログイン中: " + email)
 	else:
 		_set_status(r)
+	# どちらのセーブを使うか決まるまでは、ログインを控えない（次の起動で勝手に上書きしないため）
+	if choice.is_empty():
+		_save_cfg()
 
 # ---------- 同期 ----------
-func pull() -> String:
+## ask=true（自分でログインした直後）で、この端末とクラウドの両方にセーブがあれば、どちらを使うか選んでもらう。
+## 勝手に決めると、始めたばかりのデータで育ったデータを消してしまうため
+func pull(ask: bool) -> String:
 	var res := await _req("%s/players/%s/godot.json?auth=%s" % [DB, uid, token], HTTPClient.METHOD_GET)
 	if int(res["code"]) != 200:
 		return _err_text(res)
@@ -150,21 +249,43 @@ func pull() -> String:
 	var local_t := int(main.local_save_time())
 	if d is Dictionary and d.has("d"):
 		var ct := int(d.get("t", 0))
-		if ct > local_t + 1:
-			var sv = str_to_var(str(d["d"]))
-			if sv is Dictionary:
-				main.apply_save(sv)
-				return "クラウドの続きを読み込みました（%s）" % email
-	# ローカルのほうが新しい（または初回）→ アップロード
-	main.save_game(true)
+		var sv = str_to_var(str(d["d"]))
+		if sv is Dictionary and ask and local_t > 0 and absi(ct - local_t) > 1:
+			choice = {"sv": sv, "t": ct, "login": true}
+			open_page("choice")
+			return "どちらのセーブで遊ぶか選んでください"
+		if sv is Dictionary and ct > local_t + 1:
+			main.apply_save(sv)
+			return "クラウドの続きを読み込みました"
+	# この端末のほうが新しい（またはクラウドが空）→ 保存する
+	if local_t > 0:
+		main.save_game(true)
 	return ""
+
+func _choose(cloud_side: bool) -> void:
+	var sv: Dictionary = choice.get("sv", {})
+	choice = {}
+	page = "main"
+	_save_cfg()
+	if cloud_side:
+		main.apply_save(sv)
+		_set_status("クラウドの続きを読み込みました")
+	else:
+		main.save_game(true)
+		_set_status("この端末のセーブを、クラウドに保存しました")
+	_build()
+
+func sum_text(sv: Dictionary, t: int) -> String:
+	var tz: int = int(Time.get_time_zone_from_system()["bias"]) * 60
+	var dt := Time.get_datetime_dict_from_unix_time(t + tz)
+	return "%s  Lv%d  第%d層\n%d月%d日 %d:%02d に保存" % [main.Heroes.CLASSES.get(sv.get("cls", ""), {"name": "？"})["name"], int(sv.get("lvl", 1)), int(sv.get("floor", 1)), dt["month"], dt["day"], dt["hour"], dt["minute"]]
 
 func queue(payload: String, t: int) -> void:
 	pending = payload
 	pending_t = t
 
 func push_now() -> bool:
-	if not logged_in() or pending == "":
+	if not logged_in() or pending == "" or not choice.is_empty():
 		return false
 	var p := pending
 	var t := pending_t
@@ -173,11 +294,7 @@ func push_now() -> bool:
 	var res := await _req("%s/players/%s/godot.json?auth=%s" % [DB, uid, token], HTTPClient.METHOD_PUT, JSON.stringify({"t": t, "d": p}))
 	if int(res["code"]) == 401 and refresh_tok != "":
 		# トークン期限切れ：更新して一度だけ再送
-		var rr := await _req("https://securetoken.googleapis.com/v1/token?key=" + API_KEY, HTTPClient.METHOD_POST,
-			"grant_type=refresh_token&refresh_token=" + refresh_tok.uri_encode(), "application/x-www-form-urlencoded")
-		if int(rr["code"]) == 200:
-			token = str(rr["data"]["id_token"])
-			refresh_tok = str(rr["data"]["refresh_token"])
+		if await _refresh():
 			_save_cfg()
 			res = await _req("%s/players/%s/godot.json?auth=%s" % [DB, uid, token], HTTPClient.METHOD_PUT, JSON.stringify({"t": t, "d": p}))
 	if int(res["code"]) == 200:
@@ -187,136 +304,258 @@ func push_now() -> bool:
 	return false
 
 func _process(_dt: float) -> void:
+	_gl_poll()
+	_fit()
 	if pending != "" and logged_in() and not busy:
 		if Time.get_ticks_msec() / 1000.0 - last_push > 15.0:
 			push_now()
 
 # ---------- 画面 ----------
+var S := 1.0               # 文字とボタンの大きさ
+var built_v := Vector2.ZERO
+
 func _set_status(t: String) -> void:
 	status = t
-	if lb_status:
+	if lb_status != null and is_instance_valid(lb_status):
 		lb_status.text = t
-	if lb_user:
-		lb_user.text = ("ログイン中: " + email) if logged_in() else "未ログイン（保存はこの端末のみ）"
 
-func build_ui() -> void:
-	layer = CanvasLayer.new()
-	layer.layer = 20
-	add_child(layer)
-	panel = PanelContainer.new()
-	panel.visible = false
-	panel.custom_minimum_size = Vector2(520, 0)
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.06, 0.045, 0.04, 0.97)
-	sb.border_color = Color(0.5, 0.38, 0.2)
-	sb.set_border_width_all(3)
-	sb.set_content_margin_all(18)
-	panel.add_theme_stylebox_override("panel", sb)
+func toggle() -> void:
+	if is_open():
+		close_ui()
+	else:
+		open_page("main" if gl == null else "wait")
+
+func open_page(p: String) -> void:
+	page = p
+	if panel == null:
+		layer = CanvasLayer.new()
+		layer.layer = 20
+		add_child(layer)
+		panel = Control.new()
+		panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+		layer.add_child(panel)
+	panel.visible = true
+	# ログイン画面だけは普通の部品なので、指のタッチをクリックとして届ける
+	Input.emulate_mouse_from_touch = true
+	_build()
+
+func close_ui() -> void:
+	if panel != null:
+		panel.visible = false
+	if le_mail != null and is_instance_valid(le_mail):
+		le_mail.release_focus()
+	DisplayServer.virtual_keyboard_hide()
+	Input.emulate_mouse_from_touch = false
+	# 選ばずに閉じたら、クラウドには何もしないでログインを取り消す
+	if not choice.is_empty():
+		var lg: bool = choice.has("login")
+		choice = {}
+		if lg:
+			sign_out()
+			_set_status("セーブを選ばなかったので、ログインを取り消しました")
+	page = "main"
+
+## Androidの「戻る」やEscで1つ戻る
+func back() -> void:
+	if page == "mail":
+		open_page("main")
+	else:
+		close_ui()
+
+## キーボードが出たら、その分だけ下を空ける
+func _fit() -> void:
+	if not is_open():
+		return
+	var v: Vector2 = main.get_viewport().get_visible_rect().size
+	if v != built_v:
+		_build()
+	var kb := float(DisplayServer.virtual_keyboard_get_height()) * v.y / maxf(1.0, float(DisplayServer.window_get_size().y))
+	scroll.offset_bottom = -maxf(12.0, kb + 6.0)
+
+func _build() -> void:
+	if panel == null:
+		return
+	for c in panel.get_children():
+		panel.remove_child(c)
+		c.queue_free()
+	built_v = main.get_viewport().get_visible_rect().size
+	S = main.ph.S if main.tab_on() else 1.0
+	var bg := ColorRect.new()
+	bg.color = Color(0.05, 0.035, 0.03, 0.985)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	panel.add_child(bg)
+	var hd := HBoxContainer.new()
+	hd.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	hd.offset_left = 24.0 * S + main.ph.inl
+	hd.offset_right = -20.0 * S - main.ph.inr
+	hd.offset_top = 10.0 * S
+	hd.offset_bottom = 74.0 * S
+	panel.add_child(hd)
+	var tl := _label("ログイン・クラウドセーブ", 30, Color(0.95, 0.8, 0.5))
+	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	hd.add_child(tl)
+	var cb := _button("もどる" if page == "mail" else "閉じる", back, 24, Color(0.42, 0.1, 0.07))
+	cb.custom_minimum_size = Vector2(150, 60) * S
+	cb.size_flags_horizontal = Control.SIZE_SHRINK_END
+	hd.add_child(cb)
+	scroll = ScrollContainer.new()
+	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scroll.offset_top = 86.0 * S
+	scroll.offset_bottom = -12.0
+	scroll.offset_left = 24.0 * S + main.ph.inl
+	scroll.offset_right = -20.0 * S - main.ph.inr
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	panel.add_child(scroll)
 	var cc := CenterContainer.new()
-	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
-	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_child(cc)
-	cc.add_child(panel)
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 10)
-	panel.add_child(vb)
-	var t := Label.new()
-	t.text = "クラウドセーブ（PC・スマホで共有）"
-	t.add_theme_font_size_override("font_size", 22)
-	t.add_theme_color_override("font_color", Color(0.95, 0.8, 0.5))
-	vb.add_child(t)
-	lb_user = Label.new()
-	lb_user.add_theme_font_size_override("font_size", 15)
-	vb.add_child(lb_user)
-	le_mail = LineEdit.new()
-	le_mail.placeholder_text = "メールアドレス"
-	le_mail.add_theme_font_size_override("font_size", 18)
-	le_mail.custom_minimum_size = Vector2(0, 44)
-	vb.add_child(le_mail)
-	le_pw = LineEdit.new()
-	le_pw.placeholder_text = "パスワード（6文字以上）"
-	le_pw.secret = true
-	le_pw.add_theme_font_size_override("font_size", 18)
-	le_pw.custom_minimum_size = Vector2(0, 44)
-	vb.add_child(le_pw)
-	le_code = LineEdit.new()
-	le_code.placeholder_text = "紹介コード（任意。ブラウザ版と同じ）"
-	le_code.add_theme_font_size_override("font_size", 16)
-	le_code.custom_minimum_size = Vector2(0, 40)
-	le_code.text_submitted.connect(func(t: String): _code(t))
-	vb.add_child(le_code)
-	_btn_single(vb, "コードを使う", func(): _code(le_code.text))
-	var row1 := HBoxContainer.new()
-	row1.add_theme_constant_override("separation", 8)
-	vb.add_child(row1)
-	_btn(row1, "ログイン", func(): sign_in(le_mail.text.strip_edges(), le_pw.text, false))
-	_btn(row1, "新規登録", func(): sign_in(le_mail.text.strip_edges(), le_pw.text, true))
-	var row2 := HBoxContainer.new()
-	row2.add_theme_constant_override("separation", 8)
-	vb.add_child(row2)
-	_btn(row2, "今すぐ保存", func(): main.save_game(true); push_now())
-	_btn(row2, "クラウドから読込", func(): _manual_pull())
-	_btn(row2, "ログアウト", func(): sign_out())
-	_btn(row2, "閉じる", func(): panel.visible = false)
-	lb_status = Label.new()
-	lb_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lb_status.custom_minimum_size = Vector2(480, 0)
-	lb_status.add_theme_font_size_override("font_size", 14)
-	lb_status.add_theme_color_override("font_color", Color(0.8, 0.9, 1.0))
-	vb.add_child(lb_status)
-	var note := Label.new()
-	note.text = "ブラウザ版と同じアカウントでログインできます。\nこの端末のセーブは常に保存され、ログイン中は自動でクラウドにも保存します。"
-	note.add_theme_font_size_override("font_size", 12)
-	note.add_theme_color_override("font_color", Color(0.7, 0.65, 0.55))
-	vb.add_child(note)
-	_set_status(status)
+	cc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cc.mouse_filter = Control.MOUSE_FILTER_PASS
+	scroll.add_child(cc)
+	body = VBoxContainer.new()
+	body.custom_minimum_size = Vector2(minf(820.0 * S, built_v.x - 60.0 * S), 0)
+	body.add_theme_constant_override("separation", int(12.0 * S))
+	cc.add_child(body)
+	lb_status = _label(status, 22, Color(0.75, 0.9, 1.0))
+	le_mail = null
+	match page:
+		"mail":
+			_page_mail()
+		"wait":
+			body.add_child(_label("ブラウザが開きます。Googleのアカウントを選んだら、このゲームに戻ってください。自動でログインします。", 24))
+			body.add_child(lb_status)
+			_row([["もう一度ブラウザを開く", func(): OS.shell_open(gl.url()) if gl != null else null, Color(0.16, 0.26, 0.42)], ["やめる", func(): _gl_close(); _set_status("ログインをやめました"); open_page("main"), Color(0.2, 0.13, 0.08)]])
+		"choice":
+			_page_choice()
+		_:
+			_page_main()
 
-func _btn(row: HBoxContainer, txt: String, fn: Callable) -> void:
+func _page_main() -> void:
+	if logged_in():
+		body.add_child(_label("ログイン中：" + (email if email != "" else "Googleアカウント"), 26, Color(0.65, 1.0, 0.65)))
+		body.add_child(lb_status)
+		body.add_child(_label("遊んでいる間、自動でクラウドにも保存します。PCとスマホで続きから遊べます。", 21))
+		_row([["今すぐ保存", func(): main.save_game(true), Color(0.14, 0.26, 0.1)], ["クラウドから読み込む", func(): _manual_pull(), Color(0.16, 0.26, 0.42)]])
+		_row([["ログアウト", func(): sign_out(); _build(), Color(0.3, 0.12, 0.08)]])
+	else:
+		body.add_child(_label("ログインすると、セーブをクラウドに残せます。機種を変えても続きから遊べます。ログインしなくても遊べます。", 22))
+		_row([["Googleでログイン", google_login, Color(0.16, 0.3, 0.55)]], 78)
+		_row([["メールアドレスでログイン", func(): open_page("mail"), Color(0.2, 0.14, 0.08)]])
+		body.add_child(lb_status)
+	le_code = _edit("コード（持っている人だけ）", false)
+	le_code.text_submitted.connect(func(t: String): _code(t))
+	var r := HBoxContainer.new()
+	r.add_theme_constant_override("separation", int(10.0 * S))
+	le_code.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r.add_child(le_code)
+	var b := _button("使う", func(): _code(le_code.text), 24, Color(0.2, 0.14, 0.08))
+	b.custom_minimum_size.x = 130.0 * S
+	b.size_flags_horizontal = Control.SIZE_SHRINK_END
+	r.add_child(b)
+	body.add_child(r)
+
+func _page_mail() -> void:
+	le_mail = _edit("メールアドレス", false)
+	le_mail.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_EMAIL_ADDRESS
+	le_mail.text = email
+	body.add_child(le_mail)
+	le_pw = _edit("パスワード（6文字以上）", true)
+	le_pw.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_PASSWORD
+	body.add_child(le_pw)
+	_row([["ログイン", func(): sign_in(le_mail.text.strip_edges(), le_pw.text, false), Color(0.16, 0.3, 0.55)], ["新しく登録", func(): sign_in(le_mail.text.strip_edges(), le_pw.text, true), Color(0.2, 0.14, 0.08)]])
+	body.add_child(lb_status)
+
+func _page_choice() -> void:
+	body.add_child(_label("セーブが2つあります。どちらで遊びますか？", 27, Color(1.0, 0.88, 0.55)))
+	body.add_child(_label("選ばなかったほうは消えて、元に戻せません。", 22, Color(1.0, 0.65, 0.5)))
+	var lo: Dictionary = main._read_save()
+	var r := HBoxContainer.new()
+	r.add_theme_constant_override("separation", int(14.0 * S))
+	body.add_child(r)
+	for k in 2:
+		var vb := VBoxContainer.new()
+		vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		vb.add_theme_constant_override("separation", int(8.0 * S))
+		r.add_child(vb)
+		vb.add_child(_label("クラウド" if k == 0 else "この端末", 24, Color(0.75, 0.9, 1.0)))
+		vb.add_child(_label(sum_text(choice.get("sv", {}), int(choice.get("t", 0))) if k == 0 else sum_text(lo, int(lo.get("t", 0))), 23))
+		vb.add_child(_button("こちらで遊ぶ", _choose.bind(k == 0), 25, Color(0.16, 0.3, 0.55) if k == 0 else Color(0.2, 0.14, 0.08)))
+
+func _label(t: String, fs: int, col: Color = Color(0.93, 0.88, 0.77)) -> Label:
+	var l := Label.new()
+	l.text = t
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", int(float(fs) * S))
+	l.add_theme_color_override("font_color", col)
+	return l
+
+func _edit(ph: String, secret: bool) -> LineEdit:
+	var e := LineEdit.new()
+	e.placeholder_text = ph
+	e.secret = secret
+	e.custom_minimum_size = Vector2(0, 62) * S
+	e.add_theme_font_size_override("font_size", int(24.0 * S))
+	return e
+
+func _box(c: Color, edge: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = c
+	sb.border_color = edge
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(6)
+	sb.set_content_margin_all(8.0 * S)
+	return sb
+
+func _button(t: String, fn: Callable, fs: int, col: Color, h: float = 66.0) -> Button:
 	var b := Button.new()
-	b.text = txt
-	b.add_theme_font_size_override("font_size", 16)
-	b.custom_minimum_size = Vector2(0, 44)
+	b.text = t
+	b.custom_minimum_size = Vector2(0, h) * S
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.add_theme_font_size_override("font_size", int(float(fs) * S))
+	b.add_theme_color_override("font_color", Color(1.0, 0.95, 0.84))
+	b.add_theme_stylebox_override("normal", _box(col, Color(0.75, 0.58, 0.3)))
+	b.add_theme_stylebox_override("hover", _box(col.lightened(0.1), Color(0.95, 0.78, 0.4)))
+	b.add_theme_stylebox_override("pressed", _box(col.lightened(0.22), Color(1.0, 0.9, 0.6)))
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	b.pressed.connect(fn)
-	row.add_child(b)
+	return b
+
+func _row(bs: Array, h: float = 66.0) -> void:
+	var r := HBoxContainer.new()
+	r.add_theme_constant_override("separation", int(12.0 * S))
+	for b in bs:
+		r.add_child(_button(b[0], b[1], 25, b[2], h))
+	body.add_child(r)
 
 func _manual_pull() -> void:
-	if not logged_in():
-		_set_status("先にログインしてください")
+	if busy:
 		return
+	busy = true
 	var res := await _req("%s/players/%s/godot.json?auth=%s" % [DB, uid, token], HTTPClient.METHOD_GET)
+	if int(res["code"]) == 401 and await _refresh():
+		_save_cfg()
+		res = await _req("%s/players/%s/godot.json?auth=%s" % [DB, uid, token], HTTPClient.METHOD_GET)
+	busy = false
 	if int(res["code"]) != 200:
 		_set_status(_err_text(res))
 		return
 	var d = res["data"]
-	if d is Dictionary and d.has("d"):
-		var sv = str_to_var(str(d["d"]))
-		if sv is Dictionary:
-			main.apply_save(sv)
-			_set_status("クラウドのセーブを読み込みました")
-			return
-	_set_status("クラウドにセーブがありません")
-
-func toggle() -> void:
-	if panel == null:
-		build_ui()
-	panel.visible = not panel.visible
-	if panel.visible:
-		le_mail.text = email
-		_set_status(status)
-
-func _btn_single(vb: VBoxContainer, txt: String, fn: Callable) -> void:
-	var b := Button.new()
-	b.text = txt
-	b.add_theme_font_size_override("font_size", 15)
-	b.custom_minimum_size = Vector2(0, 38)
-	b.pressed.connect(fn)
-	vb.add_child(b)
+	var sv = str_to_var(str(d["d"])) if d is Dictionary and d.has("d") else null
+	if not (sv is Dictionary):
+		_set_status("クラウドにセーブがありません")
+		return
+	choice = {"sv": sv, "t": int(d.get("t", 0))}
+	open_page("choice")
 
 func _code(t: String) -> void:
 	var c := t.strip_edges()
 	if c == "最強" or c == "最強モード":
-		panel.visible = false
+		if main.title_open:
+			_set_status("このコードは、ゲームを始めてから使ってください")
+			return
+		close_ui()
+		main.pause_open = false
 		main.start_max_mode()
 	elif c != "":
 		_set_status("このコードは使えません")

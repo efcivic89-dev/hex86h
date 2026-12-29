@@ -14,7 +14,6 @@ const KIND_T := {"elder": "話す", "shop": "店を開く", "heal": "回復し�
 var main
 var fg := {}               # 指番号 → {role, o, p, t, ...}
 var ptr := Vector2.ZERO    # 世界を触っている指の位置（画面座標）
-var sel := Vector2(-999, -999)   # 持ち物などで選んでいる場所
 var last_ms := -99999      # 最後に指が触れた時刻
 var pin_d := 0.0           # 2本指の間隔
 var pin_a := 0.0
@@ -39,7 +38,7 @@ func reset() -> void:
 
 # ---------- ボタンの場所 ----------
 func atk_c() -> Vector2:
-	return vs() - Vector2(114.0, 118.0)
+	return vs() - Vector2(114.0 + main.ph.inr, 118.0)
 
 func sk_c(k: int) -> Vector2:
 	# 内側に4つ、外側に3つ。親指をすべらせるだけで届く並び
@@ -48,10 +47,10 @@ func sk_c(k: int) -> Vector2:
 
 func pot_c(k: int) -> Vector2:
 	var v := vs()
-	return Vector2(v.x - 462.0 - float(k % 2) * 88.0, v.y - 54.0 - float(k / 2) * 86.0)
+	return Vector2(v.x - main.ph.inr - 462.0 - float(k % 2) * 88.0, v.y - 54.0 - float(k / 2) * 86.0)
 
 func top_btn(k: int) -> Rect2:
-	return Rect2(14.0 + float(k) * 74.0, 104.0, 68.0, 60.0)
+	return Rect2(14.0 + main.ph.inl + float(k) * 102.0, 126.0, 96.0, 64.0)
 
 const TOP := ["持ち物", "能力・技", "オート", "門", "メニュー"]
 
@@ -86,26 +85,6 @@ func sk_front(id: String) -> void:
 	main.sk_right = id
 	main._class_skills()
 
-# ---------- 開いている画面 ----------
-func panel() -> Rect2:
-	if main.wp_open:
-		return main.wp_panel()
-	if main.merc_open:
-		return main.merc_panel()
-	if main.acfg_open:
-		return main.ac_panel()
-	if main.char_open:
-		return main.char_panel()
-	if main.quest_open:
-		return main.quest_panel()
-	if main.inv_open:
-		return main.inv_panel()
-	return Rect2()
-
-func close_rect() -> Rect2:
-	var pr := panel()
-	return Rect2(minf(pr.end.x - 24.0, vs().x - 58.0), pr.position.y - 30.0, 56.0, 56.0)
-
 func close_all() -> void:
 	main.wp_open = false
 	main.merc_open = false
@@ -115,89 +94,6 @@ func close_all() -> void:
 	main.inv_open = false
 	main.shop_open = false
 	main.stash_open = false
-	main.menu_open = false
-	sel = Vector2(-999, -999)
-
-## p にある品物や技。[四角, [[ボタン名, 種類], ...]]。先頭が「もう一度タップ」の動き
-func item_at(p: Vector2) -> Array:
-	if main.char_open:
-		var ids: Array = main.sk_ids()
-		for i in ids.size():
-			if main.char_sk_row(i).has_point(p):
-				var a: Array = []
-				if main.skill_pts > 0:
-					a.append(["技の点を振る", "plus%d" % i])
-				if main.sk_level(ids[i]) > 0 and main.sk_castable(ids[i]):
-					a.append(["ボタンに置く", "front%d" % i])
-				return [main.char_sk_row(i), a]
-		return []
-	if not main.inv_open or main.quest_open or main.wp_open:
-		return []
-	if main.shop_open and main.shop_panel().has_point(p):
-		var lst: Array = main.shop_list()
-		for i in lst.size():
-			if lst[i] != null and main.shop_row(i).has_point(p):
-				return [main.shop_row(i), [["買う  %dG" % main.shop_price(i), "L"]]]
-		return []
-	for k in main.BAG_PG:
-		if main.bag_rect(k).has_point(p):
-			var it = main.bag[main.bag_page * main.BAG_PG + k]
-			if it == null:
-				return []
-			if main.stash_open:
-				return [main.bag_rect(k), [["倉庫へ入れる", "L"]]]
-			if main.shop_open:
-				return [main.bag_rect(k), [["売る  %dG" % main.sell_price(it), "R"], ["装備する", "eq%d" % k]]]
-			if it.get("slot", "") in ["weapon", "shield"]:
-				return [main.bag_rect(k), [["装備する", "L"], ["予備に装備", "alt%d" % k], ["捨てる", "R"]]]
-			return [main.bag_rect(k), [["使う" if it.get("tp", false) else "装備する", "L"], ["捨てる", "R"]]]
-		if main.stash_open and main.stash_rect(k).has_point(p):
-			if main.stash[main.st_page * main.BAG_PG + k] == null:
-				return []
-			return [main.stash_rect(k), [["取り出す", "L"]]]
-	if not main.stash_open:
-		for s in main.EQ_ALL:
-			if main.eq_rect(s).has_point(p) and main.eq.get(s) != null:
-				if s == "weapon" and main.alt.get("weapon") != null:
-					return [main.eq_rect(s), [["外す", "L"], ["予備と持ちかえる", "swap"]]]
-				return [main.eq_rect(s), [["外す", "L"]]]
-		for s in ["altw", "alts"]:
-			if main.eq_rect(s).has_point(p) and main.alt.get("weapon" if s == "altw" else "shield") != null:
-				return [main.eq_rect(s), [["外す", "L"]]]
-	return []
-
-func _do_act(at: Vector2, act: String) -> void:
-	if act.begins_with("plus"):
-		main.add_skill(main.sk_ids()[int(act.substr(4))])
-		return
-	if act.begins_with("front"):
-		var id: String = main.sk_ids()[int(act.substr(5))]
-		sk_front(id)
-		_say("%s を1番目のボタンに置いた" % main.SkData.SK[id]["n"])
-		return
-	if act == "swap":
-		main.swap_weapons()
-		return
-	if act.begins_with("alt"):
-		main.equip_from_bag(main.bag_page * main.BAG_PG + int(act.substr(3)), true)
-	elif act.begins_with("eq"):
-		main.equip_from_bag(main.bag_page * main.BAG_PG + int(act.substr(2)), false)
-	else:
-		_ui_click(at, MOUSE_BUTTON_RIGHT if act == "R" else MOUSE_BUTTON_LEFT)
-	if item_at(sel).is_empty():
-		sel = Vector2(-999, -999)
-
-func _say(t: String) -> void:
-	main.msg_text = t
-	main.msg_t = 2.0
-
-func _ui_click(p: Vector2, b: MouseButton) -> bool:
-	var m := InputEventMouseButton.new()
-	m.position = p
-	m.global_position = p
-	m.button_index = b
-	m.pressed = true
-	return main._inv_mouse(m)
 
 # ---------- 指の入力 ----------
 func input(ev: InputEvent) -> void:
@@ -213,26 +109,6 @@ func input(ev: InputEvent) -> void:
 func _down(id: int, p: Vector2) -> void:
 	fg[id] = {"role": "ui", "o": p, "p": p, "t": 0.0}
 	var f: Dictionary = fg[id]
-	# 開いている画面がいちばん手前
-	if main._ui_blocks():
-		_panel_down(p)
-		return
-	if main.menu_open:
-		if main.menu_panel().has_point(p):
-			for k in 2:
-				if main._mrect(6 + k).has_point(p):
-					main.menu_open = false
-					if k == 0:
-						main.use_ticket()
-					else:
-						main.pause_open = true
-						reset()
-					return
-			_ui_click(p, MOUSE_BUTTON_LEFT)
-			return
-		if not top_btn(4).has_point(p):
-			main.menu_open = false
-			return
 	for k in TOP.size():
 		if top_btn(k).grow(3.0).has_point(p):
 			_top(k)
@@ -362,7 +238,6 @@ func _up(id: int, p: Vector2, canceled: bool) -> void:
 			pin_on = false
 
 func _top(k: int) -> void:
-	main.menu_open = false if k != 4 else not main.menu_open
 	match k:
 		0:
 			main.inv_open = true
@@ -370,75 +245,14 @@ func _top(k: int) -> void:
 			main.char_open = true
 		2:
 			main._auto_cycle()
+			return
 		3:
 			main.use_portal()
-	if k < 2:
-		sel = Vector2(-999, -999)
-		main.moving = false
-		reset()
-
-func _panel_down(p: Vector2) -> void:
-	if close_rect().grow(6.0).has_point(p):
-		close_all()
-		return
-	var cur := item_at(sel)
-	if not cur.is_empty():
-		var n: int = cur[1].size()
-		for k in n:
-			if act_rect(k, n).grow(4.0).has_point(p):
-				_do_act(sel, cur[1][k][1])
-				return
-	var it := item_at(p)
-	if not it.is_empty():
-		var c: Vector2 = Rect2(it[0]).get_center()
-		if c.distance_to(sel) < 2.0 and it[1].size() > 0 and not main.char_open:
-			_do_act(sel, it[1][0][1])      # もう一度タップしたら、先頭のボタンと同じ
-		else:
-			sel = c
-		return
-	sel = Vector2(-999, -999)
-	# 画面の外をタップしたら閉じる
-	if not panel().has_point(p) and not (main.shop_open and main.shop_panel().has_point(p)):
-		close_all()
-		return
-	if main.merc_open:
-		main._merc_click(p)
-	elif main.acfg_open:
-		main._ac_click(p)
-	else:
-		# 小さいボタンは、少し外れても押せるようにする
-		_ui_click(_snap(p), MOUSE_BUTTON_LEFT)
-
-## 近くに小さいボタンがあれば、その真ん中へ寄せる
-func _snap(p: Vector2) -> Vector2:
-	var rs: Array = []
-	if main.char_open:
-		for i in 4:
-			rs.append(main.char_stat_btn(i))
-	elif main.inv_open:
-		for t in 5:
-			rs.append(main.bag_tab(t))
-			if main.stash_open:
-				rs.append(main.stash_tab(t))
-		rs.append(main.bag_sort_btn())
-		if main.shop_open:
-			rs.append(main.sell_button())
-			rs.append(main.bb_button())
-			for i in 4:
-				rs.append(main.shop_pot(i))
-		elif not main.stash_open:
-			rs.append(main.best_btn())
-			rs.append(main.tidy_btn())
-	var best := p
-	var bd := 16.0
-	for r in rs:
-		if r.has_point(p):
-			return p
-		var q: Vector2 = p.clamp(r.position, r.end)
-		if q.distance_to(p) < bd:
-			bd = q.distance_to(p)
-			best = r.get_center()
-	return best
+			return
+		4:
+			main.pause_open = true
+	main.moving = false
+	reset()
 
 # ---------- 狙いと技 ----------
 ## いちばん近い、壁の向こうでない敵。いなければ向いている方向
@@ -554,8 +368,8 @@ func _bar(h: Control, r: Rect2, k: float, c: Color, t: String, font: Font) -> vo
 	h.draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(k, 0.0, 1.0), r.size.y * 0.4)), Color(1, 1, 1, 0.12))
 	h.draw_rect(r, Color(0.5, 0.38, 0.2), false, 1.5)
 	if t != "":
-		h.draw_string_outline(font, Vector2(r.position.x, r.get_center().y + 5.0), t, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 14, 4, Color(0, 0, 0, 0.9))
-		h.draw_string(font, Vector2(r.position.x, r.get_center().y + 5.0), t, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 14, Color(1, 0.96, 0.9))
+		h.draw_string_outline(font, Vector2(r.position.x, r.get_center().y + 7.0), t, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 20, 5, Color(0, 0, 0, 0.9))
+		h.draw_string(font, Vector2(r.position.x, r.get_center().y + 7.0), t, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 20, Color(1, 0.96, 0.9))
 
 func _round(h: Control, c: Vector2, r: float, on: bool, edge: Color) -> void:
 	h.draw_circle(c, r + 3.0, Color(0, 0, 0, 0.45))
@@ -565,18 +379,18 @@ func _round(h: Control, c: Vector2, r: float, on: bool, edge: Color) -> void:
 ## 遊んでいる間の画面（PC版の下のパネルの代わり）
 func draw(h: Control, v: Vector2, font: Font) -> void:
 	# 左上：名前・体力・魔力・経験値
-	h._stone(Rect2(8, 8, 378, 90), Color(0.05, 0.04, 0.035, 0.88), Color(0.42, 0.32, 0.18), 2.0)
-	h.draw_string(font, Vector2(20, 28), "%s  Lv %d" % [main.Heroes.CLASSES[main.cls]["name"], main.plvl], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.97, 0.88, 0.66))
-	h.draw_string(font, Vector2(200, 28), "金貨 %dG" % main.gold, HORIZONTAL_ALIGNMENT_RIGHT, 174, 15, Color(0.91, 0.75, 0.42))
-	_bar(h, Rect2(18, 36, 358, 24), main.php / maxf(1.0, main.pmaxhp), Color(0.66, 0.09, 0.07), "%d / %d" % [mini(int(ceil(main.php)), int(main.pmaxhp)), int(main.pmaxhp)], font)
-	_bar(h, Rect2(18, 63, 358, 18), main.pmp / maxf(1.0, main.pmaxmp), Color(0.12, 0.27, 0.72), "%d / %d" % [int(main.pmp), int(main.pmaxmp)], font)
-	_bar(h, Rect2(18, 85, 358, 7), main.pxp / maxf(1.0, main.xp_need(main.plvl)), Color(0.82, 0.65, 0.3), "", font)
+	var L: float = main.ph.inl
+	h._stone(Rect2(8 + L, 8, 404, 112), Color(0.05, 0.04, 0.035, 0.88), Color(0.42, 0.32, 0.18), 2.0)
+	h.draw_string(font, Vector2(20 + L, 32), "%s  Lv %d" % [main.Heroes.CLASSES[main.cls]["name"], main.plvl], HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.97, 0.88, 0.66))
+	h.draw_string(font, Vector2(210 + L, 32), "%dG" % main.gold, HORIZONTAL_ALIGNMENT_RIGHT, 190, 20, Color(0.91, 0.75, 0.42))
+	_bar(h, Rect2(18 + L, 40, 384, 31), main.php / maxf(1.0, main.pmaxhp), Color(0.66, 0.09, 0.07), "%d / %d" % [mini(int(ceil(main.php)), int(main.pmaxhp)), int(main.pmaxhp)], font)
+	_bar(h, Rect2(18 + L, 74, 384, 26), main.pmp / maxf(1.0, main.pmaxmp), Color(0.12, 0.27, 0.72), "%d / %d" % [int(main.pmp), int(main.pmaxmp)], font)
+	_bar(h, Rect2(18 + L, 104, 384, 8), main.pxp / maxf(1.0, main.xp_need(main.plvl)), Color(0.82, 0.65, 0.3), "", font)
 	var pts: bool = main.stat_pts > 0 or main.skill_pts > 0
 	for k in TOP.size():
-		var on: bool = (k == 2 and main.auto_mode > 0) or (k == 4 and main.menu_open)
-		_btn(h, top_btn(k), TOP[k], on, font, 14)
+		_btn(h, top_btn(k), TOP[k], k == 2 and main.auto_mode > 0, font, 21)
 	if pts:
-		h.draw_circle(top_btn(1).position + Vector2(62, 6), 8.0, Color(1.0, 0.82, 0.2))
+		h.draw_circle(top_btn(1).position + Vector2(88, 7), 10.0, Color(1.0, 0.82, 0.2))
 	if main._ui_blocks():
 		return
 	# スティック
@@ -585,7 +399,7 @@ func draw(h: Control, v: Vector2, font: Font) -> void:
 		h.draw_arc(main.stick_o, STICK_R, 0.0, TAU, 48, Color(0.95, 0.8, 0.5, 0.6), 3.0, true)
 		h.draw_circle(main.stick_p, 34.0, Color(0.95, 0.8, 0.5, 0.55))
 	else:
-		var sc := Vector2(150.0, v.y - 140.0)
+		var sc := Vector2(150.0 + main.ph.inl, v.y - 140.0)
 		h.draw_arc(sc, STICK_R, 0.0, TAU, 48, Color(0.95, 0.8, 0.5, 0.22), 2.0, true)
 		h.draw_circle(sc, 30.0, Color(0.95, 0.8, 0.5, 0.14))
 	# 攻撃と技
@@ -609,8 +423,8 @@ func draw(h: Control, v: Vector2, font: Font) -> void:
 		h._skico(Rect2(c - Vector2(28, 28), Vector2(56, 56)), id, Color(0.4, 0.4, 0.6, 0.8) if low else Color(1, 1, 1))
 		_cool(h, c, SK_R, 1)
 		var nm: String = main.SkData.SK[id]["n"]
-		h.draw_string_outline(font, Vector2(c.x - 60, c.y + SK_R - 2.0), nm, HORIZONTAL_ALIGNMENT_CENTER, 120, 12, 4, Color(0, 0, 0, 0.9))
-		h.draw_string(font, Vector2(c.x - 60, c.y + SK_R - 2.0), nm, HORIZONTAL_ALIGNMENT_CENTER, 120, 12, Color(1.0, 0.92, 0.76))
+		h.draw_string_outline(font, Vector2(c.x - 60, c.y + SK_R - 2.0), nm, HORIZONTAL_ALIGNMENT_CENTER, 120, 16, 5, Color(0, 0, 0, 0.9))
+		h.draw_string(font, Vector2(c.x - 60, c.y + SK_R - 2.0), nm, HORIZONTAL_ALIGNMENT_CENTER, 120, 16, Color(1.0, 0.92, 0.76))
 	# 狙いの線
 	for id in held:
 		if held[id] is Dictionary and held[id].has("aim"):
@@ -619,8 +433,8 @@ func draw(h: Control, v: Vector2, font: Font) -> void:
 			var a: Vector2 = xf * main.iso(main.ppos)
 			var cancel: bool = Vector2(f["p"]).distance_to(f["o"]) < AIM_MIN
 			if cancel:
-				h.draw_string_outline(font, Vector2(f["o"].x - 80, f["o"].y - 56), "離すと取りやめ", HORIZONTAL_ALIGNMENT_CENTER, 160, 15, 5, Color(0, 0, 0, 0.9))
-				h.draw_string(font, Vector2(f["o"].x - 80, f["o"].y - 56), "離すと取りやめ", HORIZONTAL_ALIGNMENT_CENTER, 160, 15, Color(1, 0.7, 0.6))
+				h.draw_string_outline(font, Vector2(f["o"].x - 80, f["o"].y - 56), "離すと取りやめ", HORIZONTAL_ALIGNMENT_CENTER, 160, 20, 5, Color(0, 0, 0, 0.9))
+				h.draw_string(font, Vector2(f["o"].x - 80, f["o"].y - 56), "離すと取りやめ", HORIZONTAL_ALIGNMENT_CENTER, 160, 20, Color(1, 0.7, 0.6))
 			else:
 				var b: Vector2 = xf * main.iso(aim_at(f))
 				h.draw_line(a, b, Color(1.0, 0.85, 0.45, 0.75), 5.0, true)
@@ -638,35 +452,18 @@ func draw(h: Control, v: Vector2, font: Font) -> void:
 		var pcd: float = main.pot_cd[main.POT_T[k]]
 		if pcd > 0.0:
 			h.draw_arc(c, POT_R - 5.0, -PI * 0.5, -PI * 0.5 + TAU * clampf(pcd / (4.0 if k < 2 else 6.0), 0.0, 1.0), 32, Color(1, 1, 1, 0.75), 5.0)
-		h.draw_string_outline(font, c + Vector2(4, 34), str(n), HORIZONTAL_ALIGNMENT_RIGHT, 30, 17, 5, Color(0, 0, 0, 0.95))
-		h.draw_string(font, c + Vector2(4, 34), str(n), HORIZONTAL_ALIGNMENT_RIGHT, 30, 17, Color(1, 1, 1) if n > 0 else Color(0.6, 0.55, 0.5))
+		h.draw_string_outline(font, c + Vector2(4, 34), str(n), HORIZONTAL_ALIGNMENT_RIGHT, 30, 21, 5, Color(0, 0, 0, 0.95))
+		h.draw_string(font, c + Vector2(4, 34), str(n), HORIZONTAL_ALIGNMENT_RIGHT, 30, 21, Color(1, 1, 1) if n > 0 else Color(0.6, 0.55, 0.5))
 	var cx := context()
 	if not cx.is_empty():
-		_btn(h, ctx_rect(), String(cx["t"]), true, font, 20)
+		_btn(h, ctx_rect(), String(cx["t"]), true, font, 25)
 	if hint_t > 0.0 and not main.title_open:
 		var al := minf(1.0, hint_t)
-		for l in [["左側をなぞる：移動", Vector2(20, v.y - 236.0), 260.0], ["地面や敵をタップ：歩く・攻撃", Vector2(v.x * 0.5 - 200.0, v.y - 262.0), 400.0], ["技ボタンは引っぱると狙える", Vector2(v.x - 350.0, v.y - 440.0), 330.0]]:
-			h.draw_string_outline(font, l[1], l[0], HORIZONTAL_ALIGNMENT_CENTER, l[2], 17, 6, Color(0, 0, 0, 0.85 * al))
-			h.draw_string(font, l[1], l[0], HORIZONTAL_ALIGNMENT_CENTER, l[2], 17, Color(1.0, 0.9, 0.62, al))
+		for l in [["左側をなぞる：移動", Vector2(20 + main.ph.inl, v.y - 236.0), 260.0], ["地面や敵をタップ：歩く・攻撃", Vector2(v.x * 0.5 - 200.0, v.y - 262.0), 400.0], ["技ボタンは引っぱると狙える", Vector2(v.x - 420.0, v.y - 440.0), 400.0]]:
+			h.draw_string_outline(font, l[1], l[0], HORIZONTAL_ALIGNMENT_CENTER, l[2], 21, 6, Color(0, 0, 0, 0.85 * al))
+			h.draw_string(font, l[1], l[0], HORIZONTAL_ALIGNMENT_CENTER, l[2], 21, Color(1.0, 0.9, 0.62, al))
 
 func _cool(h: Control, c: Vector2, r: float, slot: int) -> void:
 	if main.cds[slot] > 0.0:
 		var k: float = clampf(main.cds[slot] / maxf(float(main.skills[slot]["cd"]), 0.01), 0.0, 1.0)
 		h.draw_arc(c, r - 5.0, -PI * 0.5, -PI * 0.5 + TAU * k, 40, Color(0.55, 0.75, 1.0, 0.9), 6.0)
-
-## 開いている画面の上に重ねる：閉じるボタンと、選んだ品物のボタン
-func draw_top(h: Control, _v: Vector2, font: Font) -> void:
-	if panel().size.x <= 0.0 or main.pause_open:
-		return
-	var cr := close_rect()
-	h._stone(cr, Color(0.35, 0.08, 0.06, 0.98), Color(1.0, 0.62, 0.45), 3.0)
-	var cc := cr.get_center()
-	h.draw_line(cc - Vector2(12, 12), cc + Vector2(12, 12), Color(1, 0.92, 0.85), 5.0, true)
-	h.draw_line(cc + Vector2(-12, 12), cc + Vector2(12, -12), Color(1, 0.92, 0.85), 5.0, true)
-	var it := item_at(sel)
-	if it.is_empty():
-		return
-	h.draw_rect(Rect2(it[0]).grow(3.0), Color(1.0, 0.85, 0.4), false, 3.0)
-	var n: int = it[1].size()
-	for k in n:
-		_btn(h, act_rect(k, n), String(it[1][k][0]), k == 0, font, 19)

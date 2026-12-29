@@ -11,6 +11,7 @@ const Items = preload("res://items.gd")
 const Areas = preload("res://areas.gd")
 const Cloud = preload("res://cloud.gd")
 const Touch = preload("res://touch.gd")
+const Phone = preload("res://phone.gd")
 const MonVar = preload("res://monvar.gd")
 const TW := 64.0
 const TH := 32.0
@@ -341,6 +342,7 @@ var testing := false
 var save_t := 0.0
 var touch_mode := false     # 指で触っている（マウスを動かすとPC操作に戻る）
 var tch = Touch.new(self)
+var ph = Phone.new(self)    # スマホ・タブレット専用の画面
 ## タブレットモードか。設定が「自動」なら、指で触れたときだけ
 func tab_on() -> bool:
 	var t := int(gs.get("tab", 0))
@@ -357,11 +359,14 @@ func _ptr() -> Vector2:
 
 ## Windowsは指で触れると、マウスのクリックも同時に送ってくる。二重に押されないよう捨てる
 func _input(ev: InputEvent) -> void:
-	if ev is InputEventMouse and ev.device != 77:
-		if tch.recent():
+	# 端末が指から作ったクリック（ログイン画面用）は通す
+	if ev is InputEventMouse and ev.device != InputEvent.DEVICE_ID_EMULATION:
+		if tch.recent() and not mouse_touch:
 			get_viewport().set_input_as_handled()
-		elif touch_mode and (ev is InputEventMouseButton or (ev is InputEventMouseMotion and ev.relative.length() > 3.0)):
+		elif touch_mode and not mouse_touch and int(gs.get("tab", 0)) != 1 and (ev is InputEventMouseButton or (ev is InputEventMouseMotion and ev.relative.length() > 3.0)):
 			touch_mode = false
+
+var mouse_touch := false     # タブレットモード「いつもON」で、マウスを指の代わりに使っている
 
 var mm_tex: ImageTexture
 var specials: Array = []
@@ -553,7 +558,7 @@ var set_open := false
 var set_tab := 0
 const SET_PATH := "user://settings.json"
 var gs := {"vmode": 2, "bright": 1.0, "dark": 1.0, "bloom": 1.0, "shadow": true, "res3d": 1.0, "autoq": true, "shake": 1.0, "fps": 0,
-	"keymv": 1, "gsv": 2, "tab": 0, "tsk": {}, "dmgin": 1.0, "ehp": 1.0, "xpm": 1.0, "tod": true, "ghost": true, "vol": 1.0, "mute": false}
+	"keymv": 1, "gsv": 2, "tab": 0, "uis": 1.0, "tsk": {}, "dmgin": 1.0, "ehp": 1.0, "xpm": 1.0, "tod": true, "ghost": true, "vol": 1.0, "mute": false}
 const SET_TABS := ["画面", "ゲーム", "音"]
 # [キー, 表示名, 種類(t=ON/OFF n=数値 c=選択), 最小, 最大, 刻み]
 const SET_R := [
@@ -911,7 +916,9 @@ func _ready() -> void:
 	if cloud != null and not testing:
 		cloud.auto_login()
 	if test_ui == "cloud":
-		cloud.toggle()
+		if OS.get_environment("CPAGE") == "choice":
+			cloud.choice = {"sv": {"cls": "mage", "lvl": 45, "floor": 12}, "t": 1798400000}
+		cloud.open_page(OS.get_environment("CPAGE") if OS.get_environment("CPAGE") != "" else "main")
 	_test_setup()
 	if test_ui == "pause":
 		pause_open = true
@@ -1641,7 +1648,7 @@ func ev3_curse() -> void:
 func evi_btn(k: int) -> Rect2:
 	var vs := get_viewport().get_visible_rect().size
 	if tab_on():
-		return Rect2(vs.x - 170.0, 296.0 + float(k) * 46.0, 156.0, 40.0)
+		return Rect2(14.0 + ph.inl, 204.0 + float(k) * 54.0, 224.0, 48.0)
 	return Rect2(vs.x - 150.0, 300.0 + float(k) * 30.0, 136.0, 26.0)
 
 func ev3_fire(kind: String) -> bool:
@@ -2919,6 +2926,8 @@ func _test_setup() -> void:
 func save_game(force_cloud: bool = false) -> void:
 	if testing or max_mode or mode != "":
 		return
+	if title_open and title_sv.is_empty():
+		return      # まだ始めていないのに、空のセーブを作らない
 	var t := int(Time.get_unix_time_from_system())
 	var txt := var_to_str({"floor": floor_no, "diff": diff, "cls": cls, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills, "tk": tickets, "lvl": plvl, "xp": pxp, "gold": gold, "pots": pots, "bv": bonus_vit, "be": bonus_ene, "bs": bonus_str, "bd": bonus_dex, "skl": sk_lv, "wps": wps, "sp": stat_pts, "kp": skill_pts, "alt": alt, "sw": sw, "chn": chests_n, "evi": evi, "mc": merc_on, "ac": acfg, "stash": stash, "sold": sold, "t": t})
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
@@ -2986,6 +2995,8 @@ func apply_save(sv: Dictionary) -> void:
 	php = pmaxhp
 	pmp = pmaxmp
 	enter_floor(int(sv.get("floor", 1)))
+	title_sv = {"cls": cls, "lvl": plvl, "floor": floor_no}
+	max_mode = false
 	msg_text = "クラウドのセーブを読み込みました"
 	msg_t = 3.0
 
@@ -3001,16 +3012,13 @@ func _notification(what: int) -> void:
 		save_game()
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		# Androidの「戻る」：開いている画面を閉じる。なければ一時停止
-		if set_open:
-			set_open = false
-		elif help_open:
-			help_open = false
-		elif pause_open:
-			pause_open = false
-		elif tch.panel().size.x > 0.0 or menu_open:
-			tch.close_all()
-		elif not title_open:
+		if cloud != null and cloud.is_open():
+			cloud.back()
+		elif ph.active():
+			ph.close()
+		else:
 			pause_open = true
+			tch.reset()
 
 func set_class(c: String) -> void:
 	cls = c
@@ -3878,20 +3886,14 @@ var ui_hold := false     # UIが押下を受け取った間は移動に回さな
 var kb_move := false     # 矢印キー移動中
 
 func ham_btn() -> Rect2:
-	if tab_on():
-		return tch.top_btn(4)
 	return Rect2(14.0, 44.0, 46.0, 34.0)
 
 func menu_panel() -> Rect2:
-	if tab_on():
-		return Rect2(14.0, 172.0, 276.0, 8.0 * 56.0 + 8.0)
 	return Rect2(14.0, 82.0, 168.0, 6.0 * 34.0 + 8.0)
 
 func _mrect(k: int) -> Rect2:
 	if not menu_open:
 		return Rect2(-1000.0, -1000.0, 1.0, 1.0)
-	if tab_on():
-		return Rect2(20.0, 178.0 + float(k) * 56.0, 264.0, 50.0)
 	return Rect2(18.0, 86.0 + float(k) * 34.0, 160.0, 30.0)
 
 func char_button() -> Rect2:
@@ -5363,21 +5365,33 @@ func _nearest_target(r: float) -> Vector2:
 	return best if found else ppos + last_dir * 6.0
 
 func _touch_input(ev: InputEvent) -> void:
-	if ev is InputEventScreenTouch and cloud != null and cloud.is_open():
-		var mm_ := InputEventMouseButton.new()
-		mm_.device = 77      # 自分で作ったクリックの目印
-		mm_.position = ev.position
-		mm_.global_position = ev.position
-		mm_.button_index = MOUSE_BUTTON_LEFT
-		mm_.pressed = ev.pressed
-		tch.last_ms = Time.get_ticks_msec()
-		get_viewport().push_input(mm_, true)
-		return
 	tch.input(ev)
 
 func _unhandled_input(ev: InputEvent) -> void:
-	if ev is InputEventMouse and ev.device == 77:
+	if cloud != null and cloud.is_open():
+		# ログイン画面が開いている間は、ゲームに何も届けない
+		if ev is InputEventKey and ev.pressed and ev.keycode == KEY_ESCAPE:
+			cloud.back()
+		get_viewport().set_input_as_handled()
 		return
+	if ev is InputEventMouse and int(gs.get("tab", 0)) == 1 and ev.device != InputEvent.DEVICE_ID_EMULATION:
+		# マウスの左ボタンを、指1本として扱う
+		mouse_touch = true
+		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+			var mt := InputEventScreenTouch.new()
+			mt.index = 9
+			mt.position = ev.position
+			mt.pressed = ev.pressed
+			_unhandled_input(mt)
+			return
+		if ev is InputEventMouseMotion and (ev.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+			var md := InputEventScreenDrag.new()
+			md.index = 9
+			md.position = ev.position
+			_unhandled_input(md)
+			return
+	elif ev is InputEventScreenTouch and ev.index != 9:
+		mouse_touch = false
 	if ev is InputEventScreenTouch or ev is InputEventScreenDrag:
 		if int(gs.get("tab", 0)) == 2 and not OS.has_feature("mobile"):
 			return
@@ -5385,6 +5399,15 @@ func _unhandled_input(ev: InputEvent) -> void:
 		tch.last_ms = Time.get_ticks_msec()
 		if ev is InputEventScreenTouch and not ev.pressed:
 			ui_hold = false
+		if ph.active():
+			if ev is InputEventScreenTouch and not ev.pressed and tch.fg.has(ev.index):
+				tch.input(ev)      # 開く前から触っていた指を離した
+			else:
+				ph.input(ev)
+			get_viewport().set_input_as_handled()
+			return
+		if ev is InputEventScreenTouch and ev.index == ph.fid:
+			ph.fid = -1
 	if ev is InputEventMouseButton and not ev.pressed:
 		ui_hold = false
 	if title_open:
@@ -5409,10 +5432,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 		return
 	if acfg_open:
 		if (ev is InputEventMouseButton and ev.pressed) or (ev is InputEventScreenTouch and ev.pressed):
-			if ev is InputEventScreenTouch:
-				tch.input(ev)
-			else:
-				_ac_click(ev.position)
+			_ac_click(ev.position)
 			ui_hold = true
 			get_viewport().set_input_as_handled()
 			return
@@ -5422,10 +5442,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 			return
 	if merc_open:
 		if (ev is InputEventMouseButton and ev.pressed) or (ev is InputEventScreenTouch and ev.pressed):
-			if ev is InputEventScreenTouch:
-				tch.input(ev)
-			else:
-				_merc_click(ev.position)
+			_merc_click(ev.position)
 			ui_hold = true
 			get_viewport().set_input_as_handled()
 			return
@@ -5725,7 +5742,7 @@ func _update_mouse(dt: float, kb: bool) -> void:
 	elif held:
 		_nav_to(inv_iso(_ptr()))
 
-var zoom_to := 1.3
+var zoom_to := 1.55 if OS.has_feature("mobile") else 1.3   # スマホは少し大きく写す
 func wasd() -> bool:
 	return int(gs["keymv"]) == 1
 
@@ -5888,7 +5905,9 @@ func _jump() -> void:
 func _process(dt: float) -> void:
 	_update_z(dt)
 	if minimap != null:
-		minimap.visible = not title_open and not (tab_on() and tch.panel().size.x > 0.0)
+		minimap.visible = not title_open and not (tab_on() and ph.active())
+		minimap.offset_left = -246.0 - (ph.inr if tab_on() else 0.0)
+		minimap.offset_right = -14.0 - (ph.inr if tab_on() else 0.0)
 	if pause_open or help_open or title_open:
 		hover_pos = Vector2(-999, -999) if touch_mode else get_viewport().get_mouse_position()
 		hud.queue_redraw()
@@ -5925,7 +5944,7 @@ func _process(dt: float) -> void:
 	hover_pos = get_viewport().get_mouse_position()
 	hover_e = -1
 	if touch_mode:
-		hover_pos = tch.sel
+		hover_pos = Vector2(-999, -999)
 	else:
 		hover_e = maxi(-1, _pick_at(_ptr()))
 	# 矢印キーで移動（画面の向きに合わせて斜めのマップ上を歩く）
@@ -6239,6 +6258,7 @@ func _run_script() -> void:
 				Input.parse_input_event(mb)
 				print("INPUT %s t=%.1f ppos=%s -> %s" % [f[1], t_total, ppos, wpos])
 			"info":
+				print("INFO ui=%s cloud=%s page=%s st=%s" % [ph.key(), cloud != null and cloud.is_open(), cloud.page if cloud != null else "", cloud.status if cloud != null else ""])
 				print("INFO am=%d note=%s man=%s" % [auto_mode, au_note, au_man])
 				if atk_target >= 0 and atk_target < e_pos.size():
 					print("INFO  tgt hp=%.0f alive=%d dist=%.2f los=%s type=%s" % [e_hp[atk_target], e_alive[atk_target], e_pos[atk_target].distance_to(ppos), _los(ppos, e_pos[atk_target]), e_type[atk_target]])
@@ -6690,6 +6710,32 @@ func _inv_mouse(ev: InputEventMouseButton) -> bool:
 				unequip(s)
 				return true
 	return inv_panel().has_point(p)
+
+## 捨てる：足元に落とす
+func drop_bag(bi: int) -> void:
+	if bag[bi] == null:
+		return
+	if not bag[bi].get("tp", false):
+		ground.append({"p": ppos + Vector2(rng.randf_range(-0.5, 0.5), rng.randf_range(0.3, 0.8)), "item": bag[bi]})
+	bag[bi] = null
+
+func stash_put(bi: int) -> void:
+	var si := stash.find(null)
+	if si < 0:
+		msg_text = "倉庫がいっぱいだ"
+		msg_t = 1.5
+	elif bag[bi] != null and not bag[bi].get("tp", false):
+		stash[si] = bag[bi]
+		bag[bi] = null
+
+func stash_take(si: int) -> void:
+	var bk := bag.find(null)
+	if bk < 0:
+		msg_text = "持ち物がいっぱいだ"
+		msg_t = 1.5
+	else:
+		bag[bk] = stash[si]
+		stash[si] = null
 
 func _alive() -> int:
 	var n := 0
@@ -11113,16 +11159,22 @@ class Hud extends Control:
 			return
 		var w := clampf(vs.x * 0.42, 200.0, 420.0)
 		var x := vs.x * 0.5 - w * 0.5
-		var y := 34.0
+		var tab: bool = main.tab_on()
+		var y := 40.0 if tab else 34.0
+		var up := 28.0 if tab else 20.0
+		var bh := 70.0 if tab else 58.0
+		var sh := 46.0 if tab else 38.0
+		var f1 := 21 if tab else 14
+		var f2 := 18 if tab else 12
 		var keys: Array = main._trait_keys(ti)
 		var el: bool = main.e_el.size() > ti and main.e_el[ti] == 1
-		draw_rect(Rect2(x - 6.0, y - 20.0, w + 12.0, 58.0 if not keys.is_empty() else 38.0), Color(0.03, 0.02, 0.016, 0.78))
-		draw_rect(Rect2(x - 6.0, y - 20.0, w + 12.0, 58.0 if not keys.is_empty() else 38.0), Color(0.75, 0.25, 0.19) if el else Color(0.35, 0.27, 0.16), false, 1.5)
+		draw_rect(Rect2(x - 6.0, y - up, w + 12.0, bh if not keys.is_empty() else sh), Color(0.03, 0.02, 0.016, 0.78))
+		draw_rect(Rect2(x - 6.0, y - up, w + 12.0, bh if not keys.is_empty() else sh), Color(0.75, 0.25, 0.19) if el else Color(0.35, 0.27, 0.16), false, 1.5)
 		var nm: String = main._enemy_name(ti)
-		draw_string_outline(font, Vector2(x, y - 5.0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 3, Color(0, 0, 0, 0.9))
-		draw_string(font, Vector2(x, y - 5.0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.82, 0.4) if el else Color(0.95, 0.9, 0.82))
+		draw_string_outline(font, Vector2(x, y - 5.0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, f1, 3, Color(0, 0, 0, 0.9))
+		draw_string(font, Vector2(x, y - 5.0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, f1, Color(1.0, 0.82, 0.4) if el else Color(0.95, 0.9, 0.82))
 		var ht := "%d / %d" % [maxi(0, int(ceil(minf(main.e_hp[ti], main.e_max[ti])))), int(ceil(main.e_max[ti]))]
-		draw_string(font, Vector2(x, y - 5.0), ht, HORIZONTAL_ALIGNMENT_RIGHT, w, 12, Color(0.85, 0.8, 0.75))
+		draw_string(font, Vector2(x, y - 5.0), ht, HORIZONTAL_ALIGNMENT_RIGHT, w, f2, Color(0.85, 0.8, 0.75))
 		var pct := clampf(main.e_hp[ti] / maxf(main.e_max[ti], 1.0), 0.0, 1.0)
 		draw_rect(Rect2(x, y, w, 10.0), Color.BLACK)
 		draw_rect(Rect2(x + 1.0, y + 1.0, (w - 2.0) * pct, 8.0), Color(0.88, 0.29, 0.22) if el else Color(0.85, 0.29, 0.22))
@@ -11131,18 +11183,23 @@ class Hud extends Control:
 		for k in keys:
 			var ch: Array = main._trait_chip(String(k))
 			var lab: String = String(ch[0]) + " " + String(main.MonTr.TRN.get(k, "エリート" if k == "elite" else k))
-			var tw := font.get_string_size(lab, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 10.0
+			var tw := font.get_string_size(lab, HORIZONTAL_ALIGNMENT_LEFT, -1, f2).x + 10.0
 			if cx + tw > x + w + 4.0:
 				break
 			var imm: bool = ["phys", "fire", "cold", "light", "magic"].has(k)
-			draw_rect(Rect2(cx, y + 14.0, tw, 17.0), Color(0.35, 0.12, 0.12, 0.85) if imm else Color(0.16, 0.16, 0.24, 0.85))
-			draw_string(font, Vector2(cx + 5.0, y + 27.0), lab, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, ch[1])
+			draw_rect(Rect2(cx, y + 14.0, tw, 25.0 if tab else 17.0), Color(0.35, 0.12, 0.12, 0.85) if imm else Color(0.16, 0.16, 0.24, 0.85))
+			draw_string(font, Vector2(cx + 5.0, y + (33.0 if tab else 27.0)), lab, HORIZONTAL_ALIGNMENT_LEFT, -1, f2, ch[1])
 			cx += tw + 4.0
 
 	func _draw() -> void:
 		var vs := get_viewport_rect().size
 		var font := ThemeDB.fallback_font
 		var tab: bool = main.tab_on()
+		if tab and main.ph.active():
+			main.ph.draw(self, vs, font, get_process_delta_time())
+			return
+		if tab:
+			main.ph.draw(self, vs, font, get_process_delta_time())
 		_draw_target(vs, font)
 		if tab:
 			main.tch.draw(self, vs, font)
@@ -11152,65 +11209,14 @@ class Hud extends Control:
 		var oy := vs.y - 720.0
 		var x0 := ox + 660.0
 		var y0 := oy + 572.0
-		var hbn: Rect2 = main.ham_btn()
-		var hov_h: bool = hbn.has_point(main.hover_pos)
-		if not tab:
-			_stone(hbn, Color(0.2, 0.14, 0.07, 0.95) if (main.menu_open or hov_h) else Color(0.12, 0.09, 0.07, 0.95), Color(0.95, 0.78, 0.4) if main.menu_open else Color(0.5, 0.38, 0.2), 2.0)
-		for hl in (0 if tab else 3):
-			draw_rect(Rect2(hbn.position + Vector2(11, 9 + hl * 7), Vector2(24, 3)), Color(0.95, 0.85, 0.6))
-		if not tab and (main.stat_pts > 0 or main.skill_pts > 0):
-			draw_circle(hbn.position + Vector2(40, 6), 5.0, Color(1.0, 0.85, 0.2))
-		if main.menu_open:
-			var mp: Rect2 = main.menu_panel()
-			_stone(mp, Color(0.06, 0.045, 0.04, 0.97), Color(0.5, 0.38, 0.2), 2.0)
-		var mo := Vector2(14, 31) if tab else Vector2(8, 20)
-		if tab and main.menu_open:
-			for tk in 2:
-				var tr0: Rect2 = main._mrect(6 + tk)
-				_stone(tr0, Color(0.12, 0.09, 0.07, 0.95), Color(0.42, 0.32, 0.18), 2.0)
-				draw_string(font, tr0.position + mo, "切符を使う（%d枚）" % main.tickets if tk == 0 else "一時停止・設定", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.95, 0.88, 0.7))
-		var cb: Rect2 = main.cloud_button()
-		var on: bool = main.cloud != null and main.cloud.logged_in()
-		_stone(cb, Color(0.12, 0.09, 0.07, 0.95), Color(0.3, 0.55, 0.8) if on else Color(0.42, 0.32, 0.18), 2.0)
-		draw_string(font, cb.position + mo, "クラウド", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.8, 0.9, 1.0) if on else Color(0.95, 0.88, 0.7))
-		var ib: Rect2 = main.inv_button()
-		_stone(ib, Color(0.12, 0.09, 0.07, 0.95), Color(0.42, 0.32, 0.18), 2.0)
-		draw_string(font, ib.position + mo, "持ち物" if tab else "持ち物 (I)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.95, 0.88, 0.7))
-		var chb: Rect2 = main.char_button()
-		var pts_left: bool = main.stat_pts > 0 or main.skill_pts > 0
-		_stone(chb, Color(0.12, 0.09, 0.07, 0.95), Color(1.0, 0.85, 0.35) if pts_left else Color(0.42, 0.32, 0.18), 2.0)
-		draw_string(font, chb.position + mo, ("能力・技" if tab else "能力・技 (C)") if not pts_left else "能力・技 ＋", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.9, 0.5) if pts_left else Color(0.95, 0.88, 0.7))
-		var mb: Rect2 = main.merc_btn()
-		_stone(mb, Color(0.12, 0.09, 0.07, 0.95), Color(0.5, 0.85, 0.6) if main.merc_on.size() > 0 else Color(0.42, 0.32, 0.18), 2.0)
-		draw_string(font, mb.position + mo, ("傭兵 %d/%d" if tab else "傭兵 %d/%d (M)") % [main.merc_on.size(), main.MERC_MAX], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.95, 0.88, 0.7))
-		var ab: Rect2 = main.auto_btn()
-		_stone(ab, Color(0.12, 0.09, 0.07, 0.95), Color(1.0, 0.6, 0.25) if main.auto_mode > 0 else Color(0.42, 0.32, 0.18), 2.0)
-		draw_string(font, ab.position + mo, "オート: " + String(main.AUTO_N[main.auto_mode]) + ("" if tab else " (R)"), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.8, 0.5) if main.auto_mode > 0 else Color(0.95, 0.88, 0.7))
 		if main.auto_mode > 0 and main.au_note != "":
 			var an: String = "%s：%s" % [main.AUTO_N[main.auto_mode], main.au_note]
-			var aw := font.get_string_size(an, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+			var aw := font.get_string_size(an, HORIZONTAL_ALIGNMENT_LEFT, -1, 19 if tab else 13).x
 			var ax := vs.x * 0.5 - aw * 0.5
-			draw_rect(Rect2(ax - 10.0, vs.y - (30.0 if tab else 138.0), aw + 20.0, 20.0), Color(0, 0, 0, 0.55))
-			draw_string(font, Vector2(ax, vs.y - (15.0 if tab else 123.0)), an, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.82, 0.55))
-		var acb: Rect2 = main.acfg_btn()
-		_stone(acb, Color(0.12, 0.09, 0.07, 0.95), Color(0.42, 0.32, 0.18), 2.0)
-		draw_string(font, acb.position + mo, "ペット・自動設定" if tab else "ペット・自動設定 (O)", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.95, 0.88, 0.7))
-		if main.merc_open:
-			_merc_panel(font, vs)
-		if main.acfg_open:
-			_ac_panel(font, vs)
-		if main.inv_open:
-			_inventory(font)
-		if main.quest_open:
-			_quest(font)
-		if main.char_open:
-			_char(font)
-		if main.shop_open:
-			_shop(font)
-		if main.wp_open:
-			_wp(font)
-		if tab:
-			main.tch.draw_top(self, vs, font)
+			draw_rect(Rect2(ax - 10.0, vs.y - (34.0 if tab else 138.0), aw + 20.0, 28.0 if tab else 20.0), Color(0, 0, 0, 0.55))
+			draw_string(font, Vector2(ax, vs.y - (13.0 if tab else 123.0)), an, HORIZONTAL_ALIGNMENT_LEFT, -1, 19 if tab else 13, Color(1.0, 0.82, 0.55))
+		if not tab:
+			_hud_menu(vs, font)
 		# 精霊の品（ブラウザ版 ev3Bar）：持っている数と効果の残り秒。クリックか 5〜8 で使う
 		for ek in 4:
 			var kk: String = main.EVI_K[ek]
@@ -11221,23 +11227,26 @@ class Hud extends Control:
 			var eb: Rect2 = main.evi_btn(ek)
 			var ecol: Color = main.EVI_C[kk]
 			_stone(eb, Color(0.07, 0.05, 0.04, 0.85), Color(ecol.r, ecol.g, ecol.b, 0.9 if left > 0.0 else 0.5), 1.5)
-			draw_string(font, eb.position + Vector2(6, 18), "%d %s ×%d%s" % [ek + 5, String(main.EVI_N[kk]), cnt, ("  %d秒" % int(ceil(left))) if left > 0.0 else ""], HORIZONTAL_ALIGNMENT_LEFT, eb.size.x - 8.0, 11, ecol)
+			draw_string(font, eb.position + (Vector2(10, 31) if tab else Vector2(6, 18)), "%s%s ×%d%s" % ["" if tab else "%d " % (ek + 5), String(main.EVI_N[kk]), cnt, ("  %d秒" % int(ceil(left))) if left > 0.0 else ""], HORIZONTAL_ALIGNMENT_LEFT, eb.size.x - 8.0, 19 if tab else 11, ecol)
+		var fq := 18 if tab else 12
+		var rw := 400.0 if tab else 300.0
+		var rx: float = vs.x - 14.0 - rw - (main.ph.inr if tab else 0.0)
 		if main.p_slc > 0.0:
-			draw_string_outline(font, Vector2(vs.x - 314.0, 292.0), "呪いの祝福 %d秒" % int(ceil(main.p_slc)), HORIZONTAL_ALIGNMENT_RIGHT, 300.0, 12, 3, Color(0, 0, 0, 0.8))
-			draw_string(font, Vector2(vs.x - 314.0, 292.0), "呪いの祝福 %d秒" % int(ceil(main.p_slc)), HORIZONTAL_ALIGNMENT_RIGHT, 300.0, 12, Color(1.0, 0.42, 0.48))
+			draw_string_outline(font, Vector2(rx, 226.0 + (fq + 6.0) * 4.0 if tab else 292.0), "呪いの祝福 %d秒" % int(ceil(main.p_slc)), HORIZONTAL_ALIGNMENT_RIGHT, rw, fq, 3, Color(0, 0, 0, 0.8))
+			draw_string(font, Vector2(rx, 226.0 + (fq + 6.0) * 4.0 if tab else 292.0), "呪いの祝福 %d秒" % int(ceil(main.p_slc)), HORIZONTAL_ALIGNMENT_RIGHT, rw, fq, Color(1.0, 0.42, 0.48))
 		# 受けている依頼の進み具合（ブラウザ版 vqTrack）
 		var qst: Dictionary = main._qst()
 		if qst["acc"] and not main.quest_open and not main.inv_open and not main.char_open:
-			var qy := 216.0
+			var qy := 226.0 if tab else 216.0
 			for qi in 4:
 				if qst["cl"][qi]:
 					continue
 				var qp: int = main.quest_prog(qi)
 				var qn: int = main.quest_need(qi)
 				var qtx := "%s%s %d/%d" % ["✔" if qp >= qn else "・", String(main.quest_title(qi)).substr(1), qp, qn]
-				draw_string_outline(font, Vector2(vs.x - 314.0, qy), qtx, HORIZONTAL_ALIGNMENT_RIGHT, 300.0, 12, 3, Color(0, 0, 0, 0.8))
-				draw_string(font, Vector2(vs.x - 314.0, qy), qtx, HORIZONTAL_ALIGNMENT_RIGHT, 300.0, 12, Color(0.5, 0.78, 0.54) if qp >= qn else Color(0.8, 0.75, 0.62))
-				qy += 17.0
+				draw_string_outline(font, Vector2(rx, qy), qtx, HORIZONTAL_ALIGNMENT_RIGHT, rw, fq, 3, Color(0, 0, 0, 0.8))
+				draw_string(font, Vector2(rx, qy), qtx, HORIZONTAL_ALIGNMENT_RIGHT, rw, fq, Color(0.5, 0.78, 0.54) if qp >= qn else Color(0.8, 0.75, 0.62))
+				qy += float(fq) + 6.0
 		if (main.pause_open or main.help_open) and not (main.title_open and not main.help_open):
 			draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, 0.62))
 			if main.help_open:
@@ -11275,8 +11284,8 @@ class Hud extends Control:
 			albl = "幽冥の線路"
 		if main._outdoor():
 			albl += "　【%s%s】" % [main.tod_name(), "・血月" if main.tod_blood and main.tod_nf > 0.5 else ""]
-		draw_string_outline(font, Vector2(vs.x - 314.0, 196.0), albl, HORIZONTAL_ALIGNMENT_RIGHT, 300.0, 14, 4, Color(0, 0, 0, 0.8))
-		draw_string(font, Vector2(vs.x - 314.0, 196.0), albl, HORIZONTAL_ALIGNMENT_RIGHT, 300.0, 14, Color(0.64, 0.6, 0.5))
+		draw_string_outline(font, Vector2(rx, 200.0 if tab else 196.0), albl, HORIZONTAL_ALIGNMENT_RIGHT, rw, 19 if tab else 14, 4, Color(0, 0, 0, 0.8))
+		draw_string(font, Vector2(rx, 200.0 if tab else 196.0), albl, HORIZONTAL_ALIGNMENT_RIGHT, rw, 19 if tab else 14, Color(0.64, 0.6, 0.5))
 		var panel_up: bool = main.inv_open or main.quest_open or main.char_open or main.wp_open or main.pause_open or main.help_open or main.title_open
 		if main.banner_t > 0.0 and not panel_up:
 			var al: float = minf(1.0, main.banner_t)
@@ -11296,23 +11305,71 @@ class Hud extends Control:
 				b2 = "ここは、生者の来る場所ではない"
 				b3 = "強敵ばかり。奥の車掌を倒せば切符が手に入る"
 			draw_string(font, Vector2(vs.x * 0.5 - 200, 150), bt, HORIZONTAL_ALIGNMENT_CENTER, 400, 34, Color(0.95, 0.8, 0.45, al))
-			draw_string(font, Vector2(vs.x * 0.5 - 250, 182), b2, HORIZONTAL_ALIGNMENT_CENTER, 500, 16, Color(0.8, 0.75, 0.65, al))
-			draw_string(font, Vector2(vs.x * 0.5 - 250, 206), b3, HORIZONTAL_ALIGNMENT_CENTER, 500, 14, Color(0.6, 0.85, 1.0, al))
+			draw_string(font, Vector2(vs.x * 0.5 - 250, 182), b2, HORIZONTAL_ALIGNMENT_CENTER, 500, 20 if tab else 16, Color(0.8, 0.75, 0.65, al))
+			draw_string(font, Vector2(vs.x * 0.5 - 250, 206), b3, HORIZONTAL_ALIGNMENT_CENTER, 500, 19 if tab else 14, Color(0.6, 0.85, 1.0, al))
 		var now := Time.get_ticks_msec()
 		while main.msgs.size() > 0 and now - int(main.msgs[0][1]) > 5000:
 			main.msgs.pop_front()
 		for mi in main.msgs.size():
 			var age := float(now - int(main.msgs[mi][1])) / 1000.0
 			var ma := clampf(5.0 - age, 0.0, 1.0)
-			var my := vs.y - 172.0 - float(main.msgs.size() - 1 - mi) * 25.0
-			draw_string_outline(font, Vector2(vs.x * 0.5 - 330, my), String(main.msgs[mi][0]), HORIZONTAL_ALIGNMENT_CENTER, 660, 18, 5, Color(0, 0, 0, 0.75 * ma))
-			draw_string(font, Vector2(vs.x * 0.5 - 330, my), String(main.msgs[mi][0]), HORIZONTAL_ALIGNMENT_CENTER, 660, 18, Color(0.91, 0.86, 0.77, ma) if mi < main.msgs.size() - 1 else Color(1.0, 0.9, 0.5, ma))
+			var my := vs.y - 172.0 - float(main.msgs.size() - 1 - mi) * (30.0 if tab else 25.0)
+			draw_string_outline(font, Vector2(vs.x * 0.5 - 330, my), String(main.msgs[mi][0]), HORIZONTAL_ALIGNMENT_CENTER, 660, 22 if tab else 18, 5, Color(0, 0, 0, 0.75 * ma))
+			draw_string(font, Vector2(vs.x * 0.5 - 330, my), String(main.msgs[mi][0]), HORIZONTAL_ALIGNMENT_CENTER, 660, 22 if tab else 18, Color(0.91, 0.86, 0.77, ma) if mi < main.msgs.size() - 1 else Color(1.0, 0.9, 0.5, ma))
 		if main.dbg_hud:
 			draw_string(font, Vector2(14, 200), "左クリック=移動/攻撃  右クリック=技  E=技2  1〜4/Q/W=ポーション  T=ポータル  G=切符  I=持ち物  ［ ］=階層移動", HORIZONTAL_ALIGNMENT_LEFT, vs.x - 280.0, 13, Color(0.7, 0.65, 0.55))
 		if main.title_open:
 			_title(font, vs)
 			if main.help_open:
 				_help_panel(font, vs)
+	## PC版の左上のメニューと、開いている画面
+	func _hud_menu(vs: Vector2, font: Font) -> void:
+		var hbn: Rect2 = main.ham_btn()
+		var hov_h: bool = hbn.has_point(main.hover_pos)
+		_stone(hbn, Color(0.2, 0.14, 0.07, 0.95) if (main.menu_open or hov_h) else Color(0.12, 0.09, 0.07, 0.95), Color(0.95, 0.78, 0.4) if main.menu_open else Color(0.5, 0.38, 0.2), 2.0)
+		for hl in 3:
+			draw_rect(Rect2(hbn.position + Vector2(11, 9 + hl * 7), Vector2(24, 3)), Color(0.95, 0.85, 0.6))
+		if (main.stat_pts > 0 or main.skill_pts > 0):
+			draw_circle(hbn.position + Vector2(40, 6), 5.0, Color(1.0, 0.85, 0.2))
+		if main.menu_open:
+			var mp: Rect2 = main.menu_panel()
+			_stone(mp, Color(0.06, 0.045, 0.04, 0.97), Color(0.5, 0.38, 0.2), 2.0)
+		var mo := Vector2(8, 20)
+		var cb: Rect2 = main.cloud_button()
+		var on: bool = main.cloud != null and main.cloud.logged_in()
+		_stone(cb, Color(0.12, 0.09, 0.07, 0.95), Color(0.3, 0.55, 0.8) if on else Color(0.42, 0.32, 0.18), 2.0)
+		draw_string(font, cb.position + mo, "クラウド", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.8, 0.9, 1.0) if on else Color(0.95, 0.88, 0.7))
+		var ib: Rect2 = main.inv_button()
+		_stone(ib, Color(0.12, 0.09, 0.07, 0.95), Color(0.42, 0.32, 0.18), 2.0)
+		draw_string(font, ib.position + mo, "持ち物 (I)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.95, 0.88, 0.7))
+		var chb: Rect2 = main.char_button()
+		var pts_left: bool = main.stat_pts > 0 or main.skill_pts > 0
+		_stone(chb, Color(0.12, 0.09, 0.07, 0.95), Color(1.0, 0.85, 0.35) if pts_left else Color(0.42, 0.32, 0.18), 2.0)
+		draw_string(font, chb.position + mo, ("能力・技 (C)") if not pts_left else "能力・技 ＋", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.9, 0.5) if pts_left else Color(0.95, 0.88, 0.7))
+		var mb: Rect2 = main.merc_btn()
+		_stone(mb, Color(0.12, 0.09, 0.07, 0.95), Color(0.5, 0.85, 0.6) if main.merc_on.size() > 0 else Color(0.42, 0.32, 0.18), 2.0)
+		draw_string(font, mb.position + mo, ("傭兵 %d/%d (M)") % [main.merc_on.size(), main.MERC_MAX], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.95, 0.88, 0.7))
+		var ab: Rect2 = main.auto_btn()
+		_stone(ab, Color(0.12, 0.09, 0.07, 0.95), Color(1.0, 0.6, 0.25) if main.auto_mode > 0 else Color(0.42, 0.32, 0.18), 2.0)
+		draw_string(font, ab.position + mo, "オート: " + String(main.AUTO_N[main.auto_mode]) + (" (R)"), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.8, 0.5) if main.auto_mode > 0 else Color(0.95, 0.88, 0.7))
+		var acb: Rect2 = main.acfg_btn()
+		_stone(acb, Color(0.12, 0.09, 0.07, 0.95), Color(0.42, 0.32, 0.18), 2.0)
+		draw_string(font, acb.position + mo, "ペット・自動設定 (O)", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.95, 0.88, 0.7))
+		if main.merc_open:
+			_merc_panel(font, vs)
+		if main.acfg_open:
+			_ac_panel(font, vs)
+		if main.inv_open:
+			_inventory(font)
+		if main.quest_open:
+			_quest(font)
+		if main.char_open:
+			_char(font)
+		if main.shop_open:
+			_shop(font)
+		if main.wp_open:
+			_wp(font)
+
 	## PC版の下のパネル：体力玉・魔力玉・技・ポーション
 	func _hud_pc(vs: Vector2, font: Font) -> void:
 		# ブラウザ版のHUD（石のパネル・体力玉・魔力玉）をそのまま使う
