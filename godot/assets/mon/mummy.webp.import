@@ -17,7 +17,7 @@ dest_files=["res://.godot/imported/mummy.webp-841738947aa745fe84e195a29ec3abc4.c
 
 compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.72
+compress/lossy_quality=0.45
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0

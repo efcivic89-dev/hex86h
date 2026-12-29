@@ -125,7 +125,7 @@ func build(geo: Node3D) -> void:
 	_scatter(geo, near, out, cave, village_only)
 	_fences()
 	# この階に出る敵の素材を裏で読み始める
-	var want: Array = ["ev_shadow", "ev_girl", "ev_lantern", "ev_wander", "ev_ancestor", "ev_horse", "ev_headless", "chest0", "chest1", "shrine", "coffin", "hand", "portal", "stairs", "spikes", "trapF", "trapS", "trapG", "station", "track", "loco", "coach", "hero_" + String(main.cls)]
+	var want: Array = ["ev_shadow", "ev_girl", "ev_onryo", "ev_mimic", "ev_cultist", "ev_stalker", "well", "maw", "pram", "forge", "ev_lantern", "ev_wander", "ev_ancestor", "ev_horse", "ev_headless", "chest0", "chest1", "shrine", "coffin", "hand", "portal", "stairs", "spikes", "trapF", "trapS", "trapG", "station", "track", "loco", "coach", "hero_" + String(main.cls)]
 	for t in main.mon_types:
 		want.append(t)
 	want.append(boss_name())
@@ -370,6 +370,14 @@ func _sync_objs() -> void:
 			var n := _obj(key, nm, wp, 0.0, yaw, 0.62 if nm == "stash" else 1.0)
 			if id == 15:
 				_fire(n, 0.55, 1.0)
+		var sa: Vector2 = main.village_c + main.SMITH_AT
+		if sa.distance_squared_to(main.ppos) < 1100.0:
+			var first: bool = not objs.has("forge")
+			var fo := _obj("forge", "forge", sa)
+			if first:
+				_fire(fo, 0.34, 0.75, Vector3(-1.05, 1.08, -0.40))
+			var pu := 0.8 + 0.2 * sin(tt * 7.0) * sin(tt * 3.1)
+			lights.append([sa + Vector2(-1.05, 0.45), Color(1.0, 0.45, 0.14), 4.2 * pu, 7.5, 1.7])
 	# 宝箱・祠・洞窟
 	for i in main.wobjs.size():
 		var o: Dictionary = main.wobjs[i]
@@ -469,6 +477,7 @@ func _sync_objs() -> void:
 			n.rotation.x = tt * 4.0
 			lights.append([o["p"], Color(1.0, 0.4, 0.1), 1.0 + 3.0 * u, 6.0, 2.0])
 			mk += 1
+	main.hor.stage(self, main.hor.sdt)
 	for k in objs.keys():
 		if not seen.has(k):
 			if is_instance_valid(objs[k]):
@@ -522,17 +531,19 @@ func _fire(par: Node3D, r: float, h: float, at: Vector3 = Vector3(0, 0.35, 0)) -
 		flame_mesh.size = Vector2(1, 1)
 		var sh := Shader.new()
 		sh.code = "shader_type spatial; render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled; uniform sampler2D noise : repeat_enable, filter_linear_mipmap;
-void vertex() { vec3 s = vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), 1.0); MODELVIEW_MATRIX = VIEW_MATRIX * mat4(vec4(normalize(INV_VIEW_MATRIX[0].xyz) * s.x, 0.0), vec4(normalize(INV_VIEW_MATRIX[1].xyz * 0.55 + vec3(0.0, 0.6, 0.0)) * s.y, 0.0), vec4(INV_VIEW_MATRIX[2].xyz, 0.0), MODEL_MATRIX[3]); }
-void fragment() { vec2 u = UV; float y = 1.0 - u.y; float n = texture(noise, vec2(u.x * 0.45, u.y * 0.35 + TIME * 0.75)).r; float n2 = texture(noise, vec2(u.x * 0.9 + 0.3, u.y * 0.7 + TIME * 1.15)).r; float x = abs(u.x - 0.5 + (n - 0.5) * 0.5 * y) * 2.0; float b = (1.0 - x * (1.05 + y * 1.4)) - y * 0.75 + (n2 - 0.45) * 0.9 * y; float a = smoothstep(0.0, 0.35, b); vec3 c = mix(vec3(0.9, 0.12, 0.02), vec3(1.0, 0.55, 0.12), smoothstep(0.1, 0.5, b)); c = mix(c, vec3(1.0, 0.92, 0.6), smoothstep(0.45, 0.85, b)); ALBEDO = c * a * 1.25; ALPHA = a; }"
+varying flat float ph;
+void vertex() { ph = fract(MODEL_MATRIX[3].x * 3.7 + MODEL_MATRIX[3].z * 1.9) * 31.0; vec3 s = vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), 1.0); MODELVIEW_MATRIX = VIEW_MATRIX * mat4(vec4(normalize(INV_VIEW_MATRIX[0].xyz) * s.x, 0.0), vec4(normalize(INV_VIEW_MATRIX[1].xyz * 0.55 + vec3(0.0, 0.6, 0.0)) * s.y, 0.0), vec4(INV_VIEW_MATRIX[2].xyz, 0.0), MODEL_MATRIX[3]); }
+uniform sampler2D fl : source_color, filter_linear_mipmap;
+void fragment() { float f = mod(TIME * 21.0 + ph, 31.0); float i0 = floor(f); vec2 u = clamp(UV, 0.01, 0.99); vec4 c = mix(texture(fl, (u + vec2(mod(i0, 8.0), floor(i0 / 8.0))) / vec2(8.0, 4.0)), texture(fl, (u + vec2(mod(i0 + 1.0, 8.0), floor((i0 + 1.0) / 8.0))) / vec2(8.0, 4.0)), f - i0); ALBEDO = c.rgb * c.a * 1.25; ALPHA = 1.0; }"
 		var m := ShaderMaterial.new()
 		m.shader = sh
-		m.set_shader_parameter("noise", v.noise_tex)
+		m.set_shader_parameter("fl", load("res://assets/hud/fx_flame.webp"))
 		flame_mesh.material = m
 	var q := MeshInstance3D.new()
 	q.mesh = flame_mesh
 	q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	q.position = at + Vector3(0, h * 0.5, 0)
-	q.scale = Vector3(r * 2.4, h * 1.5, 1)
+	q.scale = Vector3(r * 2.9, h * 1.9, 1)
 	par.add_child(q)
 
 # ================================================= 動くもの
@@ -646,7 +657,8 @@ func _hero() -> Dictionary:
 	var c := String(main.cls)
 	if not A4.has("hb_" + c):
 		return _take("p", "hero_" + c, 1.12, false, ["mage", "healer", "necromancer", "warlock"].has(c), true)
-	var nm := "hb_" + c
+	Gear.sex = main.sex
+	var nm := "hb_" + Gear.sx(c)
 	var e = rigs.get("p")
 	if e != null and e["nm"] != nm:
 		_free(e["rig"])
@@ -660,6 +672,9 @@ func _hero() -> Dictionary:
 		rigs["p"] = e
 	e["used"] = fr
 	Gear.dress(e["rig"], c, main.eq)
+	e["rig"]["trig"] = main.act_n
+	e["rig"]["act"] = main.act
+	e["rig"]["actd"] = main.act_d
 	return e
 
 func boss_name() -> String:
@@ -669,8 +684,13 @@ func boss_name() -> String:
 		return "boss_ghost"
 	return "boss_%d" % clampi(main.floor_no, 1, 18)
 
+var fx3
 func sync(dt: float) -> void:
 	fr += 1
+	if fx3 == null:
+		fx3 = load("res://fx3.gd").new()
+		fx3.setup(main, self)
+	main.hor.sdt = dt
 	built = 0
 	_sync_objs()
 	_blood()
@@ -734,7 +754,9 @@ func sync(dt: float) -> void:
 	for ai in main.allies.size():
 		var a: Dictionary = main.allies[ai]
 		var inf := A4.mon(String(a["type"]))
-		var ae := _take("a%d" % ai, inf[0], inf[1], true, inf[3])
+		if a.has("cl"):
+			inf = ["hero_" + String(main.cls), 1.08, true, false]
+		var ae := _take("a%d" % ai, inf[0], float(inf[1]) * float(a.get("sz", 1.0)), true, inf[3])
 		_put(ae, a["p"], v._yaw_world(float(a["face"])), 0.0, int(a["mv"]) == 1, 1.0 if (int(a["mv"]) == 2 or float(a["cd"]) > float(a["acd"]) - 0.25) else 0.0, dt)
 	if OS.get_environment("ZOO") != "":
 		var zi := 0
@@ -746,6 +768,7 @@ func sync(dt: float) -> void:
 			zi += 1
 	_npcs(dt)
 	_events(dt)
+	fx3.sync(dt)
 	# 使わなくなったもの：倒れた敵は、倒れる動きを見せてから溶けて消える
 	for k in rigs.keys():
 		var e: Dictionary = rigs[k]
@@ -798,6 +821,11 @@ func _npcs(dt: float) -> void:
 			continue
 		var fd: Vector2 = o["fd"]
 		_put(_take("n%d" % int(o["i"]), "vil_%d" % int(o["i"]), 1.05, false, false), cp, atan2(fd.x, fd.y), 0.0, bool(o["walk"]), 0.0, dt)
+	if main.npcs.size() > 4 and Vector2(main.npcs[4]["p"]).distance_to(main.ppos) < 24.0:
+		var se := _take("sm", "vil_smith", 1.08, false, false)
+		var tp2: Vector2 = main.ppos - Vector2(main.npcs[4]["p"])
+		var close := tp2.length() < 2.6
+		_put(se, main.npcs[4]["p"], atan2(tp2.x, tp2.y) if close else PI * 0.5, 0.0, false, 1.0 if main.smith_t < 0.1 and not close else 0.0, dt)
 	if main.npcs.size() > 1 and Vector2(main.npcs[1]["p"]).distance_to(main.ppos) < 24.0:
 		var mp: Vector2 = main.npcs[1]["p"]
 		var dm: Vector2 = main.ppos - mp
@@ -813,8 +841,10 @@ func _events(dt: float) -> void:
 		if float(sp["hp"]) <= 0.0:
 			continue
 		var rush: bool = String(sp["state"]) == "rush"
-		var e := _take("x%d" % i, "ev_shadow", 1.25, false, false, true)
-		_put(e, sp["p"], _yaw_to(sp["p"]), 0.05, rush, 1.0 if rush and Vector2(sp["p"]).distance_to(main.ppos) < 2.0 else 0.0, dt)
+		var e := _take("x%d" % i, String(sp.get("md", "ev_shadow")), float(sp.get("sc", 1.25)), false, false, true)
+		if sp.has("md"):
+			lights.append([sp["p"], Color(1.0, 0.2, 0.14), 1.6, 4.5, 1.4])
+		_put(e, sp["p"], _yaw_to(sp["p"]), 0.05 + float(sp.get("y", 0.0)), rush, 1.0 if rush and Vector2(sp["p"]).distance_to(main.ppos) < 2.0 else 0.0, dt)
 		if not e.is_empty():
 			e["rig"]["mat"].set_shader_parameter("hit", Color(0.6, 0.6, 0.7) if float(sp["flash"]) > 0.0 else Color(0, 0, 0))
 	for i in main.ills.size():

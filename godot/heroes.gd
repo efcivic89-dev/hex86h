@@ -5,6 +5,11 @@ extends RefCounted
 ##       pillar=指定地点の柱 pull=引き寄せ orbit=周回する仲間 fan=扇状の連射 quake=大地震リング
 
 const CLASSES := {
+	"karate": {"name": "空手家", "col": Color(0.8, 0.76, 0.68), "trim": Color(0.1, 0.1, 0.1), "cape": Color(0.5, 0.08, 0.06), "melee": true, "hp": 1300.0, "mp": 350.0, "skills": []},
+	"ninja": {"name": "忍者", "col": Color(0.12, 0.16, 0.28), "trim": Color(0.5, 0.1, 0.1), "cape": Color(0.45, 0.06, 0.08), "melee": true, "hp": 950.0, "mp": 500.0, "skills": []},
+	"samurai": {"name": "侍", "col": Color(0.5, 0.12, 0.1), "trim": Color(0.75, 0.6, 0.3), "cape": Color(0.12, 0.15, 0.25), "melee": true, "hp": 1250.0, "mp": 350.0, "skills": []},
+	"lancer": {"name": "竜騎士", "col": Color(0.25, 0.4, 0.55), "trim": Color(0.75, 0.78, 0.85), "cape": Color(0.1, 0.25, 0.4), "melee": true, "hp": 1350.0, "mp": 400.0, "skills": []},
+	"onmyoji": {"name": "陰陽師", "col": Color(0.8, 0.78, 0.74), "trim": Color(0.35, 0.18, 0.5), "cape": Color(0.25, 0.12, 0.36), "melee": false, "hp": 800.0, "mp": 850.0, "skills": []},
 	"warrior": {
 		"name": "戦士", "col": Color(0.42, 0.42, 0.46), "trim": Color(0.62, 0.5, 0.25), "cape": Color(0.45, 0.1, 0.08),
 		"melee": true, "hp": 1400.0, "mp": 300.0,
@@ -69,7 +74,9 @@ const CLASSES := {
 		]
 	}
 }
-const ORDER := ["warrior", "mage", "healer", "archer", "assassin", "necromancer", "warlock"]
+const ORDER := ["warrior", "samurai", "karate", "lancer", "ninja", "assassin", "archer", "mage", "onmyoji", "healer", "necromancer", "warlock"]
+const SEX0 := {"healer": "f", "archer": "f"}      # もともとの体の性別（ほかは男性）
+const SHEET := {"karate": "warrior", "samurai": "warrior", "lancer": "warrior", "ninja": "assassin", "onmyoji": "mage"}   # 2D表示のときに借りる絵
 
 ## ---- 3Dプリレンダ・スプライト（ブラウザ版と同じ素材：16方向×8コマ、192x256） ----
 const SPR_W := 192
@@ -86,7 +93,7 @@ static var _hand := {}
 static func sheet(cls: String) -> Texture2D:
 	if _tex.has(cls):
 		return _tex[cls]
-	var path := "res://assets/hero_%s.webp" % cls
+	var path := "res://assets/hero_%s.webp" % String(SHEET.get(cls, cls))
 	var t: Texture2D = null
 	if ResourceLoader.exists(path):
 		t = load(path)

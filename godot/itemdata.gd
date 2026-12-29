@@ -181,6 +181,46 @@ const BASES := [
 	{"s": "amulet", "t": "amulet", "n": "月涙の首飾り", "lv": 32},
 	{"s": "amulet", "t": "amulet", "n": "竜王の護符", "lv": 38},
 	{"s": "amulet", "t": "amulet", "n": "世界樹の首飾り", "lv": 46},
+	{"s": "weapon", "t": "katana", "n": "脇差", "lv": 1, "min": 3, "max": 8, "str": 12, "imp": {"crit": 3}},
+	{"s": "weapon", "t": "katana", "n": "打刀", "lv": 7, "min": 8, "max": 17, "str": 26, "imp": {"crit": 4}},
+	{"s": "weapon", "t": "katana", "n": "業物の太刀", "lv": 15, "min": 15, "max": 31, "str": 45, "imp": {"crit": 5}},
+	{"s": "weapon", "t": "katana", "n": "妖刀", "lv": 24, "min": 28, "max": 55, "str": 62, "imp": {"crit": 7}},
+	{"s": "weapon", "t": "katana", "n": "霊銀の太刀", "lv": 34, "min": 48, "max": 88, "str": 82, "imp": {"crit": 8}},
+	{"s": "weapon", "t": "katana", "n": "鬼骨の大太刀", "lv": 44, "min": 74, "max": 134, "str": 104, "imp": {"crit": 10}},
+	{"s": "weapon", "t": "katana", "n": "神代の太刀", "lv": 54, "min": 104, "max": 188, "str": 124, "imp": {"crit": 12}},
+	{"s": "weapon", "t": "spear", "n": "木槍", "lv": 1, "min": 3, "max": 9, "str": 14, "imp": {"ar": 10}},
+	{"s": "weapon", "t": "spear", "n": "長槍", "lv": 7, "min": 8, "max": 18, "str": 30, "imp": {"ar": 20}},
+	{"s": "weapon", "t": "spear", "n": "十文字槍", "lv": 15, "min": 16, "max": 33, "str": 50, "imp": {"ar": 30}},
+	{"s": "weapon", "t": "spear", "n": "戟槍", "lv": 23, "min": 29, "max": 58, "str": 70, "imp": {"ar": 45}},
+	{"s": "weapon", "t": "spear", "n": "蒼鋼の竜槍", "lv": 33, "min": 50, "max": 92, "str": 92, "imp": {"ar": 60}},
+	{"s": "weapon", "t": "spear", "n": "竜骨の戟", "lv": 43, "min": 78, "max": 140, "str": 116, "imp": {"ar": 80}},
+	{"s": "weapon", "t": "spear", "n": "天竜の神槍", "lv": 54, "min": 112, "max": 196, "str": 138, "imp": {"ar": 100}},
+	{"s": "weapon", "t": "knuckle", "n": "拳当て", "lv": 1, "min": 2, "max": 6, "str": 8, "imp": {"aspd": 6}},
+	{"s": "weapon", "t": "knuckle", "n": "鉄甲", "lv": 7, "min": 6, "max": 13, "str": 18, "imp": {"aspd": 8}},
+	{"s": "weapon", "t": "knuckle", "n": "棘付き鉄甲", "lv": 14, "min": 12, "max": 25, "str": 34, "imp": {"aspd": 10}},
+	{"s": "weapon", "t": "knuckle", "n": "黒鉄の鉤拳", "lv": 22, "min": 22, "max": 44, "str": 50, "imp": {"aspd": 12}},
+	{"s": "weapon", "t": "knuckle", "n": "鬼面の籠手", "lv": 32, "min": 38, "max": 72, "str": 68, "imp": {"aspd": 14}},
+	{"s": "weapon", "t": "knuckle", "n": "竜牙の籠手", "lv": 42, "min": 60, "max": 110, "str": 88, "imp": {"aspd": 17}},
+	{"s": "weapon", "t": "knuckle", "n": "武神の籠手", "lv": 53, "min": 86, "max": 154, "str": 108, "imp": {"aspd": 20}},
+	{"s": "shield", "t": "shuri", "n": "手裏剣", "lv": 1, "def": 2, "blk": 0, "str": 0, "sk": "o", "imp": {"crit": 4, "critDmg": 8}},
+	{"s": "shield", "t": "shuri", "n": "六方手裏剣", "lv": 12, "def": 6, "blk": 0, "str": 0, "sk": "o", "imp": {"crit": 7, "critDmg": 16}},
+	{"s": "shield", "t": "shuri", "n": "風魔の大手裏剣", "lv": 26, "def": 11, "blk": 0, "str": 0, "sk": "o", "imp": {"crit": 11, "critDmg": 28}},
+	{"s": "shield", "t": "shuri", "n": "星穿ちの手裏剣", "lv": 44, "def": 18, "blk": 0, "str": 0, "sk": "o", "imp": {"crit": 16, "critDmg": 45}},
+	{"s": "shield", "t": "charm", "n": "呪符の束", "lv": 1, "def": 2, "blk": 0, "str": 0, "sk": "o", "imp": {"spellP": 8, "mp": 6}},
+	{"s": "shield", "t": "charm", "n": "霊符の束", "lv": 12, "def": 6, "blk": 0, "str": 0, "sk": "o", "imp": {"spellP": 18, "mp": 16}},
+	{"s": "shield", "t": "charm", "n": "式神の符", "lv": 26, "def": 11, "blk": 0, "str": 0, "sk": "o", "imp": {"spellP": 30, "mp": 32}},
+	{"s": "shield", "t": "charm", "n": "神代の霊符", "lv": 44, "def": 18, "blk": 0, "str": 0, "sk": "o", "imp": {"spellP": 48, "mp": 60}},
+	{"s": "helm", "t": "helm", "n": "鉢巻", "lv": 1, "def": 3, "str": 0, "hk": "iron", "vc": "#444444", "imp": {"aspd": 4}},
+	{"s": "helm", "t": "helm", "n": "忍び頭巾", "lv": 9, "def": 9, "str": 10, "hk": "iron", "vc": "#444444", "imp": {"dodge": 3}},
+	{"s": "helm", "t": "helm", "n": "鬼武者の兜", "lv": 25, "def": 38, "str": 72, "hk": "iron", "vc": "#444444"},
+	{"s": "helm", "t": "helm", "n": "蒼竜の兜", "lv": 28, "def": 36, "str": 70, "hk": "iron", "vc": "#444444", "imp": {"cres": 10}},
+	{"s": "helm", "t": "helm", "n": "烏帽子", "lv": 12, "def": 6, "str": 0, "hk": "iron", "vc": "#444444", "imp": {"spellP": 9, "mp": 14}},
+	{"s": "armor", "t": "armor", "n": "道着", "lv": 1, "def": 5, "str": 0, "vc": "#555555", "pl": 0, "imp": {"aspd": 4}},
+	{"s": "armor", "t": "armor", "n": "忍び装束", "lv": 7, "def": 18, "str": 18, "vc": "#555555", "pl": 0, "imp": {"dodge": 4}},
+	{"s": "armor", "t": "armor", "n": "鬼武者の大鎧", "lv": 26, "def": 82, "str": 92, "vc": "#555555", "pl": 0},
+	{"s": "armor", "t": "armor", "n": "蒼竜の鎧", "lv": 24, "def": 72, "str": 82, "vc": "#555555", "pl": 0, "imp": {"cres": 12}},
+	{"s": "armor", "t": "armor", "n": "狩衣", "lv": 10, "def": 14, "str": 0, "vc": "#555555", "pl": 0, "imp": {"mp": 22, "spellP": 6}},
+	{"s": "armor", "t": "armor", "n": "武神の道着", "lv": 30, "def": 60, "str": 60, "vc": "#555555", "pl": 0, "imp": {"aspd": 8, "crit": 4}},
 ]
 # 接辞: [p/s, 名前, 部位グループ, mod, 下限, 上限, 必要ilvl]
 const AF := [
@@ -322,6 +362,30 @@ const AF := [
 	["s", "〈極・技巧の〉", "m", "allSk", 1.1, 1.7, 30],
 ]
 const UNIQ := [
+	{"n": "村雨", "s": "weapon", "b": "業物の太刀", "lv": 18, "mods": {"ed": [80, 120], "cres": [20, 35], "crit": [8, 13], "ls": [3, 6]}},
+	{"n": "妖刀・血吸い", "s": "weapon", "b": "妖刀", "lv": 28, "mods": {"ed": [120, 175], "ls": [8, 12], "critDmg": [40, 70], "hp": [-20, -10]}},
+	{"n": "鬼丸", "s": "weapon", "b": "鬼骨の大太刀", "lv": 46, "mods": {"ed": [170, 240], "addDmg": [20, 38], "crit": [12, 18], "str": [18, 28]}},
+	{"n": "天叢雲", "s": "weapon", "b": "神代の太刀", "lv": 58, "mods": {"ed": [210, 290], "allSk": [2, 3], "critDmg": [70, 110], "lres": [30, 45], "aspd": [18, 28]}},
+	{"n": "一番槍", "s": "weapon", "b": "長槍", "lv": 9, "mods": {"ed": [50, 80], "ar": [60, 110], "mspd": [8, 14]}},
+	{"n": "海竜の三叉", "s": "weapon", "b": "十文字槍", "lv": 20, "mods": {"ed": [85, 130], "cres": [25, 40], "coldP": [20, 35], "hp": [30, 55]}},
+	{"n": "蜻蛉斬り", "s": "weapon", "b": "蒼鋼の竜槍", "lv": 38, "mods": {"ed": [150, 215], "crit": [10, 16], "aspd": [14, 24], "dex": [12, 20]}},
+	{"n": "竜王の咢", "s": "weapon", "b": "天竜の神槍", "lv": 58, "mods": {"ed": [215, 300], "allSk": [2, 3], "ls": [7, 11], "regen": [6, 12], "vit": [20, 34]}},
+	{"n": "岩砕き", "s": "weapon", "b": "鉄甲", "lv": 9, "mods": {"ed": [50, 80], "str": [6, 12], "hp": [20, 40]}},
+	{"n": "狼牙", "s": "weapon", "b": "棘付き鉄甲", "lv": 18, "mods": {"ed": [80, 125], "aspd": [14, 22], "ls": [4, 7]}},
+	{"n": "羅刹", "s": "weapon", "b": "鬼面の籠手", "lv": 36, "mods": {"ed": [145, 210], "critDmg": [45, 80], "addDmg": [14, 28], "fireDmg": [18, 34]}},
+	{"n": "不動明王", "s": "weapon", "b": "武神の籠手", "lv": 57, "mods": {"ed": [205, 285], "allSk": [2, 3], "dmgRed": [8, 13], "aspd": [20, 32], "fres": [30, 45]}},
+	{"n": "影の十字", "s": "shield", "b": "六方手裏剣", "lv": 16, "mods": {"crit": [6, 10], "aspd": [8, 14], "dodge": [4, 8]}},
+	{"n": "月輪", "s": "shield", "b": "星穿ちの手裏剣", "lv": 48, "mods": {"crit": [12, 18], "critDmg": [50, 90], "allSk": [1, 2], "mspd": [10, 18]}},
+	{"n": "晴明の霊符", "s": "shield", "b": "式神の符", "lv": 30, "mods": {"spellP": [28, 46], "allSk": [1, 2], "fcr": [14, 24], "allres": [10, 18]}},
+	{"n": "百鬼の符", "s": "shield", "b": "神代の霊符", "lv": 50, "mods": {"spellP": [48, 76], "mregen": [3, 6], "ms": [6, 10], "ene": [18, 30]}},
+	{"n": "不屈の鉢巻", "s": "helm", "b": "鉢巻", "lv": 10, "mods": {"vit": [8, 14], "regen": [2, 4], "aspd": [6, 12]}},
+	{"n": "闇夜の頭巾", "s": "helm", "b": "忍び頭巾", "lv": 22, "mods": {"dodge": [6, 11], "crit": [6, 11], "mspd": [8, 14]}},
+	{"n": "武田の兜", "s": "helm", "b": "鬼武者の兜", "lv": 34, "mods": {"defP": [60, 95], "str": [12, 20], "hp": [50, 85], "allres": [10, 18]}},
+	{"n": "紫宸の冠", "s": "helm", "b": "烏帽子", "lv": 26, "mods": {"spellP": [18, 32], "mp": [40, 70], "fcr": [10, 18]}},
+	{"n": "黒帯の道着", "s": "armor", "b": "道着", "lv": 14, "mods": {"aspd": [10, 16], "hp": [30, 55], "dmgRed": [4, 7]}},
+	{"n": "夜叉の忍装束", "s": "armor", "b": "忍び装束", "lv": 26, "mods": {"dodge": [8, 13], "dex": [12, 20], "ls": [3, 6], "mspd": [10, 16]}},
+	{"n": "赤備えの大鎧", "s": "armor", "b": "鬼武者の大鎧", "lv": 36, "mods": {"defP": [80, 125], "fres": [25, 40], "vit": [14, 24], "thorns": [14, 26]}},
+	{"n": "安倍の狩衣", "s": "armor", "b": "狩衣", "lv": 28, "mods": {"spellP": [22, 38], "allres": [14, 22], "mregen": [2, 4]}},
 	{"n": "暁の断罪剣", "s": "weapon", "b": "ブロードソード", "lv": 14, "mods": {"ed": [60, 90], "fireDmg": [10, 18], "crit": [8, 12], "str": [8, 12]}},
 	{"n": "深淵の咆哮", "s": "weapon", "b": "グレートソード", "lv": 25, "mods": {"ed": [110, 160], "ls": [6, 9], "aspd": [15, 25], "addDmg": [10, 20]}},
 	{"n": "蒼氷の牙", "s": "weapon", "b": "カトラス", "lv": 6, "mods": {"ed": [40, 60], "cres": [20, 30], "ar": [40, 80], "ms": [4, 8]}},
@@ -1138,6 +1202,11 @@ const UNIQ := [
 	{"n": "霧の首飾り", "s": "amulet", "b": "世界樹の首飾り", "lv": 54, "mods": {"spellP": [31, 83], "allSk": [1, 2], "vit": [12, 29]}},
 ]
 const SETS := {
+	"shinobi": {"n": "風魔の忍装束", "items": [{"n": "風魔の頭巾", "s": "helm", "b": "忍び頭巾", "lv": 12, "mods": {"dodge": [3, 6], "crit": [3, 6], "dex": [5, 9]}}, {"n": "風魔の装束", "s": "armor", "b": "忍び装束", "lv": 13, "mods": {"dodge": [4, 7], "hp": [20, 35], "mspd": [6, 10]}}, {"n": "風魔の刀", "s": "weapon", "b": "業物の太刀", "lv": 17, "mods": {"ed": [50, 80], "crit": [6, 10], "aspd": [8, 14]}}, {"n": "風魔の手裏剣", "s": "shield", "b": "六方手裏剣", "lv": 14, "mods": {"crit": [4, 8], "critDmg": [20, 35]}}, {"n": "風魔の足袋", "s": "boots", "b": "俊足の長靴", "lv": 20, "mods": {"mspd": [14, 22], "dodge": [3, 6]}}], "bonus": {"2": {"crit": 8, "dex": 10}, "3": {"aspd": 18, "dodge": 8}, "5": {"allSk": 2, "critDmg": 70, "ed": 70, "ls": 6}}},
+	"bushin": {"n": "武神の試練", "items": [{"n": "武神の鉢巻", "s": "helm", "b": "鉢巻", "lv": 12, "mods": {"vit": [6, 10], "aspd": [4, 8]}}, {"n": "武神の衣", "s": "armor", "b": "道着", "lv": 14, "mods": {"hp": [30, 50], "dmgRed": [3, 6], "def": [14, 24]}}, {"n": "武神の鉄甲", "s": "weapon", "b": "棘付き鉄甲", "lv": 16, "mods": {"ed": [50, 80], "aspd": [8, 14], "str": [6, 10]}}, {"n": "武神の帯", "s": "belt", "b": "重装ベルト", "lv": 16, "mods": {"hp": [25, 45], "regen": [2, 4]}}, {"n": "武神の足甲", "s": "boots", "b": "チェインブーツ", "lv": 12, "mods": {"mspd": [10, 16], "def": [8, 14]}}], "bonus": {"2": {"hp": 50, "str": 10}, "3": {"aspd": 18, "dmgRed": 6}, "5": {"allSk": 2, "ed": 90, "ls": 7, "regen": 8}}},
+	"oni": {"n": "鬼武者の誓い", "items": [{"n": "鬼武者の面頬", "s": "helm", "b": "鬼武者の兜", "lv": 28, "mods": {"defP": [30, 50], "str": [8, 14]}}, {"n": "鬼武者の胴", "s": "armor", "b": "鬼武者の大鎧", "lv": 30, "mods": {"defP": [40, 70], "hp": [40, 70], "fres": [15, 25]}}, {"n": "鬼武者の太刀", "s": "weapon", "b": "妖刀", "lv": 30, "mods": {"ed": [90, 135], "ls": [4, 7], "crit": [6, 11]}}, {"n": "鬼武者の籠手", "s": "gloves", "b": "鎖手袋", "lv": 26, "mods": {"str": [8, 14], "ar": [40, 70], "addDmg": [8, 14]}}], "bonus": {"2": {"ed": 40, "defP": 50}, "3": {"critDmg": 60, "allres": 20}, "4": {"allSk": 2, "ed": 100, "dmgRed": 10, "ls": 6}}},
+	"seiryu": {"n": "蒼竜の騎士", "items": [{"n": "蒼竜の冠", "s": "helm", "b": "蒼竜の兜", "lv": 30, "mods": {"defP": [30, 50], "cres": [15, 25], "vit": [8, 14]}}, {"n": "蒼竜の胸甲", "s": "armor", "b": "蒼竜の鎧", "lv": 28, "mods": {"defP": [40, 70], "hp": [45, 75], "regen": [3, 5]}}, {"n": "蒼竜の槍", "s": "weapon", "b": "蒼鋼の竜槍", "lv": 34, "mods": {"ed": [95, 140], "coldP": [15, 25], "ar": [60, 100]}}, {"n": "蒼竜の足", "s": "boots", "b": "チェインブーツ", "lv": 24, "mods": {"mspd": [12, 20], "cres": [10, 18]}}], "bonus": {"2": {"hp": 70, "ar": 80}, "3": {"aspd": 18, "allres": 20}, "4": {"allSk": 2, "ed": 110, "regen": 12, "crit": 10}}},
+	"abe": {"n": "陰陽寮の秘宝", "items": [{"n": "陰陽寮の冠", "s": "helm", "b": "烏帽子", "lv": 14, "mods": {"ene": [7, 12], "mp": [20, 35]}}, {"n": "陰陽寮の狩衣", "s": "armor", "b": "狩衣", "lv": 14, "mods": {"spellP": [10, 18], "allres": [6, 12]}}, {"n": "陰陽寮の霊符", "s": "shield", "b": "霊符の束", "lv": 14, "mods": {"spellP": [12, 20], "fcr": [6, 12]}}, {"n": "陰陽寮の杖", "s": "weapon", "b": "魔導杖", "lv": 14, "mods": {"spellP": [18, 30], "mregen": [1, 2]}}, {"n": "陰陽寮の指輪", "s": "ring", "b": "銀の指輪", "lv": 12, "mods": {"ms": [3, 6], "ene": [5, 9]}}], "bonus": {"2": {"spellP": 22, "mp": 40}, "3": {"fcr": 18, "mregen": 3}, "5": {"allSk": 2, "spellP": 70, "allres": 25, "ms": 6}}},
 	"guard": {"n": "辺境守護者の誓い", "items": [{"n": "守護者の兜", "s": "helm", "b": "鉄の兜", "lv": 6, "mods": {"def": [10, 14], "vit": [5, 8], "fres": [10, 15]}}, {"n": "守護者の鎧", "s": "armor", "b": "チェインメイル", "lv": 8, "mods": {"def": [20, 30], "hp": [20, 30], "cres": [10, 15]}}, {"n": "守護者の足", "s": "boots", "b": "チェインブーツ", "lv": 8, "mods": {"def": [6, 10], "mspd": [10, 15], "lres": [10, 15]}}, {"n": "守護者の手甲", "s": "gloves", "b": "鎖手袋", "lv": 9, "mods": {"def": [6, 10], "str": [4, 8], "ar": [20, 40]}}, {"n": "守護者の帯", "s": "belt", "b": "鎖のベルト", "lv": 9, "mods": {"def": [6, 10], "hp": [15, 25], "dmgRed": [2, 4]}}], "bonus": {"2": {"allres": 15, "ed": 20}, "3": {"allres": 20, "str": 15, "vit": 15, "defP": 60, "ed": 40}, "5": {"allres": 30, "hp": 80, "dmgRed": 8, "ed": 80}}},
 	"ash": {"n": "灰燼の魔導", "items": [{"n": "灰燼の杖", "s": "weapon", "b": "星詠みの杖", "lv": 22, "mods": {"spellP": [25, 40], "fireP": [15, 25], "fcr": [10, 18]}}, {"n": "灰燼のローブ", "s": "armor", "b": "賢者のローブ", "lv": 14, "mods": {"def": [18, 28], "mp": [30, 50], "fres": [15, 25]}}, {"n": "灰燼の帽子", "s": "helm", "b": "魔導士の帽子", "lv": 10, "mods": {"def": [8, 14], "ene": [6, 10], "mregen": [1, 2]}}, {"n": "灰燼の手袋", "s": "gloves", "b": "魔導の手袋", "lv": 14, "mods": {"def": [6, 10], "fcr": [8, 14], "spellP": [8, 14]}}, {"n": "灰燼の指輪", "s": "ring", "b": "銀の指輪", "lv": 10, "mods": {"ms": [3, 6], "mp": [15, 30], "ene": [5, 9]}}], "bonus": {"2": {"spellP": 20, "mp": 30}, "3": {"fireP": 25, "fcr": 15, "ene": 15}, "5": {"spellP": 60, "allSk": 2, "mp": 90, "fireP": 35}}},
 	"moon": {"n": "月影の狩人", "items": [{"n": "月影の弓", "s": "weapon", "b": "リカーブボウ", "lv": 16, "mods": {"ed": [40, 70], "crit": [6, 10], "aspd": [10, 18], "bowP": [10, 20]}}, {"n": "月影の外套", "s": "armor", "b": "狩人の革鎧", "lv": 8, "mods": {"def": [14, 24], "dex": [6, 10], "dodge": [3, 6]}}, {"n": "月影の靴", "s": "boots", "b": "俊足の長靴", "lv": 20, "mods": {"def": [8, 14], "mspd": [15, 25], "dodge": [3, 6]}}, {"n": "月影の矢筒", "s": "shield", "b": "風切りの矢筒", "lv": 15, "mods": {"bowP": [12, 20], "crit": [4, 8], "ar": [30, 60]}}, {"n": "月影の手甲", "s": "gloves", "b": "弓手の手袋", "lv": 14, "mods": {"def": [6, 10], "aspd": [6, 12], "dex": [5, 9]}}], "bonus": {"2": {"bowP": 20, "dex": 10}, "3": {"crit": 12, "aspd": 15, "dodge": 6}, "5": {"bowP": 60, "critDmg": 60, "aspd": 25, "allSk": 2}}},
@@ -1150,9 +1219,9 @@ const SLOTL := {"w": "weapon", "s": "shield", "h": "helm", "a": "armor", "b": "b
 const ISLOTS := ["weapon", "weapon", "weapon", "shield", "shield", "helm", "armor", "armor", "gloves", "boots", "belt", "ring", "ring", "amulet"]
 const RW1 := ["血", "骸", "闇", "嵐", "霜", "焔", "毒", "影", "竜", "魂", "亡者", "終末", "月影", "暁", "深淵", "朽ちた", "聖", "蒼", "黒鉄", "灰", "紅蓮", "星", "荒野", "雷", "夜"]
 const RW2 := {"weapon": ["牙", "刃", "断罪", "咆哮", "爪", "裂傷", "鉄槌", "閃光", "破滅", "哭き声"], "armor": ["護り", "殻", "抱擁", "障壁", "外套", "鎧"], "helm": ["冠", "面", "兜", "かぶと", "頂"], "boots": ["歩み", "蹄", "足跡", "疾風"], "ring": ["輪", "印", "契り"], "amulet": ["涙", "護符", "導き", "星"], "shield": ["壁", "砦", "盾", "守り"], "gloves": ["握り", "手甲", "爪", "抱擁"], "belt": ["帯", "締め", "鎖", "誓い"]}
-const MELEE_T := ["dagger", "sword", "axe", "mace", "scepter"]
+const MELEE_T := ["katana", "spear", "knuckle", "dagger", "sword", "axe", "mace", "scepter"]
 const RANGED_T := ["bow", "xbow"]
 const MAGIC_T := ["staff", "wand"]
 const SLOTN := {"weapon": "武器", "shield": "補助", "helm": "兜", "armor": "鎧", "gloves": "手袋", "boots": "靴", "belt": "帯", "ring": "指輪", "ring2": "指輪", "amulet": "首飾り", "altw": "予備武器", "alts": "予備補助"}
 const MODTXT := {"ed": "+%s% 追加ダメージ", "addDmg": "ダメージ +%s", "fireDmg": "火炎ダメージ +%s", "ar": "命中率 +%s", "defP": "防御力 +%s%", "def": "防御力 +%s", "hp": "生命力 +%s", "mp": "マナ +%s", "str": "筋力 +%s", "dex": "敏捷 +%s", "vit": "体力 +%s", "ene": "知力 +%s", "fres": "火炎耐性 +%s%", "cres": "冷気耐性 +%s%", "lres": "電撃耐性 +%s%", "allres": "全耐性 +%s%", "ls": "与ダメージの%s%を生命力に変換", "ms": "与ダメージの%s%をマナに変換", "crit": "会心率 +%s%", "mf": "魔法アイテム発見率 +%s%", "gf": "ゴールド発見率 +%s%", "regen": "生命力 +%s/秒", "mspd": "移動速度 +%s%", "aspd": "攻撃速度 +%s%", "block": "ブロック率 +%s%", "allSk": "全スキル +%s", "spellP": "スペルダメージ +%s%", "fcr": "詠唱速度 +%s%", "fireP": "火炎スキル威力 +%s%", "coldP": "冷気スキル威力 +%s%", "lightP": "電撃スキル威力 +%s%", "critDmg": "会心ダメージ +%s%", "dodge": "回避率 +%s%", "thorns": "被弾時 反射ダメージ %s", "dmgRed": "物理ダメージ軽減 %s%", "potP": "ポーション効果 +%s%", "mregen": "マナ +%s/秒", "bowP": "弓ダメージ +%s%", "meleeP": "近接ダメージ +%s%", "xpP": "獲得経験値 +%s%", "healP": "回復効果 +%s%", "immPhys": "物理ダメージ 完全無効", "immMagic": "魔法ダメージ（火炎・冷気・電撃・秘術・毒）完全無効", "immFire": "火炎ダメージ 完全無効", "immCold": "冷気ダメージ 完全無効", "immLight": "電撃ダメージ 完全無効", "immPois": "毒 完全無効", "immSlow": "鈍足・凍結 無効"}
-const CLS := {"warrior": {"pref": ["sword", "axe", "mace", "shield"], "start": {"weapon": "ショートソード", "shield": "バックラー", "armor": "布の服", "alt": "ハンドアクス"}}, "mage": {"pref": ["staff", "wand", "orb"], "start": {"weapon": "木の杖", "shield": "ガラスの宝珠", "armor": "魔導士のローブ", "alt": "骨のワンド"}}, "healer": {"pref": ["scepter", "mace", "shield", "orb"], "start": {"weapon": "木の笏", "shield": "バックラー", "armor": "神官の法衣", "alt": "メイス"}}, "archer": {"pref": ["bow", "xbow", "quiver"], "start": {"weapon": "ショートボウ", "shield": "革の矢筒", "armor": "布の服", "alt": "ライトクロスボウ"}}, "assassin": {"pref": ["dagger", "sword"], "start": {"weapon": "ナイフ", "shield": null, "armor": "布の服", "alt": "ショートソード"}}, "necromancer": {"pref": ["wand", "staff", "orb", "dagger"], "start": {"weapon": "骨のワンド", "shield": "ガラスの宝珠", "armor": "魔導士のローブ", "alt": "木の杖"}}, "warlock": {"pref": ["wand", "staff", "orb", "dagger"], "start": {"weapon": "骨のワンド", "shield": "ガラスの宝珠", "armor": "魔導士のローブ", "alt": "木の杖"}}}
+const CLS := {"karate": {"pref": ["knuckle", "charm"], "start": {"weapon": "拳当て", "shield": null, "armor": "道着", "alt": "木の杖"}}, "ninja": {"pref": ["katana", "dagger", "shuri"], "start": {"weapon": "脇差", "shield": "手裏剣", "armor": "道着", "alt": "ナイフ"}}, "samurai": {"pref": ["katana", "sword", "shuri"], "start": {"weapon": "脇差", "shield": null, "armor": "布の服", "alt": "ショートソード"}}, "lancer": {"pref": ["spear", "shield"], "start": {"weapon": "木槍", "shield": null, "armor": "レザーアーマー", "alt": "ショートソード"}}, "onmyoji": {"pref": ["charm", "staff", "wand"], "start": {"weapon": "木の杖", "shield": "呪符の束", "armor": "神官の法衣", "alt": "骨のワンド"}}, "warrior": {"pref": ["sword", "axe", "mace", "shield"], "start": {"weapon": "ショートソード", "shield": "バックラー", "armor": "布の服", "alt": "ハンドアクス"}}, "mage": {"pref": ["staff", "wand", "orb"], "start": {"weapon": "木の杖", "shield": "ガラスの宝珠", "armor": "魔導士のローブ", "alt": "骨のワンド"}}, "healer": {"pref": ["scepter", "mace", "shield", "orb"], "start": {"weapon": "木の笏", "shield": "バックラー", "armor": "神官の法衣", "alt": "メイス"}}, "archer": {"pref": ["bow", "xbow", "quiver"], "start": {"weapon": "ショートボウ", "shield": "革の矢筒", "armor": "布の服", "alt": "ライトクロスボウ"}}, "assassin": {"pref": ["dagger", "sword"], "start": {"weapon": "ナイフ", "shield": null, "armor": "布の服", "alt": "ショートソード"}}, "necromancer": {"pref": ["wand", "staff", "orb", "dagger"], "start": {"weapon": "骨のワンド", "shield": "ガラスの宝珠", "armor": "魔導士のローブ", "alt": "木の杖"}}, "warlock": {"pref": ["wand", "staff", "orb", "dagger"], "start": {"weapon": "骨のワンド", "shield": "ガラスの宝珠", "armor": "魔導士のローブ", "alt": "木の杖"}}}

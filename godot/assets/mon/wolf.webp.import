@@ -17,7 +17,7 @@ dest_files=["res://.godot/imported/wolf.webp-c2d2714e8b63f3bbed3499d2e0efe5a5.ct
 
 compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.72
+compress/lossy_quality=0.45
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0

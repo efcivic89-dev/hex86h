@@ -4,7 +4,7 @@ const MonTr = preload("res://montr.gd")
 var m                      # main.gd
 
 # ---------- 属性 ----------
-const BASE_EL := {"warrior": ["phys"], "assassin": ["phys"], "archer": ["phys"], "mage": ["fire", "cold", "light"], "healer": ["light"], "necromancer": ["phys", "arcane"], "warlock": ["fire", "arcane"]}
+const BASE_EL := {"karate": ["phys"], "ninja": ["phys", "fire"], "samurai": ["phys"], "lancer": ["phys"], "onmyoji": ["arcane", "fire", "light"], "warrior": ["phys"], "assassin": ["phys"], "archer": ["phys"], "mage": ["fire", "cold", "light"], "healer": ["light"], "necromancer": ["phys", "arcane"], "warlock": ["fire", "arcane"]}
 const SK_EL := {"火球": "fire", "氷結波": "cold", "連鎖電撃": "light", "メテオ": "fire", "聖なる光": "light", "聖域": "light", "爆裂矢": "fire", "死の霧": "psn", "生命吸収": "arcane", "地獄の矢": "fire", "業火": "fire", "虚無の裂け目": "arcane"}
 
 var pvel := Vector2.ZERO    # 主人公の動く速さ（敵の先読み射撃用）
@@ -148,7 +148,7 @@ func pick(a: Dictionary, mi: int) -> int:
 		# 主人公や後衛に取りついた敵をはがす
 		if pd < 2.3:
 			s += 5.0 if plow else 1.8
-		if c == "warrior" or c == "assassin":
+		if c in ["warrior", "assassin", "karate", "ninja", "samurai", "lancer"]:
 			for b in m.mact:
 				if not b["dead"] and float(b["rng"]) > 0.0 and Vector2(b["p"]).distance_to(ep) < 2.2:
 					s += 3.0

@@ -226,10 +226,32 @@ static func animate(r: Dictionary, mv: bool, sw: float, dt: float, spd: float, f
 	if ap == null:
 		return
 	var want := "idle"
+	if r.has("trig") and not r.has("trig0"):
+		r["trig0"] = r["trig"]
+	if r.has("trig") and int(r["trig"]) != int(r["trig0"]):
+		# 主人公の技：決められた動きを、その場で始める
+		r["trig0"] = r["trig"]
+		var nm := String(r.get("act", ""))
+		if nm == "":
+			nm = String(r.get("atkn", "attack"))
+			if nm == "punch" and int(r["trig"]) % 2 == 1:
+				nm = "punch2"
+		if nm == "cast" and String(r.get("sfx", "")) == "_s":
+			nm = "cast_s"
+		if nm == "iai" and int(r["trig"]) % 3 == 2 and float(r.get("actd", 0.0)) <= 0.0:
+			nm = "attack"
+		if ap.has_animation(nm):
+			var l2: float = ap.get_animation(nm).length
+			var s2: float = clampf(l2 / float(r["actd"]), 1.0, 4.5) if float(r.get("actd", 0.0)) > 0.0 else 1.45
+			r["atk"] = l2 / s2 - 0.05
+			ap.stop(true)
+			ap.play(nm, 0.05, s2)
+			ap.speed_scale = 1.0
+			r["cur"] = nm
 	if float(r["atk"]) > 0.0:
 		r["atk"] = float(r["atk"]) - dt
 		want = String(r["cur"])
-	elif sw > 0.0 and not bool(r.get("swh", false)):
+	elif sw > 0.0 and not bool(r.get("swh", false)) and not r.has("trig"):
 		want = String(r.get("atkn", "cast" if bool(r["cast"]) else "attack"))
 		var ln: float = ap.get_animation(want).length
 		var sp := 1.35 if ln < 1.1 else 1.6
@@ -241,7 +263,9 @@ static func animate(r: Dictionary, mv: bool, sw: float, dt: float, spd: float, f
 		want = "walk"
 	r["swh"] = sw > 0.0
 	if want == "idle" or want == "walk":
-		want += String(r.get("sfx", ""))       # 杖を持っているときの構え
+		var w2 := want + String(r.get("sfx", ""))       # 杖・槍・素手の構え
+		if ap.has_animation(w2):
+			want = w2
 	if r["cur"] != want:
 		r["cur"] = want
 		ap.play(want, 0.16)

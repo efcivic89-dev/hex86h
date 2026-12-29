@@ -9,6 +9,7 @@ var cls := ""
 var t := 0.0
 var want := 0          # 描く必要がある残りフレーム
 var yaw := 0.45
+var pv := {}            # 職業を選ぶ画面での見本 {"cls","sex","eq"}
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -55,15 +56,19 @@ func _process(dt: float) -> void:
 		return
 	want -= 1
 	sub.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	if cls != String(main.cls) or rig.is_empty():
+	var wc := String(pv.get("cls", main.cls))
+	var weq: Dictionary = pv.get("eq", main.eq)
+	Gear.sex = String(pv.get("sex", main.sex))
+	if cls != Gear.sx(wc) or rig.is_empty():
 		if not rig.is_empty():
 			rig["root"].queue_free()
-		cls = String(main.cls)
-		rig = Gear.rig(cls, 1.0)
+		cls = Gear.sx(wc)
+		rig = Gear.rig(wc, 1.0)
 		if rig.is_empty():
 			return
 		sub.add_child(rig["root"])
-	Gear.dress(rig, cls, main.eq)
+	Gear.dress(rig, wc, weq)
+	Gear.sex = main.sex
 	t += dt
 	rig["root"].rotation.y = 0.15 + sin(t * 0.55) * 0.85
 	A4.animate(rig, false, 0.0, dt, 0.0, false)

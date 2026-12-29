@@ -1,5 +1,5 @@
 """PNG → WebP。法線は1024を512に、発光/粗さは半分の大きさに。Godot取り込み設定も作る"""
-import glob, os, sys, cv2
+import glob, os, sys, cv2, re
 D = '/home/claude/hex86h/godot/assets/m4/'
 T = open('/home/claude/bl/sc.py').read().split("open(png + '.import', 'w').write('")[1].split("' % (res")[0].encode().decode('unicode_escape')
 def imp(f, n):
@@ -9,7 +9,19 @@ for f in sorted(glob.glob(D + '*.png')):
     if not os.path.exists(f.rsplit('_', 1)[0] + '.glb'): continue   # 生成中
     s = f[-5]; im = cv2.imread(f); w = im.shape[0]
     if s == 'p' or (s == 'n' and w >= 1024): im = cv2.resize(im, (w // 2, w // 2), interpolation=cv2.INTER_AREA)
+    b = os.path.basename(f); w = im.shape[0]   # SMALL
+    if re.match(r'(g_|hw_|hp_|fx_)', b): lim = 512 if s == 'a' and re.match(r'g_(armor|helm|shield)', b) else 256
+    elif s == 'p' and re.match(r'(hb_|hero_|boss_)', b): lim = 256
+    elif re.match(r'hero_', b): lim = 512
+    elif s == 'n': lim = 512
+    else: lim = 2048
+    if w > lim: im = cv2.resize(im, (lim, lim), interpolation=cv2.INTER_AREA)
     o = f[:-4] + '.webp'; cv2.imwrite(o, im, [cv2.IMWRITE_WEBP_QUALITY, 101 if s == "p" else (84 if s != "n" else 89)]); os.remove(f); k += 1
     if os.path.exists(f + '.import'): os.remove(f + '.import')
 for f in glob.glob(D + '*.webp'): imp(f, f[-6] == 'n')
 print(k, 'converted')
+
+# LIGHTN: 小さく映る物の法線は、半分の容量の形式にする（主人公・主・地面は高品質のまま）
+for f in glob.glob(D + '*_n.webp.import'):
+    b = os.path.basename(f); q = open(f).read()
+    if not re.match(r'(t_|hb_|boss_)', b) and 'normal_map=1' in q: open(f, 'w').write(q.replace('normal_map=1', 'normal_map=2'))

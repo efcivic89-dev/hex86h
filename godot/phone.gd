@@ -53,7 +53,14 @@ func measure(vs: Vector2) -> void:
 	W = (vs.x - inl - inr) / S
 	H = vs.y / S
 
+func wheel(at: Vector2, d: float) -> void:
+	for k in regs:
+		if Rect2(regs[k][0]).has_point(at):
+			_scroll(k, d)
+
 func key() -> String:
+	if main.smith_open:
+		return "smith"
 	if main.ura_open:
 		return "ura"
 	if main.help_open:
@@ -81,6 +88,10 @@ func active() -> bool:
 
 func close() -> void:
 	match key():
+		"smith":
+			main.smith_open = false
+			main.rf_new = {}
+			main.save_game()
 		"ura":
 			main.ura_open = false
 			main.save_game()
@@ -91,6 +102,8 @@ func close() -> void:
 		"pick":
 			main.title_pick = false
 			main.ura_new = false
+			if main.doll != null:
+				main.doll.pv = {}
 		"title":
 			pass
 		"pause":
@@ -244,7 +257,7 @@ func draw(hh: Control, vs: Vector2, f: Font, dt: float) -> void:
 	call("_s_" + k)
 	for rk in regs:
 		bar(rk)
-	if k in ["set", "pause", "help", "pick", "ura"]:
+	if k in ["set", "pause", "help", "pick", "ura", "smith"]:
 		main.msg_t = maxf(0.0, main.msg_t - dt)     # 止まっている画面でも、お知らせは消えていく
 	# お知らせ（金貨が足りない、など）
 	if main.msg_t > 0.0 and k != "title":
@@ -281,28 +294,65 @@ func open_cloud() -> void:
 	if main.cloud != null:
 		main.cloud.open_page("main" if main.cloud.gl == null else "wait")
 
+var sex_f := {}         # 選んでいる性別 {職業: "m"/"f"}
 func _s_pick() -> void:
 	var od: Array = main.Heroes.ORDER
-	var lw := 300.0
-	var y0 := region("pk", 16, TOP + 10.0, lw, H - TOP - 20.0, float(od.size()) * 78.0)
+	var lw := minf(400.0, W * 0.34)
+	var cw := lw * 0.5
+	var rh := minf(86.0, (H - TOP - 16.0) / 6.0)
+	var y0 := region("pk", 16, TOP + 8.0, lw, H - TOP - 12.0, float((od.size() + 1) / 2) * rh)
 	for i in od.size():
-		B(main.Heroes.CLASSES[od[i]]["name"], 16, y0 + float(i) * 78.0, lw, 70, func(): cls_i = i, Color(0.42, 0.28, 0.1) if i == cls_i else Color(0.13, 0.1, 0.08), 28)
+		B(main.Heroes.CLASSES[od[i]]["name"], 16.0 + float(i % 2) * cw, y0 + float(i / 2) * rh, cw - 6.0, rh - 8.0, func(): cls_i = i, Color(0.42, 0.28, 0.1) if i == cls_i else Color(0.13, 0.1, 0.08), 27)
 	var c: String = od[cls_i]
-	var x := lw + 40.0
-	box(x, TOP + 10.0, W - x - 16.0, H - TOP - 20.0, Color(0.07, 0.05, 0.04))
-	var tx: Texture2D = main.Heroes.sheet(c)
-	var ph := minf(300.0, H - TOP - 130.0)
-	if tx != null:
-		h.draw_texture_rect_region(tx, R(x + 16.0, TOP + 24.0, ph * 0.75, ph), Rect2(0, 0, 192, 256))
-	var x2 := x + ph * 0.75 + 32.0
-	T(main.Heroes.CLASSES[c]["name"], x2, TOP + 44.0, W - x2 - 30.0, 34, GOLD)
-	ML(main.CLS_DESC.get(c, ""), x2, TOP + 74.0, W - x2 - 36.0, 24)
-	B("この職業ではじめる", x + 20.0, H - 100.0, W - x - 56.0, 76, _start_cls.bind(c), Color(0.36, 0.23, 0.08), 29)
+	if not sex_f.has(c):
+		sex_f[c] = String(main.Heroes.SEX0.get(c, "m"))
+	var x := lw + 30.0
+	box(x, TOP + 8.0, W - x - 16.0, H - TOP - 16.0, Color(0.07, 0.05, 0.04))
+	var ph := minf(H - TOP - 40.0, (W - x) * 0.40 * 1.5)
+	if main.doll != null:
+		var k: String = c + String(sex_f[c])
+		if String(main.doll.pv.get("k", "")) != k:
+			main.doll.pv = {"k": k, "cls": c, "sex": sex_f[c], "eq": _pv_eq(c)}
+		h.draw_texture_rect(main.doll.tex(), R(x + 8.0, TOP + 16.0, ph / 1.5, ph), false)
+	var x2 := x + ph / 1.5 + 18.0
+	var w2 := W - x2 - 30.0
+	T(main.Heroes.CLASSES[c]["name"], x2, TOP + 40.0, w2, 34, GOLD)
+	for q in 2:
+		var sv: String = ["m", "f"][q]
+		B(["男性", "女性"][q], x2 + float(q) * (w2 * 0.5), TOP + 66.0, w2 * 0.5 - 8.0, 62, func(): sex_f[c] = sv, Color(0.42, 0.28, 0.1) if sex_f[c] == sv else Color(0.13, 0.1, 0.08), 26)
+	var hh := ML(main.CLS_DESC.get(c, ""), x2, TOP + 142.0, w2, 23)
+	var yy := TOP + 156.0 + hh
+	var ids: Array = main.SkData.TREE[c]["ids"]
+	T("技 %d種類" % ids.size(), x2, yy + 12.0, w2, 22, GOLD)
+	var n := int(w2 / 48.0)
+	for i in ids.size():
+		var iy := yy + 28.0 + float(i / n) * 48.0
+		if iy + 44.0 < H - 108.0:
+			h._skico(R(x2 + float(i % n) * 48.0, iy, 44, 44), ids[i])
+	B("この職業ではじめる", x2, H - 98.0, w2, 74, _start_cls.bind(c), Color(0.36, 0.23, 0.08), 28)
 	head("職業を選ぶ　（あとから変えられません）", [], "", "もどる")
+
+## 見本に着せる装備
+func _pv_eq(c: String) -> Dictionary:
+	var D = main.Items.D
+	var bm: Dictionary = main.Items.bmap()
+	var out := {}
+	var pre: Dictionary = {"warrior": ["ブロードソード", "カイトシールド", "プレートメイル", ""], "samurai": ["業物の太刀", "", "鬼武者の大鎧", ""], "karate": ["鉄甲", "", "道着", "鉢巻"], "lancer": ["十文字槍", "", "蒼竜の鎧", ""], "ninja": ["打刀", "", "忍び装束", ""], "assassin": ["暗殺者の刃", "", "影縫いの外套", ""],
+		"archer": ["ロングボウ", "鋭い矢筒", "狩人の革鎧", ""], "mage": ["魔導杖", "", "賢者のローブ", ""], "onmyoji": ["", "霊符の束", "狩衣", "烏帽子"], "healer": ["銀の笏", "", "聖女の法衣", ""], "necromancer": ["骨のワンド", "", "", ""], "warlock": ["星詠みの杖", "", "", ""]}
+	var a: Array = pre.get(c, ["", "", "", ""])
+	for i in 4:
+		if a[i] != "" and bm.has(a[i]):
+			out[["weapon", "shield", "armor", "helm"][i]] = {"base": a[i], "t": bm[a[i]]["t"], "rar": "normal", "mods": {}}
+	for q in [["gloves", "革手袋"], ["boots", "革靴"]]:
+		if bm.has(q[1]):
+			out[q[0]] = {"base": q[1], "t": q[0], "rar": "normal", "mods": {}}
+	return out
 
 func _start_cls(c: String) -> void:
 	main.title_open = false
 	main.title_pick = false
+	main.doll.pv = {}
+	main.sex = String(sex_f.get(c, main.Heroes.SEX0.get(c, "m")))
 	main.new_game(c)
 
 func _s_pause() -> void:
@@ -389,6 +439,10 @@ func cell(it, x: float, y: float, s: float, ph: String, sel: bool) -> void:
 		if not h._itico(r, it):
 			T(it["base"], x + 3.0, y + s * 0.5, s - 6.0, 18, ic, 1)
 		h.draw_rect(r, ic, false, 2.0)
+		if main.Items.broken(it):
+			h.draw_rect(r.grow(-1), Color(0.75, 0.02, 0.02, 0.5))
+		if not it.get("tp", false):
+			h.durbar(r, it)
 		if not it.get("tp", false) and not main.can_equip(it):
 			h.draw_rect(r.grow(-1), Color(0.7, 0.05, 0.05, 0.16))
 	else:
@@ -418,7 +472,7 @@ func detail(it, acts: Array, note: String) -> void:
 	var ic: Color = main.Items.color_of(it)
 	var ln := [[it["name"], 27.0, ic, 38.0], [main.Items.RAR[it["rar"]]["name"], 22.0, ic.darkened(0.12), 32.0]]
 	for q in ls.size():
-		ln.append([ls[q], 22.0, Color(0.76, 0.8, 1.0) if q > 0 else TXT, 31.0])
+		ln.append([ls[q], 22.0, h.dur_col(it) if String(ls[q]).begins_with("耐久力") else (Color(0.76, 0.8, 1.0) if q > 0 else TXT), 31.0])
 	if cur != null:
 		ln.append(["― 今の装備：" + String(cur["name"]), 21.0, main.Items.color_of(cur), 46.0])
 		for q in cl:
@@ -745,3 +799,95 @@ func _s_ura() -> void:
 		B(gv[i][1], 14.0 + float(i % 2) * (bw + 6.0), y1 + float(i / 2) * 92.0, bw - 4.0, 82, func(): main.ura_give(gv[i][0]), Color(0.36, 0.23, 0.08), 26)
 	ML("ここは「裏の冒険」です。セーブは普段の冒険と別なので、元のキャラクターはそのまま残っています。普段の冒険へ戻るには、タイトルに戻って「続きから」を選びます。", 20, y1 + 192.0, W - 60.0, 23, DIM)
 	head("裏技メニュー")
+
+# ---------- 鍛冶屋 ----------
+const Smith = preload("res://smith.gd")
+func _s_smith() -> void:
+	var tb: int = tab.get("smith", 0)
+	var lst: Array = Smith.worn_list(main)
+	var gw := W - DW - 44.0
+	var top := TOP + 82.0
+	var n := int(gw / 92.0)
+	var s := gw / float(n) - 8.0
+	var y0 := region("sm", 14, top, gw + 6.0, H - top - 8.0, ceilf(float(lst.size()) / float(n)) * (s + 8.0) + 10.0) + 4.0
+	var sel = null
+	for q in lst.size():
+		var x := 14.0 + float(q % n) * (s + 8.0)
+		var y := y0 + float(q / n) * (s + 8.0)
+		var on: bool = pick.get("k") == lst[q][0] and str(pick.get("i")) == str(lst[q][1])
+		if on:
+			sel = lst[q][2]
+		if not vis(y, s, top, H):
+			continue
+		cell(lst[q][2], x, y, s, "", on)
+		if lst[q][0] == "eq":
+			T("装備中", x + 4.0, y + 12.0, s - 8.0, 16, Color(1.0, 0.95, 0.7))
+		hit(x, y, s, s, _smith_pick.bind(lst[q][0], lst[q][1]))
+	_cover(TOP, top)
+	if lst.is_empty():
+		T("直せる品がありません", 14, top + 60.0, gw, 26, DIM, 1)
+	if tb == 0:
+		var ac := Smith.all_cost(main)
+		B("全部修理する　%dG" % ac if ac > 0 else "直す物はありません", 14, TOP + 8.0, gw * 0.55, 62, func(): Smith.repair_all(main), Color(0.36, 0.23, 0.08), 25, ac > 0)
+		toggle_row("村に戻ったら自動で修理（2倍）", bool(main.acfg.get("arep", false)), 14.0 + gw * 0.55 + 8.0, TOP + 6.0, gw * 0.45 - 8.0, func(): main.acfg["arep"] = not bool(main.acfg.get("arep", false)))
+		var acts: Array = []
+		if sel != null:
+			var c := Smith.rep_cost(sel)
+			acts = [["修理する　%dG" % c, func(): Smith.repair(main, sel), Color(0.16, 0.32, 0.12)]] if c > 0 else []
+		detail(sel, acts, "鍛冶屋ドルガン\n「見せてみな。すぐに直してやる」\n\n品をタップして選びます。高級な品ほど、修理代は高くなります。\n\n耐久力が 0/100 になった品は、直すまで使えません。\n\n金貨 %dG" % main.gold)
+	else:
+		T("能力を選んで打ち直す。結果を見てから、新しいほうにするか選べます。", 20, TOP + 40.0, gw - 10.0, 22, DIM)
+		_reforge(sel)
+	head("鍛冶屋　%dG" % main.gold, ["修理", "能力の打ち直し"], "smith")
+
+func _smith_pick(k: String, i) -> void:
+	if not main.rf_new.is_empty():
+		main.say("先に、打ち直しの結果を選んでください")
+		return
+	_pick(k, i)
+	pick["m"] = ""
+
+func _reforge(it) -> void:
+	var x := W - DW - 14.0
+	box(x, TOP + 8.0, DW, H - TOP - 16.0, Color(0.06, 0.045, 0.038))
+	if it == null:
+		ML("鍛冶屋ドルガン\n「能力を打ち変えたいのか。高くつくぞ」\n\n左の品をタップして選びます。\n\n・数値を打ち直す：元の値の 75〜130%% になります。\n・別の能力に変える：ちがう能力になります（ユニーク・セット・エリートは数値だけ）。\n・打つたびに料金が上がります（最大4倍）。\n\n金貨 %dG" % main.gold, x + 20.0, TOP + 24.0, DW - 40.0, 23, DIM)
+		return
+	T(it["name"], x + 18.0, TOP + 32.0, DW - 36.0, 26, main.Items.color_of(it))
+	T("打ち直した回数 %d" % int(it.get("rf", 0)), x + 18.0, TOP + 62.0, DW - 36.0, 20, DIM)
+	var q: Dictionary = main.rf_new
+	var ms: Array = it["mods"].keys()
+	if not q.is_empty() and is_same(q["it"], it):
+		var y := TOP + 110.0
+		T("今", x + 18.0, y, 100, 22, DIM)
+		T(main.Items.mtxt(q["k"], it["mods"][q["k"]]) if String(q["k"]) != "" else "（なし）", x + 18.0, y + 34.0, DW - 36.0, 25)
+		T("↓", x + 18.0, y + 74.0, DW - 36.0, 28, GOLD, 1)
+		T("新しい能力", x + 18.0, y + 108.0, 200, 22, DIM)
+		var up: bool = q["nk"] == q["k"] and float(q["nv"]) > float(it["mods"].get(q["k"], 0.0))
+		T(main.Items.mtxt(q["nk"], q["nv"]), x + 18.0, y + 142.0, DW - 36.0, 27, Color(0.55, 1.0, 0.55) if up or q["nk"] != q["k"] else Color(1.0, 0.6, 0.5))
+		B("新しいほうにする", x + 12.0, H - 160.0, DW - 24.0, 64, func(): Smith.accept(main); pick["m"] = "", Color(0.16, 0.32, 0.12), 26)
+		B("今のままにする", x + 12.0, H - 88.0, DW - 24.0, 64, func(): main.rf_new = {}, DARK, 26)
+		return
+	var add := Smith.can_add(it)
+	var rows := ms.size() + (1 if add else 0)
+	var y1 := region("rf", x, TOP + 84.0, DW, H - TOP - 84.0 - 172.0, float(rows) * 60.0 + 8.0) + 4.0
+	for i in rows:
+		var y := y1 + float(i) * 60.0
+		if not vis(y, 54, TOP + 80.0, H - 172.0):
+			continue
+		var k: String = ms[i] if i < ms.size() else "+"
+		var on: bool = String(pick.get("m", "")) == k
+		box(x + 12.0, y, DW - 24.0, 54, Color(0.34, 0.22, 0.09) if on else DARK)
+		T(main.Items.mtxt(k, it["mods"][k]) if k != "+" else "＋ 新しい能力をつける", x + 26.0, y + 27.0, DW - 52.0, 23, Color(0.76, 0.8, 1.0) if k != "+" else Color(0.6, 1.0, 0.6))
+		hit(x + 12.0, y, DW - 24.0, 54, func(): pick["m"] = k)
+	if rows == 0:
+		ML("この品には、打ち直せる能力がありません。", x + 20.0, TOP + 100.0, DW - 40.0, 23, DIM)
+	var m := String(pick.get("m", ""))
+	var c1 := Smith.num_cost(it)
+	var c2 := Smith.chg_cost(it)
+	if m == "+":
+		B("能力をつける　%dG" % c2, x + 12.0, H - 88.0, DW - 24.0, 64, func(): Smith.roll_chg(main, it, ""), Color(0.36, 0.23, 0.08), 25)
+	else:
+		var has: bool = it["mods"].has(m)
+		B("数値を打ち直す　%dG" % c1, x + 12.0, H - 160.0, DW - 24.0, 64, func(): Smith.roll_num(main, it, m), Color(0.36, 0.23, 0.08), 25, has)
+		B("別の能力に変える　%dG" % c2 if Smith.can_change(it) else "別の能力には変えられない品", x + 12.0, H - 88.0, DW - 24.0, 64, func(): Smith.roll_chg(main, it, m), Color(0.36, 0.23, 0.08), 25, has and Smith.can_change(it))

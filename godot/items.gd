@@ -264,7 +264,7 @@ static func _gen0(rng: RandomNumberGenerator, ilvl: int, o: Dictionary) -> Dicti
 ## クラス専用装備（ブラウザ版 classItem）：65%で自分の職、いちばん上か一つ下の階級から選ぶ
 static func class_item(rng: RandomNumberGenerator, ilvl: int) -> Dictionary:
 	var CI = load("res://clsitems.gd")
-	var keys := ["warrior", "mage", "healer", "archer", "assassin", "necromancer", "warlock"]
+	var keys: Array = D.CLS.keys()
 	var c: String = cur_cls if (keys.has(cur_cls) and rng.randf() < 0.65) else keys[rng.randi() % keys.size()]
 	var bm := bmap()
 	var lst: Array = []
@@ -347,6 +347,7 @@ static func lines(it: Dictionary) -> Array:
 		return ["巻物", "使うと光の門が開く", "村と今の場所を往復できる", "クリック または Tキー"]
 	var out: Array = []
 	out.append(String(SLOT_NAME.get(it["slot"], it["slot"])) + "（" + String(it["base"]) + "）")
+	out.append("耐久力 %d/100%s" % [dur(it), "　壊れている（使えない）" if broken(it) else ""])
 	if it.has("min"):
 		out.append("ダメージ: %d–%d" % [int(it["min"]), int(it["max"])])
 	if it.has("def"):
@@ -355,7 +356,7 @@ static func lines(it: Dictionary) -> Array:
 		out.append("ブロック率: %d%%" % int(it["blk"]))
 	out.append("必要レベル: %d" % int(it["reqLv"]))
 	if String(it.get("cls", "")) != "":
-		out.append("【%s 専用】" % String({"warrior": "戦士", "mage": "魔導士", "healer": "聖職者", "archer": "弓使い", "assassin": "暗殺者", "necromancer": "死霊術師", "warlock": "呪術師"}.get(it["cls"], it["cls"])))
+		out.append("【%s 専用】" % String({"warrior": "戦士", "mage": "魔導士", "healer": "聖職者", "archer": "弓使い", "assassin": "暗殺者", "necromancer": "死霊術師", "warlock": "呪術師", "karate": "空手家", "ninja": "忍者", "samurai": "侍", "lancer": "竜騎士", "onmyoji": "陰陽師"}.get(it["cls"], it["cls"])))
 	if int(it.get("reqStr", 0)) > 0:
 		out.append("必要筋力: %d" % int(it["reqStr"]))
 	if it.has("imp"):
@@ -368,13 +369,20 @@ static func lines(it: Dictionary) -> Array:
 		out.append("【%s】" % String(D.SETS[sid]["n"]))
 	return out
 
+## 耐久力（0〜100）。昔のセーブの品には値が無いので、100とみなす
+static func dur(it) -> int:
+	return clampi(int(it.get("dur", 100)), 0, 100)
+
+static func broken(it) -> bool:
+	return it is Dictionary and it.has("dur") and int(it["dur"]) <= 0
+
 ## 装備の合計（ブラウザ版 recalc の前半：全 mods・武器・防具・セット効果）
 static func totals(eq: Dictionary) -> Dictionary:
 	var s := {"wMin": 1.0, "wMax": 3.0, "armor": 0.0, "blk": 0.0, "wt": "fist"}
 	var sets := {}
 	for k in eq:
 		var it = eq[k]
-		if it == null or not (it is Dictionary) or not it.has("mods"):
+		if it == null or not (it is Dictionary) or not it.has("mods") or broken(it):
 			continue
 		for m in it["mods"]:
 			s[m] = float(s.get(m, 0.0)) + float(it["mods"][m])
