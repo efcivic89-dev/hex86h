@@ -54,6 +54,8 @@ func measure(vs: Vector2) -> void:
 	H = vs.y / S
 
 func key() -> String:
+	if main.ura_open:
+		return "ura"
 	if main.help_open:
 		return "help"
 	if main.title_open:
@@ -79,12 +81,16 @@ func active() -> bool:
 
 func close() -> void:
 	match key():
+		"ura":
+			main.ura_open = false
+			main.save_game()
 		"help":
 			main.help_open = false
 		"set":
 			main.set_open = false
 		"pick":
 			main.title_pick = false
+			main.ura_new = false
 		"title":
 			pass
 		"pause":
@@ -238,7 +244,7 @@ func draw(hh: Control, vs: Vector2, f: Font, dt: float) -> void:
 	call("_s_" + k)
 	for rk in regs:
 		bar(rk)
-	if k in ["set", "pause", "help", "pick"]:
+	if k in ["set", "pause", "help", "pick", "ura"]:
 		main.msg_t = maxf(0.0, main.msg_t - dt)     # 止まっている画面でも、お知らせは消えていく
 	# お知らせ（金貨が足りない、など）
 	if main.msg_t > 0.0 and k != "title":
@@ -254,15 +260,22 @@ func _s_title() -> void:
 	var sv: Dictionary = main.title_sv
 	var bw := minf(540.0, W * 0.46)
 	var x := W * 0.5 + (W * 0.5 - bw) * 0.5
-	var bh := minf(84.0, (H - 60.0) / 5.0 - 10.0)
-	var y := (H - (bh + 12.0) * 5.0) * 0.5
+	hit(0, H * 0.2, tw, H * 0.32, func(): main.ura_tap())
+	if main.ura_n >= 3:
+		T("あと%d回…" % (7 - main.ura_n), 0, H * 0.34 + 180.0, tw, 24, Color(0.9, 0.3, 0.25), 1)
+	var ur: Dictionary = main.title_ur
+	var nb := 5.0 if ur.is_empty() else 6.0
+	var bh := minf(84.0, (H - 40.0) / nb - 12.0)
+	var y := (H - (bh + 12.0) * nb) * 0.5
 	var has: bool = not sv.is_empty()
-	B("続きから　%s Lv%d・第%d層" % [String(main.Heroes.CLASSES[sv["cls"]]["name"]), int(sv["lvl"]), int(sv["floor"])] if has else "続きから（セーブなし）", x, y, bw, bh, func(): main.title_open = false, Color(0.36, 0.23, 0.08), 27, has)
-	B("新しい冒険をはじめる", x, y + (bh + 12.0), bw, bh, func(): main.title_pick = true, Color(0.2, 0.14, 0.08) if has else Color(0.36, 0.23, 0.08), 27)
+	B("続きから　%s Lv%d・第%d層" % [String(main.Heroes.CLASSES[sv["cls"]]["name"]), int(sv["lvl"]), int(sv["floor"])] if has else "続きから（セーブなし）", x, y, bw, bh, func(): main.title_go(false), Color(0.36, 0.23, 0.08), 27, has)
+	B("新しい冒険をはじめる", x, y + (bh + 12.0), bw, bh, func(): main.title_pick = true; main.ura_new = false, Color(0.2, 0.14, 0.08) if has else Color(0.36, 0.23, 0.08), 27)
 	var lg: bool = main.cloud != null and main.cloud.logged_in()
 	B("ログイン中（クラウド保存）" if lg else "Googleでログイン（続きを受け取る）", x, y + (bh + 12.0) * 2.0, bw, bh, open_cloud, Color(0.12, 0.26, 0.14) if lg else Color(0.14, 0.24, 0.42), 26, main.cloud != null)
 	B("設定", x, y + (bh + 12.0) * 3.0, bw, bh, func(): main.set_open = true, Color(0.16, 0.12, 0.08), 27)
 	B("操作方法", x, y + (bh + 12.0) * 4.0, bw, bh, func(): main.help_open = true, Color(0.16, 0.12, 0.08), 27)
+	if not ur.is_empty():
+		B("裏の冒険　%s Lv%d・第%d層" % [String(main.Heroes.CLASSES[ur["cls"]]["name"]), int(ur["lvl"]), int(ur["floor"])], x, y + (bh + 12.0) * 5.0, bw, bh, func(): main.title_go(true), Color(0.34, 0.07, 0.2), 27)
 
 func open_cloud() -> void:
 	if main.cloud != null:
@@ -299,6 +312,8 @@ func _s_pause() -> void:
 		["ペット・自動設定", _go.bind("acfg"), DARK], ["切符を使う（%d枚）" % main.tickets, func(): main.pause_open = false; main.use_ticket(), DARK],
 		["ログイン・クラウド", open_cloud, Color(0.14, 0.24, 0.42)], ["設定", func(): main.set_open = true, DARK],
 		["操作方法", func(): main.help_open = true, DARK], ["セーブしてタイトルへ", _to_title, Color(0.3, 0.12, 0.08)]]
+	if main.ura:
+		it.append(["裏技メニュー", func(): main.pause_open = false; main.ura_open = true, Color(0.34, 0.07, 0.2)])
 	var cols := 3
 	var rows := int(ceil(float(it.size()) / float(cols)))
 	var bw := (W - 40.0) / float(cols)
@@ -323,7 +338,7 @@ func _go(k: String) -> void:
 func _to_title() -> void:
 	main.save_game(true)
 	main.pause_open = false
-	main.title_sv = {"cls": main.cls, "lvl": main.plvl, "floor": main.floor_no}
+	main._title_sum()
 	main.title_open = true
 	main.title_pick = false
 	if main.snd != null:
@@ -706,3 +721,17 @@ func _ac(e: Array, d: int) -> void:
 		var o: Array = main.AC_GM if k == "goldMin" else main.AC_LV
 		main.acfg[k] = o[clampi(maxi(0, o.find(int(main.acfg[k]))) + d, 0, o.size() - 1)]
 	main.save_game()
+
+func _s_ura() -> void:
+	var tg := [["god", "無敵（攻撃を受けない・倒れない）"], ["mp", "魔力が減らない"], ["one", "どんな敵も一撃で倒す"]]
+	var bw := (W - 40.0) * 0.5
+	var y0 := region("ura", 14, TOP + 6.0, W - 28.0, H - TOP - 12.0, 3.0 * 76.0 + 2.0 * 92.0 + 130.0) + 6.0
+	for i in 3:
+		var k: String = tg[i][0]
+		toggle_row(tg[i][1], bool(main.gm.get(k, false)), 14, y0 + float(i) * 76.0, W - 40.0, func(): main.gm[k] = not bool(main.gm.get(k, false)); main.save_game())
+	var gv := [["lv", "レベル最大・全部の技"], ["eq", "最強の装備をもらう"], ["item", "金貨・薬・切符を補充"], ["wp", "全部の階へワープ可能に"]]
+	var y1 := y0 + 3.0 * 76.0 + 8.0
+	for i in 4:
+		B(gv[i][1], 14.0 + float(i % 2) * (bw + 6.0), y1 + float(i / 2) * 92.0, bw - 4.0, 82, func(): main.ura_give(gv[i][0]), Color(0.36, 0.23, 0.08), 26)
+	ML("ここは「裏の冒険」です。セーブは普段の冒険と別なので、元のキャラクターはそのまま残っています。普段の冒険へ戻るには、タイトルに戻って「続きから」を選びます。", 20, y1 + 192.0, W - 60.0, 23, DIM)
+	head("裏技メニュー")

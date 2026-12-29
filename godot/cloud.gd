@@ -14,8 +14,7 @@ var token := ""
 var refresh_tok := ""
 var email := ""
 var status := "未ログイン"
-var pending := ""
-var pending_t := 0
+var pend := {}              # 送る予定のセーブ
 var last_push := 0.0
 var busy := false
 const GLogin = preload("res://glogin.gd")
@@ -211,7 +210,7 @@ func sign_out() -> void:
 	uid = ""
 	token = ""
 	refresh_tok = ""
-	pending = ""
+	pend = {}
 	_save_cfg()
 	choice = {}
 	_set_status("ログアウトしました")
@@ -247,31 +246,39 @@ func pull(ask: bool) -> String:
 		return _err_text(res)
 	var d = res["data"]
 	var local_t := int(main.local_save_time())
+	# 裏の冒険：新しいほうを使う
+	var ul := int(main.local_save_time(true))
+	var usv = str_to_var(str(d["u"])) if d is Dictionary and d.has("u") else null
+	if usv is Dictionary and int(d.get("ut", 0)) > ul + 1:
+		main.take_save(usv, true)
+	elif ul > 0:
+		main.push_file(true)
 	if d is Dictionary and d.has("d"):
 		var ct := int(d.get("t", 0))
 		var sv = str_to_var(str(d["d"]))
 		if sv is Dictionary and ask and local_t > 0 and absi(ct - local_t) > 1:
-			choice = {"sv": sv, "t": ct, "login": true}
+			choice = {"sv": sv, "t": ct, "u": false, "login": true}
 			open_page("choice")
 			return "どちらのセーブで遊ぶか選んでください"
 		if sv is Dictionary and ct > local_t + 1:
-			main.apply_save(sv)
+			main.take_save(sv, false)
 			return "クラウドの続きを読み込みました"
 	# この端末のほうが新しい（またはクラウドが空）→ 保存する
 	if local_t > 0:
-		main.save_game(true)
+		main.push_file(false)
 	return ""
 
 func _choose(cloud_side: bool) -> void:
 	var sv: Dictionary = choice.get("sv", {})
+	var u: bool = choice.get("u", false)
 	choice = {}
 	page = "main"
 	_save_cfg()
 	if cloud_side:
-		main.apply_save(sv)
+		main.take_save(sv, u)
 		_set_status("クラウドの続きを読み込みました")
 	else:
-		main.save_game(true)
+		main.push_file(u)
 		_set_status("この端末のセーブを、クラウドに保存しました")
 	_build()
 
@@ -280,33 +287,45 @@ func sum_text(sv: Dictionary, t: int) -> String:
 	var dt := Time.get_datetime_dict_from_unix_time(t + tz)
 	return "%s  Lv%d  第%d層\n%d月%d日 %d:%02d に保存" % [main.Heroes.CLASSES.get(sv.get("cls", ""), {"name": "？"})["name"], int(sv.get("lvl", 1)), int(sv.get("floor", 1)), dt["month"], dt["day"], dt["hour"], dt["minute"]]
 
-func queue(payload: String, t: int) -> void:
-	pending = payload
-	pending_t = t
+## 送る予定を控える。普段の冒険と裏の冒険は、同じ場所の別の欄に入れる
+func queue(payload: String, t: int, u: bool = false) -> void:
+	if u:
+		pend["u"] = payload
+		pend["ut"] = t
+	else:
+		pend["d"] = payload
+		pend["t"] = t
 
 func push_now() -> bool:
-	if not logged_in() or pending == "" or not choice.is_empty():
+	if not logged_in() or pend.is_empty() or not choice.is_empty():
 		return false
-	var p := pending
-	var t := pending_t
-	pending = ""
+	var p := pend
+	pend = {}
 	last_push = Time.get_ticks_msec() / 1000.0
-	var res := await _req("%s/players/%s/godot.json?auth=%s" % [DB, uid, token], HTTPClient.METHOD_PUT, JSON.stringify({"t": t, "d": p}))
-	if int(res["code"]) == 401 and refresh_tok != "":
-		# トークン期限切れ：更新して一度だけ再送
-		if await _refresh():
-			_save_cfg()
-			res = await _req("%s/players/%s/godot.json?auth=%s" % [DB, uid, token], HTTPClient.METHOD_PUT, JSON.stringify({"t": t, "d": p}))
-	if int(res["code"]) == 200:
+	var ok := true
+	# 普段の冒険と裏の冒険は別々に送る（片方が断られても、もう片方は保存される）
+	for k in [["d", "t"], ["u", "ut"]]:
+		if not p.has(k[0]):
+			continue
+		var body := JSON.stringify({k[0]: p[k[0]], k[1]: p[k[1]]})
+		# PATCH＝書いた欄だけを更新する（もう片方の冒険を消さない）
+		var res := await _req("%s/players/%s/godot.json?auth=%s" % [DB, uid, token], HTTPClient.METHOD_PATCH, body)
+		if int(res["code"]) == 401 and refresh_tok != "":
+			# トークン期限切れ：更新して一度だけ再送
+			if await _refresh():
+				_save_cfg()
+				res = await _req("%s/players/%s/godot.json?auth=%s" % [DB, uid, token], HTTPClient.METHOD_PATCH, body)
+		if int(res["code"]) != 200:
+			ok = false
+			_set_status(("裏の冒険はクラウドに保存できませんでした（この端末には保存済み）" if k[0] == "u" else _err_text(res)))
+	if ok:
 		_set_status("ログイン中: %s　保存しました" % email)
-		return true
-	_set_status(_err_text(res))
-	return false
+	return ok
 
 func _process(_dt: float) -> void:
 	_gl_poll()
 	_fit()
-	if pending != "" and logged_in() and not busy:
+	if not pend.is_empty() and logged_in() and not busy:
 		if Time.get_ticks_msec() / 1000.0 - last_push > 15.0:
 			push_now()
 
@@ -468,7 +487,7 @@ func _page_mail() -> void:
 func _page_choice() -> void:
 	body.add_child(_label("セーブが2つあります。どちらで遊びますか？", 27, Color(1.0, 0.88, 0.55)))
 	body.add_child(_label("選ばなかったほうは消えて、元に戻せません。", 22, Color(1.0, 0.65, 0.5)))
-	var lo: Dictionary = main._read_save()
+	var lo: Dictionary = main._read_save(choice.get("u", false))
 	var r := HBoxContainer.new()
 	r.add_theme_constant_override("separation", int(14.0 * S))
 	body.add_child(r)
@@ -541,21 +560,19 @@ func _manual_pull() -> void:
 		_set_status(_err_text(res))
 		return
 	var d = res["data"]
-	var sv = str_to_var(str(d["d"])) if d is Dictionary and d.has("d") else null
+	var kd := "u" if main.ura else "d"
+	var sv = str_to_var(str(d[kd])) if d is Dictionary and d.has(kd) else null
 	if not (sv is Dictionary):
 		_set_status("クラウドにセーブがありません")
 		return
-	choice = {"sv": sv, "t": int(d.get("t", 0))}
+	choice = {"sv": sv, "t": int(d.get("ut" if main.ura else "t", 0)), "u": main.ura}
 	open_page("choice")
 
 func _code(t: String) -> void:
 	var c := t.strip_edges()
-	if c == "最強" or c == "最強モード":
-		if main.title_open:
-			_set_status("このコードは、ゲームを始めてから使ってください")
-			return
+	if c in ["裏技", "最強", "最強モード", "無敵"]:
 		close_ui()
 		main.pause_open = false
-		main.start_max_mode()
+		main.ura_enter()
 	elif c != "":
 		_set_status("このコードは使えません")

@@ -374,7 +374,17 @@ var test_ev := ""
 var test_off := Vector2.ZERO
 var test_ui := ""
 var cloud: Node = null
-var max_mode := false
+## 裏の冒険：裏技を使える、別の世界。セーブも別のファイルで、普段の冒険には影響しない
+var ura := false
+var booted := false          # 起動の途中は、読み込み前の中身でセーブを上書きしない
+var ura_new := false         # 職業を選んだら、裏の冒険として始める
+var ura_open := false        # 裏技メニュー
+var ura_n := 0               # タイトルの題字を続けて押した回数
+var title_ur := {}           # 裏の冒険のセーブの要約
+const GM0 := {"god": true, "mp": true, "one": false}
+var gm := GM0.duplicate()
+func cheat(k: String) -> bool:
+	return ura and bool(gm.get(k, false))
 var ev_t := 22.0
 var flash := 0.0
 var shake := 0.0
@@ -387,6 +397,7 @@ var btn_touch := {}
 var last_dir := Vector2(1, 0)
 const TBTN := [[Vector2(1150, 455), 58.0], [Vector2(1010, 545), 44.0], [Vector2(1035, 420), 44.0]]
 const SAVE_PATH := "user://save.dat"
+const URA_PATH := "user://save_ura.dat"
 # 装備・持ち物
 var eq := {}
 var bag: Array = []
@@ -911,8 +922,10 @@ func _ready() -> void:
 		title_open = true
 		title_pick = test_ui == "pick"
 		title_sv = {"cls": cls, "lvl": plvl, "floor": floor_no} if not sv.is_empty() else {}
+		title_ur = _sum(_read_save(true))
 		if snd != null:
 			snd.set_mood("title")
+	booted = true
 	if cloud != null and not testing:
 		cloud.auto_login()
 	if test_ui == "cloud":
@@ -1481,7 +1494,7 @@ func boss_special(force: String = "") -> void:
 func boss_hurt(d: float) -> void:
 	if boss.is_empty() or not boss["alive"]:
 		return
-	boss["hp"] -= d * dmg_mult
+	boss["hp"] -= d * dmg_mult + (1.0e9 if cheat("one") else 0.0)
 	if boss["hp"] <= 0.0 and boss.get("rew", false):
 		# 時戻し：一度だけ体力4割で蘇る
 		boss["rew"] = false
@@ -2924,34 +2937,149 @@ func _test_setup() -> void:
 
 # ---------- セーブ（端末内: user://save.dat）----------
 func save_game(force_cloud: bool = false) -> void:
-	if testing or max_mode or mode != "":
+	if not booted or testing or mode != "":
 		return
-	if title_open and title_sv.is_empty():
+	if title_open and (title_ur if ura else title_sv).is_empty():
 		return      # まだ始めていないのに、空のセーブを作らない
 	var t := int(Time.get_unix_time_from_system())
-	var txt := var_to_str({"floor": floor_no, "diff": diff, "cls": cls, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills, "tk": tickets, "lvl": plvl, "xp": pxp, "gold": gold, "pots": pots, "bv": bonus_vit, "be": bonus_ene, "bs": bonus_str, "bd": bonus_dex, "skl": sk_lv, "wps": wps, "sp": stat_pts, "kp": skill_pts, "alt": alt, "sw": sw, "chn": chests_n, "evi": evi, "mc": merc_on, "ac": acfg, "stash": stash, "sold": sold, "t": t})
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	if f:
-		f.store_string(txt)
+	var d := {"floor": floor_no, "diff": diff, "cls": cls, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills, "tk": tickets, "lvl": plvl, "xp": pxp, "gold": gold, "pots": pots, "bv": bonus_vit, "be": bonus_ene, "bs": bonus_str, "bd": bonus_dex, "skl": sk_lv, "wps": wps, "sp": stat_pts, "kp": skill_pts, "alt": alt, "sw": sw, "chn": chests_n, "evi": evi, "mc": merc_on, "ac": acfg, "stash": stash, "sold": sold, "t": t}
+	if ura:
+		d["gm"] = gm
+	var txt := var_to_str(d)
+	_write_save(txt, ura)
+	_title_sum()
 	if cloud != null:
-		cloud.queue(txt, t)
+		cloud.queue(txt, t, ura)
 		if force_cloud and cloud.logged_in():
 			cloud.push_now()
 
-## 装備最強モード（ブラウザ版と同じ隠しコード「最強」）：全スロットが最強エリート装備。セーブはされない
-func start_max_mode() -> void:
-	max_mode = true
-	tickets = 3
-	for sl in Items.SLOTS:
-		eq[sl] = Items.make(rng, 60, "elite", sl)
+func _write_save(txt: String, u: bool) -> void:
+	var f := FileAccess.open(URA_PATH if u else SAVE_PATH, FileAccess.WRITE)
+	if f:
+		f.store_string(txt)
+
+func _sum(sv: Dictionary) -> Dictionary:
+	return {} if sv.is_empty() else {"cls": String(sv.get("cls", "warrior")), "lvl": int(sv.get("lvl", 1)), "floor": int(sv.get("floor", 1))}
+
+func _title_sum() -> void:
+	if ura:
+		title_ur = {"cls": cls, "lvl": plvl, "floor": floor_no}
+	else:
+		title_sv = {"cls": cls, "lvl": plvl, "floor": floor_no}
+
+func local_save_time(u: bool = false) -> int:
+	return int(_read_save(u).get("t", 0))
+
+## クラウドのセーブを受け取る。遊んでいるほうの世界なら、すぐ反映する
+func take_save(sv: Dictionary, u: bool) -> void:
+	_write_save(var_to_str(sv), u)
+	if u == ura:
+		apply_save(sv)
+		msg_text = "クラウドのセーブを読み込みました"
+		msg_t = 3.0
+	elif u:
+		title_ur = _sum(sv)
+	else:
+		title_sv = _sum(sv)
+
+## この端末のセーブをクラウドへ送る
+func push_file(u: bool) -> void:
+	if u == ura and not title_open:
+		save_game(true)
+		return
+	var sv := _read_save(u)
+	if not sv.is_empty() and cloud != null:
+		cloud.queue(var_to_str(sv), int(sv.get("t", 0)), u)
+		cloud.push_now()
+
+## タイトルから続きを始める。別の世界のデータが載っていれば、読み直す
+func title_go(u: bool) -> void:
+	if u != ura:
+		ura = u
+		apply_save(_read_save(u))
+	title_open = false
+	title_pick = false
+
+func ura_tap() -> void:
+	ura_n += 1
+	if ura_n >= 7:
+		ura_n = 0
+		ura_enter()
+
+## 裏の冒険へ入る。初めてなら、今のキャラクターを写して作る（元のセーブはそのまま残る）
+func ura_enter() -> void:
+	if ura and not title_open:
+		ura_open = true
+		return
+	if not title_open:
+		if mode != "":
+			leave_special()
+		save_game(true)
+	var sv := _read_save(true)
+	if not sv.is_empty():
+		title_go(true)
+		ura_open = true
+		return
+	var base := _read_save(false)
+	if title_open and base.is_empty():
+		ura_new = true
+		title_pick = true
+		return
+	if title_open and ura:
+		apply_save(base)
+	ura = true
+	title_open = false
+	title_pick = false
+	_ura_first()
+
+func _ura_first() -> void:
+	gm = GM0.duplicate()
+	ura_give("lv")
+	ura_give("eq")
+	ura_give("item")
+	save_game(true)
+	ura_open = true
+	auto_mode = 0
+	moving = false
+
+func ura_give(k: String) -> void:
+	match k:
+		"lv":
+			while plvl < LVMAX:
+				plvl += 1
+				stat_pts += 5
+				skill_pts += 1
+			pxp = 0.0
+			for id in sk_ids():
+				if SkData.SK.has(id):
+					sk_lv[id] = maxi(int(sk_lv.get(id, 0)), int(SkData.MAXLV.get(cls, {}).get(id, 20)))
+			_class_skills()
+			msg_text = "レベル%dになり、技をすべて覚えた" % LVMAX
+		"eq":
+			for sl in Items.SLOTS:
+				# 今までの装備は、空きがあれば持ち物へしまう
+				var bk := bag.find(null)
+				if eq.get(sl) != null and bk >= 0 and String(eq[sl].get("rar", "")) != "elite":
+					bag[bk] = eq[sl]
+				eq[sl] = Items.make(rng, 60, "elite", sl)
+			msg_text = "最強の装備を身につけた"
+		"item":
+			gold = maxi(gold, 9999999)
+			for p in pots:
+				pots[p] = 99
+			tickets = maxi(tickets, 20)
+			for e in EVI_K:
+				evi[e] = maxi(int(evi[e]), 9)
+			msg_text = "金貨・薬・切符を補充した"
+		"wp":
+			for f in range(1, Areas.FLOORS + 1):
+				wps[f] = true
+			msg_text = "すべての階へワープできるようになった"
 	recalc()
 	php = pmaxhp
 	pmp = pmaxmp
-	msg_text = "装備最強モード（セーブなし）"
-	msg_t = 4.0
-
-func local_save_time() -> int:
-	return int(_read_save().get("t", 0))
+	msg_t = 3.0
+	save_game()
 
 ## クラウドから読み込んだセーブを今のゲームに反映する
 func apply_save(sv: Dictionary) -> void:
@@ -2994,16 +3122,19 @@ func apply_save(sv: Dictionary) -> void:
 	recalc()
 	php = pmaxhp
 	pmp = pmaxmp
+	gm = GM0.duplicate()
+	for gk in (sv.get("gm", {}) as Dictionary):
+		gm[gk] = sv["gm"][gk]
+	auto_mode = 0
+	bufs = {}
 	enter_floor(int(sv.get("floor", 1)))
-	title_sv = {"cls": cls, "lvl": plvl, "floor": floor_no}
-	max_mode = false
-	msg_text = "クラウドのセーブを読み込みました"
-	msg_t = 3.0
+	_title_sum()
 
-func _read_save() -> Dictionary:
-	if not FileAccess.file_exists(SAVE_PATH):
+func _read_save(u: bool = false) -> Dictionary:
+	var sp := URA_PATH if u else SAVE_PATH
+	if not FileAccess.file_exists(sp):
 		return {}
-	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	var f := FileAccess.open(sp, FileAccess.READ)
 	var v = str_to_var(f.get_as_text()) if f else null
 	return v if v is Dictionary else {}
 
@@ -3889,7 +4020,7 @@ func ham_btn() -> Rect2:
 	return Rect2(14.0, 44.0, 46.0, 34.0)
 
 func menu_panel() -> Rect2:
-	return Rect2(14.0, 82.0, 168.0, 6.0 * 34.0 + 8.0)
+	return Rect2(14.0, 82.0, 168.0, (7.0 if ura else 6.0) * 34.0 + 8.0)
 
 func _mrect(k: int) -> Rect2:
 	if not menu_open:
@@ -4952,7 +5083,7 @@ func el_mul(el: String) -> float:
 
 ## 自分が受けるダメージ（ブラウザ版 hurtPlayer）：属性は耐性で、物理は軽減で減る。マナシールド・棘の反撃も同じ
 func hurt_player(a: float, el: String = "phys") -> void:
-	if _in_village() or php <= 0.0:
+	if _in_village() or php <= 0.0 or cheat("god"):
 		return
 	var d := a * float(gs["dmgin"])
 	if el != "phys":
@@ -4993,7 +5124,7 @@ func _mon_take(i: int, d: float, el: String, melee: bool, crit: bool) -> float:
 	if e_alive[i] == 0:
 		return 0.0
 	var tr = e_tr[i] if i < e_tr.size() else null
-	if tr != null:
+	if tr != null and not cheat("one"):
 		if tr.has("evade") and rng.randf() < float(tr["evade"]):
 			ftext(e_pos[i], "回避", Color(0.6, 0.69, 1.0), 13)
 			return 0.0
@@ -5156,6 +5287,8 @@ func query(c: Vector2, r: float) -> PackedInt32Array:
 func hurt(i: int, dmg: float) -> void:
 	if e_alive[i] == 0:
 		return
+	if cheat("one"):
+		e_hp[i] = 0.0
 	e_hp[i] -= dmg * dmg_mult * (1.27 if (e_curse.size() > i and e_curse[i] > 0.0) else 1.0)
 	if e_hp[i] <= 0.0:
 		e_alive[i] = 0
@@ -5408,6 +5541,19 @@ func _unhandled_input(ev: InputEvent) -> void:
 			return
 		if ev is InputEventScreenTouch and ev.index == ph.fid:
 			ph.fid = -1
+	if ura_open:
+		# 裏技メニューはPCでも同じ画面を使う。マウスを指1本として渡す
+		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+			var ut := InputEventScreenTouch.new()
+			ut.index = 9
+			ut.position = ev.position
+			ut.pressed = ev.pressed
+			ph.input(ut)
+			ui_hold = true
+		elif ev is InputEventKey and ev.pressed and not ev.echo and ev.keycode in [KEY_ESCAPE, KEY_U]:
+			ph.close()
+		get_viewport().set_input_as_handled()
+		return
 	if ev is InputEventMouseButton and not ev.pressed:
 		ui_hold = false
 	if title_open:
@@ -5476,6 +5622,10 @@ func _unhandled_input(ev: InputEvent) -> void:
 			inv_open = not inv_open
 			if inv_open:
 				quest_open = false
+		elif ev.keycode == KEY_U and ura:
+			ura_open = true
+			moving = false
+			hold_l = false
 		elif ev.keycode == KEY_T or ev.keycode == KEY_P:
 			use_portal()
 		elif ev.keycode == KEY_G:
@@ -5747,13 +5897,17 @@ func wasd() -> bool:
 	return int(gs["keymv"]) == 1
 
 func _ui_blocks() -> bool:
-	return inv_open or char_open or wp_open or acfg_open or merc_open or pause_open or help_open or title_open or shop_open or stash_open or quest_open
+	return inv_open or char_open or wp_open or acfg_open or merc_open or pause_open or help_open or title_open or shop_open or stash_open or quest_open or ura_open
 
 func _set_mult(m: int) -> void:
 	mult = m
 	_build_enemies()
 
 # ---------- 更新 ----------
+func title_logo() -> Rect2:
+	var vs := get_viewport().get_visible_rect().size
+	return Rect2(vs.x * 0.5 - 520.0, 230.0, 520.0, 120.0)
+
 func title_btn(k: int) -> Rect2:
 	var vs := get_viewport().get_visible_rect().size
 	return Rect2(vs.x * 0.5 + 60.0, 250.0 + float(k) * 62.0, 380.0, 50.0)
@@ -5764,6 +5918,9 @@ func title_card(k: int) -> Rect2:
 
 ## 新しい冒険：レベル1・初期装備・金貨100でその職業を始める（ブラウザ版 newPlayer）
 func new_game(c: String) -> void:
+	ura = ura_new
+	ura_new = false
+	gm = GM0.duplicate()
 	diff = 0
 	plvl = 1
 	pxp = 0.0
@@ -5804,6 +5961,9 @@ func new_game(c: String) -> void:
 	enter_floor(1)
 	msg_text = "左クリック: 移動・攻撃 ／ 右クリック: 技 ／ X: 武器セット切替　（H: 操作方法）"
 	msg_t = 5.0
+	_title_sum()
+	if ura:
+		_ura_first()
 
 func _title_click(p: Vector2) -> void:
 	if help_open:
@@ -5818,13 +5978,21 @@ func _title_click(p: Vector2) -> void:
 				return
 		if p.y > 610.0:
 			title_pick = false
+			ura_new = false
 		return
+	if title_logo().has_point(p):
+		ura_tap()
+		return
+	ura_n = 0
 	if title_btn(0).has_point(p):
 		title_pick = true
+		ura_new = false
 	elif title_btn(1).has_point(p) and not title_sv.is_empty():
-		title_open = false
+		title_go(false)
 	elif title_btn(2).has_point(p):
 		help_open = true
+	elif title_btn(3).has_point(p) and not title_ur.is_empty():
+		title_go(true)
 
 func pause_btn(k: int) -> Rect2:
 	var vs := get_viewport().get_visible_rect().size
@@ -5854,7 +6022,7 @@ func _pause_click(p: Vector2) -> void:
 		# セーブしてタイトルへ
 		save_game(true)
 		pause_open = false
-		title_sv = {"cls": cls, "lvl": plvl, "floor": floor_no}
+		_title_sum()
 		title_open = true
 		title_pick = false
 		if snd != null:
@@ -5908,7 +6076,9 @@ func _process(dt: float) -> void:
 		minimap.visible = not title_open and not (tab_on() and ph.active())
 		minimap.offset_left = -246.0 - (ph.inr if tab_on() else 0.0)
 		minimap.offset_right = -14.0 - (ph.inr if tab_on() else 0.0)
-	if pause_open or help_open or title_open:
+	if ura_open and minimap != null:
+		minimap.visible = false
+	if pause_open or help_open or title_open or ura_open:
 		hover_pos = Vector2(-999, -999) if touch_mode else get_viewport().get_mouse_position()
 		hud.queue_redraw()
 		if testing:
@@ -5939,6 +6109,12 @@ func _process(dt: float) -> void:
 		p_pois_t -= dt
 		if not _in_village():
 			php = maxf(1.0, php - p_pois_dps * dt)
+	if cheat("god"):
+		php = pmaxhp
+		p_freeze = 0.0
+		p_pois_t = 0.0
+	if cheat("mp"):
+		pmp = pmaxmp
 	_rebuild_grid()
 	_run_script()
 	hover_pos = get_viewport().get_mouse_position()
@@ -6598,6 +6774,9 @@ func cloud_button() -> Rect2:
 func acfg_btn() -> Rect2:
 	return _mrect(5)
 
+func ura_btn() -> Rect2:
+	return _mrect(6) if ura else Rect2(-1000.0, -1000.0, 1.0, 1.0)
+
 func inv_button() -> Rect2:
 	return _mrect(0)
 
@@ -6611,6 +6790,12 @@ func _inv_mouse(ev: InputEventMouseButton) -> bool:
 		return true
 	if menu_open and not menu_panel().has_point(p):
 		menu_open = false
+	if ura_btn().has_point(p):
+		menu_open = false
+		ura_open = true
+		moving = false
+		hold_l = false
+		return true
 	if cloud != null and cloud_button().has_point(p):
 		menu_open = false
 		cloud.toggle()
@@ -7828,6 +8013,9 @@ func _boss_tex() -> Texture2D:
 
 ## 倒れたとき：ブラウザ版と同じく金貨の1割を失い、村で蘇る（装備と持ち物は無事）
 func _player_die() -> void:
+	if cheat("god"):
+		php = pmaxhp
+		return
 	var lost := int(floor(float(gold) * 0.1))
 	gold -= lost
 	if mode != "":
@@ -11195,7 +11383,7 @@ class Hud extends Control:
 		var vs := get_viewport_rect().size
 		var font := ThemeDB.fallback_font
 		var tab: bool = main.tab_on()
-		if tab and main.ph.active():
+		if (tab and main.ph.active()) or main.ura_open:
 			main.ph.draw(self, vs, font, get_process_delta_time())
 			return
 		if tab:
@@ -11282,6 +11470,8 @@ class Hud extends Control:
 			albl = "牛の牧場"
 		elif main.mode == "ghost":
 			albl = "幽冥の線路"
+		if main.ura:
+			albl = "【裏】" + albl
 		if main._outdoor():
 			albl += "　【%s%s】" % [main.tod_name(), "・血月" if main.tod_blood and main.tod_nf > 0.5 else ""]
 		draw_string_outline(font, Vector2(rx, 200.0 if tab else 196.0), albl, HORIZONTAL_ALIGNMENT_RIGHT, rw, 19 if tab else 14, 4, Color(0, 0, 0, 0.8))
@@ -11339,6 +11529,9 @@ class Hud extends Control:
 		var on: bool = main.cloud != null and main.cloud.logged_in()
 		_stone(cb, Color(0.12, 0.09, 0.07, 0.95), Color(0.3, 0.55, 0.8) if on else Color(0.42, 0.32, 0.18), 2.0)
 		draw_string(font, cb.position + mo, "クラウド", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.8, 0.9, 1.0) if on else Color(0.95, 0.88, 0.7))
+		var ub: Rect2 = main.ura_btn()
+		_stone(ub, Color(0.3, 0.06, 0.18, 0.95), Color(0.75, 0.3, 0.5), 2.0)
+		draw_string(font, ub.position + mo, "裏技 (U)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.85, 0.92))
 		var ib: Rect2 = main.inv_button()
 		_stone(ib, Color(0.12, 0.09, 0.07, 0.95), Color(0.42, 0.32, 0.18), 2.0)
 		draw_string(font, ib.position + mo, "持ち物 (I)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.95, 0.88, 0.7))
@@ -11709,8 +11902,10 @@ class Hud extends Control:
 		draw_string(font, Vector2(cx - 520.0, 400), "地下墓所の底で、堕天の魔王が目を覚ました。", HORIZONTAL_ALIGNMENT_CENTER, 520, 15, Color(0.8, 0.74, 0.62))
 		draw_string(font, Vector2(cx - 520.0, 424), "魔物を斬り、伝説の装備を手にせよ。", HORIZONTAL_ALIGNMENT_CENTER, 520, 15, Color(0.8, 0.74, 0.62))
 		var sv: Dictionary = main.title_sv
-		var names := ["新しい冒険をはじめる", "続きから" if sv.is_empty() else "続きから（%s Lv%d・第%d層）" % [String(Heroes.CLASSES[sv["cls"]]["name"]), int(sv["lvl"]), int(sv["floor"])], "操作方法"]
-		for k in 3:
+		var names := ["新しい冒険をはじめる", "続きから" if sv.is_empty() else "続きから（%s Lv%d・第%d層）" % [String(Heroes.CLASSES[sv["cls"]]["name"]), int(sv["lvl"]), int(sv["floor"])], "操作方法", "裏の冒険（%s Lv%d・第%d層）" % [String(Heroes.CLASSES[main.title_ur["cls"]]["name"]), int(main.title_ur["lvl"]), int(main.title_ur["floor"])] if not main.title_ur.is_empty() else ""]
+		if main.ura_n >= 3:
+			draw_string(font, Vector2(cx - 520.0, 470), "あと%d回…" % (7 - main.ura_n), HORIZONTAL_ALIGNMENT_CENTER, 520, 17, Color(0.85, 0.25, 0.2))
+		for k in (3 if main.title_ur.is_empty() else 4):
 			var b: Rect2 = main.title_btn(k)
 			var off: bool = k == 1 and sv.is_empty()
 			var hov2: bool = b.has_point(main.hover_pos) and not off
