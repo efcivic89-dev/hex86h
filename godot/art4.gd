@@ -109,6 +109,8 @@ static func mat(nm: String, ghost: bool = false) -> ShaderMaterial:
 	m.shader = _gsh if ghost else _csh
 	for s in ["a", "n", "p"]:
 		m.set_shader_parameter("t" + s, _res(DIR + nm + "_" + s + ".webp"))
+	if nm.begins_with("g_"):
+		m.set_shader_parameter("em", 1.15)     # 宝石が白く飛ばない明るさ
 	if nm == "crystal":
 		m.set_shader_parameter("em", 0.75)
 	_mat[k] = m
@@ -118,11 +120,11 @@ static func mat(nm: String, ghost: bool = false) -> ShaderMaterial:
 static func trim(keep: Array) -> void:
 	for d in [_scn, _want]:
 		for k in d.keys():
-			if not keep.has(k) and (String(k).begins_with("v_") or String(k).begins_with("boss_") or _kinds.has(k)):
+			if not keep.has(k) and (String(k).begins_with("v_") or String(k).begins_with("g_") or String(k).begins_with("boss_") or _kinds.has(k)):
 				d.erase(k)
 	for k in _mat.keys():
 		var b := String(k).split("#")[0]
-		if not keep.has(b) and (b.begins_with("v_") or b.begins_with("boss_") or _kinds.has(b)):
+		if not keep.has(b) and (b.begins_with("v_") or b.begins_with("g_") or b.begins_with("boss_") or _kinds.has(b)):
 			_mat.erase(k)
 
 static func _meshes(n: Node, out: Array) -> void:
@@ -228,7 +230,7 @@ static func animate(r: Dictionary, mv: bool, sw: float, dt: float, spd: float, f
 		r["atk"] = float(r["atk"]) - dt
 		want = String(r["cur"])
 	elif sw > 0.0 and not bool(r.get("swh", false)):
-		want = "cast" if bool(r["cast"]) else "attack"
+		want = String(r.get("atkn", "cast" if bool(r["cast"]) else "attack"))
 		var ln: float = ap.get_animation(want).length
 		var sp := 1.35 if ln < 1.1 else 1.6
 		r["atk"] = ln / sp - 0.08
@@ -238,13 +240,15 @@ static func animate(r: Dictionary, mv: bool, sw: float, dt: float, spd: float, f
 	elif mv:
 		want = "walk"
 	r["swh"] = sw > 0.0
+	if want == "idle" or want == "walk":
+		want += String(r.get("sfx", ""))       # 杖を持っているときの構え
 	if r["cur"] != want:
 		r["cur"] = want
 		ap.play(want, 0.16)
-	if want == "walk":
+	if want.begins_with("walk"):
 		ap.speed_scale = clampf(spd / (2.9 * float(r.get("stride", 1.0))), 0.45, 2.4) * float(r["var"])
 	else:
-		ap.speed_scale = float(r["var"]) if want == "idle" else 1.0
+		ap.speed_scale = float(r["var"]) if want.begins_with("idle") else 1.0
 	r["acc"] = float(r["acc"]) + dt
 	if not far or float(r["acc"]) > 0.06:
 		ap.advance(float(r["acc"]))

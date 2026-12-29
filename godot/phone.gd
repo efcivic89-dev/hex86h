@@ -390,7 +390,7 @@ func cell(it, x: float, y: float, s: float, ph: String, sel: bool) -> void:
 			T(it["base"], x + 3.0, y + s * 0.5, s - 6.0, 18, ic, 1)
 		h.draw_rect(r, ic, false, 2.0)
 		if not it.get("tp", false) and not main.can_equip(it):
-			h.draw_rect(r.grow(-1), Color(0.7, 0.05, 0.05, 0.3))
+			h.draw_rect(r.grow(-1), Color(0.7, 0.05, 0.05, 0.16))
 	else:
 		h.draw_rect(r, Color(0.3, 0.24, 0.14), false, 1.0)
 		if ph != "":
@@ -473,22 +473,32 @@ func _s_inv() -> void:
 	if int(tab.get("inv", 1)) == 0:
 		var gw := W - DW - 44.0
 		var all: Array = main.EQ_ALL + ["altw", "alts"]
-		var n := 4
+		# 左に今の姿、右に装備の枠
+		var fh := H - TOP - 24.0
+		var fw := minf(gw * 0.40, fh / 1.5)
+		box(14, TOP + 8.0, fw, fh, Color(0.055, 0.045, 0.042))
+		if main.doll != null:
+			var iw := minf(fw - 8.0, (fh - 50.0) / 1.5)
+			h.draw_texture_rect(main.doll.tex(), R(14.0 + (fw - iw) * 0.5, TOP + 10.0 + (fh - 50.0 - iw * 1.5) * 0.5, iw, iw * 1.5), false)
+		T("%s　Lv %d" % [String(main.Heroes.CLASSES[main.cls]["name"]), main.plvl], 14, TOP + fh - 22.0, fw, 24, GOLD, 1)
+		var ox := fw + 12.0
+		gw -= ox
+		var n := 3
 		var cw := gw / float(n)
 		var s := minf(cw - 14.0, 96.0)
-		var y0 := region("eq", 14, TOP + 8.0, gw, H - TOP - 16.0, 3.0 * (s + 40.0) + 84.0) + 4.0
+		var y0 := region("eq", 14.0 + ox, TOP + 8.0, gw, H - TOP - 16.0, 4.0 * (s + 40.0) + 160.0) + 4.0
 		for i in all.size():
 			var sl: String = all[i]
-			var x := 14.0 + float(i % n) * cw + (cw - s) * 0.5
+			var x := 14.0 + ox + float(i % n) * cw + (cw - s) * 0.5
 			var y := y0 + float(i / n) * (s + 40.0)
 			var it = main.eq_get(sl)
 			cell(it, x, y, s, "空き", pick.get("k") == "eq" and pick.get("i") == sl)
 			T(main.EQN[sl], x - 10.0, y + s + 16.0, s + 20.0, 21, DIM, 1)
 			if it != null:
 				hit(x, y, s, s, _pick.bind("eq", sl))
-		var by := y0 + 3.0 * (s + 40.0) + 6.0
-		B("最強装備に着替える", 14, by, gw * 0.5 - 6.0, 66, func(): main.auto_best(), Color(0.36, 0.23, 0.08), 24)
-		B("予備の武器と持ちかえる", 14.0 + gw * 0.5, by, gw * 0.5 - 6.0, 66, func(): main.swap_weapons(), DARK, 24)
+		var by := y0 + 4.0 * (s + 40.0) + 6.0
+		B("最強装備に着替える", 14.0 + ox, by, gw - 6.0, 66, func(): main.auto_best(), Color(0.36, 0.23, 0.08), 24)
+		B("予備の武器と持ちかえる", 14.0 + ox, by + 74.0, gw - 6.0, 66, func(): main.swap_weapons(), DARK, 24)
 		var it2 = main.eq_get(pick["i"]) if pick.get("k") == "eq" else null
 		detail(it2, [["外す", _do.bind(func(): main.unequip(pick["i"])), Color(0.3, 0.14, 0.08)]], "装備をタップすると、説明が出ます。")
 	else:

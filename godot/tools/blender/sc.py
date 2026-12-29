@@ -331,6 +331,7 @@ def finish(S, name, outdir, tris=5000, tex=512, armature=None, anims=None, blood
         c, pr, tx = paint(hv, nr, np.full(n, names.index(mat)), names, S.mats, cav, seed + 3, dirt, blood, ground * .5); _attr(h2, c, pr, tx); objs_hi.append(h2); objs_lo.append(lo2)
     mat, H = hi_material(); H['ao'].inputs['Distance'].default_value = ao_d; H['bp'].inputs['Distance'].default_value *= getattr(S, 'bd', 1)
     for o in objs_hi: o.data.materials.clear(); o.data.materials.append(mat)
+    if getattr(S, 'icon', None): S.icon(objs_hi, mat, H)
     sel(*objs_lo); lo = objs_lo[-1]
     if len(objs_lo) > 1: bpy.ops.object.join()
     lo.name = name; sel(lo); lo.data.materials.clear()

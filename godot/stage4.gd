@@ -3,6 +3,7 @@ extends RefCounted
 ## ゲームの中身（位置・当たり判定）は main.gd のまま。ここは見た目だけを受け持つ。
 
 const A4 = preload("res://art4.gd")
+const Gear = preload("res://gear.gd")
 const CH := 16                 # 地形のまとまり（この単位で画面外を描かない）
 var v                          # view25
 var main
@@ -128,6 +129,7 @@ func build(geo: Node3D) -> void:
 	for t in main.mon_types:
 		want.append(t)
 	want.append(boss_name())
+	want.append_array(Gear.names(String(main.cls), main.eq))
 	for m in main.mact:
 		want.append("hero_" + String(m["cls"]))
 	A4.trim(want)
@@ -639,6 +641,27 @@ func _flash(e: Dictionary, k: int, hp: float, dt: float) -> void:
 		e["fl"] = fl
 		e["rig"]["mat"].set_shader_parameter("hit", Color(0.55, 0.42, 0.36) * fl)
 
+## 主人公：装備している物をそのまま身につける
+func _hero() -> Dictionary:
+	var c := String(main.cls)
+	if not A4.has("hb_" + c):
+		return _take("p", "hero_" + c, 1.12, false, ["mage", "healer", "necromancer", "warlock"].has(c), true)
+	var nm := "hb_" + c
+	var e = rigs.get("p")
+	if e != null and e["nm"] != nm:
+		_free(e["rig"])
+		rigs.erase("p")
+		e = null
+	if e == null:
+		var r: Dictionary = Gear.rig(c, 1.12)
+		r["key"] = nm
+		root.add_child(r["root"])
+		e = {"rig": r, "nm": nm, "used": fr, "init": false, "sp": 0.0, "sc": 1.12}
+		rigs["p"] = e
+	e["used"] = fr
+	Gear.dress(e["rig"], c, main.eq)
+	return e
+
 func boss_name() -> String:
 	if main.mode == "cow":
 		return "boss_cow"
@@ -658,7 +681,7 @@ func sync(dt: float) -> void:
 		var az: float = deg_to_rad(45.0) + v.cyaw
 		wallm.set_shader_parameter("cd", Vector2(cos(az), sin(az)))
 	# 主人公
-	var pe := _take("p", "hero_" + String(main.cls), 1.12, false, ["mage", "healer", "necromancer", "warlock"].has(String(main.cls)), true)
+	var pe := _hero()
 	var lift: float = (main.pz - main._ground_z(main.ppos) + (sin((1.0 - main.leap_t / 0.28) * PI) * 46.0 if main.leap_t > 0.0 else 0.0)) / 45.0
 	_put(pe, main.ppos, v._yaw_screen(main.face), lift, main.moving, main.swing_t / 0.25 if main.swing_t > 0.0 else 0.0, dt)
 	# 護衛

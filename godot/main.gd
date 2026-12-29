@@ -503,6 +503,8 @@ var parts: Array = []  # 火花などの粒子
 var snd: Node = null
 const Snd = preload("res://audio.gd")
 const IcoData = preload("res://icodata.gd")
+const Gear = preload("res://gear.gd")
+var doll: Node = null       # 装備画面の人物
 const ICO_RAR := ["normal", "magic", "rare", "unique", "set", "elite", "class"]
 
 ## 技アイコンの切り出し位置（ブラウザ版の icoCv を焼いた一覧画像）
@@ -857,6 +859,7 @@ func _ready() -> void:
 	cl.add_child(weather)
 	hud = Hud.new()
 	hud.main = self
+	hud.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	hud.set_anchors_preset(Control.PRESET_FULL_RECT)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cl.add_child(hud)
@@ -871,6 +874,9 @@ func _ready() -> void:
 	minimap.offset_top = 12.0
 	minimap.offset_bottom = 172.0
 	cl.add_child(minimap)
+	doll = preload("res://doll.gd").new()
+	doll.main = self
+	add_child(doll)
 	bag.resize(BAG_N)
 	stash.resize(BAG_N)
 	if not testing or test_ui == "cloud":
@@ -9229,7 +9235,7 @@ func _update_pet(dt: float) -> void:
 			if dl <= rngp and dl < bd and pk_ok_loot(l):
 				bd = dl
 				pet_tg = l
-	var to := ppos + Vector2(-0.9 + cos(t_total * 0.8) * 0.5, -0.9 + sin(t_total * 0.8) * 0.5)
+	var to := ppos + Vector2(-1.25 + cos(t_total * 0.8) * 0.25, 0.45 + sin(t_total * 0.8) * 0.25)   # 主人公に重ならない左どなり
 	var sp: float = 8.0
 	var dp := pet_p.distance_to(ppos)
 	if pet_tg != null:
@@ -11316,8 +11322,11 @@ class Hud extends Control:
 		if tx != null:
 			draw_texture_rect_region(tx, r, main.ico_sk(id), mod)
 	func _itico(r: Rect2, it: Dictionary) -> bool:
-		var tx: Texture2D = main.hud_tex("itico")
-		var rg: Rect2 = main.ico_it(it)
+		var tx: Texture2D = main.hud_tex("gearico")
+		var rg: Rect2 = main.Gear.ico(it)
+		if tx == null or rg.size.x <= 0.0:
+			tx = main.hud_tex("itico")
+			rg = main.ico_it(it)
 		if tx == null or rg.size.x <= 0.0:
 			return false
 		var sz := minf(r.size.x, r.size.y) - 4.0
@@ -11972,7 +11981,7 @@ class Hud extends Control:
 				draw_string(font, r.position + Vector2(2, r.size.y * 0.5 + 4), String(it["base"]), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 3, 10, ic)
 			draw_rect(r, ic, false, 1.6)
 			if not it.get("tp", false) and not main.can_equip(it):
-				draw_rect(r.grow(-1), Color(0.7, 0.05, 0.05, 0.3))
+				draw_rect(r.grow(-1), Color(0.7, 0.05, 0.05, 0.16))
 		else:
 			draw_rect(r, Color(0.3, 0.24, 0.14), false, 1.0)
 			if ph != "":
@@ -12029,13 +12038,8 @@ class Hud extends Control:
 			draw_circle(Vector2.ZERO, 40.0, Color(0.0, 0.0, 0.0, 0.45))
 			draw_arc(Vector2.ZERO, 70.0, 0.0, TAU, 40, Color(0.5, 0.38, 0.2, 0.5), 1.5)
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-			var htx: Texture2D = Heroes.sheet(main.cls)
-			if htx != null:
-				var fa := PI * 0.5
-				var ga := atan2((sin(fa) / 16.0 - cos(fa) / 32.0) * 0.5, (cos(fa) / 32.0 + sin(fa) / 16.0) * 0.5)
-				var di := ((int(round(ga / (TAU / float(Heroes.SPR_ND)))) % Heroes.SPR_ND) + Heroes.SPR_ND) % Heroes.SPR_ND
-				var hs := 1.12
-				draw_texture_rect_region(htx, Rect2(hc - Vector2(Heroes.SPR_AX, Heroes.SPR_AY) * hs, Vector2(Heroes.SPR_W, Heroes.SPR_H) * hs), Rect2(0, di * Heroes.SPR_H, Heroes.SPR_W, Heroes.SPR_H))
+			var dw := 236.0
+			draw_texture_rect(main.doll.tex(), Rect2(hc.x - dw * 0.5, hc.y + 22.0 - dw * 1.5, dw, dw * 1.5), false)
 			for side in 2:
 				var arr: Array = main.DOLL_L if side == 0 else main.DOLL_R
 				for s in arr:
