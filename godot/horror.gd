@@ -342,11 +342,13 @@ func update(dt: float) -> void:
 								m.e_pos[i] = cp2
 							m.e_name[i] = "狂信者"
 							n += 1
+					m.evc.mark(k, 0, "儀式を止めた。落ちた宝を拾おう")
 					_say("儀式を乱した！　狂信者たちが、いっせいに振り向く", 3.0)
 					_p("roar", 0.0, 0.8)
 					_prize(c, true)
 					ev.erase(k)
 				elif t > 17.0:
+					m.evc.mark(k, 1, "止められず、強敵が呼び出された")
 					_say("儀式が終わった。…何かが、来る", 3.5)
 					_p("boss")
 					m.add_ring(c, 5.0, 0.8, Color(1.0, 0.1, 0.1))
@@ -384,11 +386,13 @@ func update(dt: float) -> void:
 					if float(e["u"]) > 2.0:
 						var c3: Vector2 = e["p"]
 						if bool(e["good"]):
+							m.evc.mark(k, 0, "中身は宝だった。拾おう")
 							_say("中には、忘れられた宝だけがあった", 2.5)
 							_prize(c3, true)
 							_p("musicbox", -4.0)
 						else:
 							scare("girl")
+							m.evc.mark(k, 1, "中身は魔物だった")
 							_say("中から、あふれ出した", 2.5)
 							_at("squish", c3)
 							for q in 6:

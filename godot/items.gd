@@ -329,7 +329,15 @@ static func start_eq(rng: RandomNumberGenerator, c: String) -> Dictionary:
 	return out
 
 static func make_scroll() -> Dictionary:
-	return {"slot": "scroll", "t": "scroll", "rar": "magic", "ilvl": 1, "base": "ポータル", "name": "タウン・ポータルの巻物", "mods": {}, "reqLv": 1, "reqStr": 0, "set": "", "tp": true}
+	return {"slot": "scroll", "t": "scroll", "rar": "magic", "ilvl": 1, "base": "ポータル", "name": "タウン・ポータルの巻物", "mods": {}, "reqLv": 1, "reqStr": 0, "set": "", "tp": true, "cnt": 1}
+
+## まとめて持てる品（巻物）：1枠に99個まで
+const STACK := 99
+static func stackable(it) -> bool:
+	return it is Dictionary and bool(it.get("tp", false))
+
+static func cnt(it) -> int:
+	return maxi(1, int(it.get("cnt", 1))) if it is Dictionary else 0
 
 static func color_of(it: Dictionary) -> Color:
 	return RAR.get(it.get("rar", "normal"), RAR["normal"])["col"]
@@ -344,7 +352,7 @@ static func mtxt(k: String, v) -> String:
 ## ツールチップの行（ブラウザ版 itemTip と同じ並び）
 static func lines(it: Dictionary) -> Array:
 	if it.get("tp", false):
-		return ["巻物", "使うと光の門が開く", "村と今の場所を往復できる", "クリック または Tキー"]
+		return ["巻物", "持っている数 %d / %d" % [cnt(it), STACK], "使うと光の門が開く", "村と今の場所を往復できる", "クリック または Tキー"]
 	var out: Array = []
 	out.append(String(SLOT_NAME.get(it["slot"], it["slot"])) + "（" + String(it["base"]) + "）")
 	out.append("耐久力 %d/100%s" % [dur(it), "　壊れている（使えない）" if broken(it) else ""])

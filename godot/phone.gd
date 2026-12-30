@@ -445,6 +445,11 @@ func cell(it, x: float, y: float, s: float, ph: String, sel: bool) -> void:
 			h.durbar(r, it)
 		if not it.get("tp", false) and not main.can_equip(it):
 			h.draw_rect(r.grow(-1), Color(0.7, 0.05, 0.05, 0.16))
+		if main.Items.stackable(it):
+			var nt := str(main.Items.cnt(it))
+			var bw := 14.0 + 12.0 * float(nt.length())
+			h.draw_rect(R(x + s - bw - 2.0, y + s - 28.0, bw, 26.0), Color(0, 0, 0, 0.78))
+			T(nt, x + s - bw - 2.0, y + s - 15.0, bw, 21, Color(1.0, 0.95, 0.75), 1)
 	else:
 		h.draw_rect(r, Color(0.3, 0.24, 0.14), false, 1.0)
 		if ph != "":
@@ -569,7 +574,7 @@ func _s_inv() -> void:
 			ac.append(["使う" if it.get("tp", false) else "装備する", _do.bind(func(): main.equip_from_bag(bi, false)), Color(0.16, 0.32, 0.12)])
 			if String(it.get("slot", "")) in ["weapon", "shield"]:
 				ac.append(["予備に装備", _do.bind(func(): main.equip_from_bag(bi, true))])
-			ac.append(["捨てる", _do.bind(func(): main.drop_bag(bi)), Color(0.3, 0.1, 0.07)])
+			ac.append(["1枚捨てる" if it.get("tp", false) else "捨てる", _do.bind(func(): main.drop_bag(bi)), Color(0.3, 0.1, 0.07)])
 		detail(it, ac, "品物をタップすると、説明とボタンが出ます。\n\n持ち物 %d/%d\n金貨 %dG\n体力 %d　魔力 %d\n防御力 %d" % [_count(main.bag), main.bag.size(), main.gold, int(main.pmaxhp), int(main.pmaxmp), int(main.pst.get("def", 0))])
 	if not tab.has("inv"):
 		tab["inv"] = 1

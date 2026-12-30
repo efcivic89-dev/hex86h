@@ -5,6 +5,8 @@ extends RefCounted
 const A4 = preload("res://art4.gd")
 const Gear = preload("res://gear.gd")
 const G4 = preload("res://ground4.gd")
+const E3 = preload("res://ev3d.gd")
+var e3
 var g4
 const CH := 16                 # 地形のまとまり（この単位で画面外を描かない）
 var v                          # view25
@@ -502,6 +504,9 @@ func _sync_objs() -> void:
 			lights.append([o["p"], Color(1.0, 0.4, 0.1), 1.0 + 3.0 * u, 6.0, 2.0])
 			mk += 1
 	main.hor.stage(self, main.hor.sdt)
+	if e3 == null:
+		e3 = E3.new(self)
+	e3.sync(minf(0.05, main.get_process_delta_time()))
 	if g4 != null:
 		g4.sync()
 	for k in objs.keys():

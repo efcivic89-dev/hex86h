@@ -535,6 +535,10 @@ const Tactics = preload("res://tactics.gd")
 const Smith = preload("res://smith.gd")
 const Horror = preload("res://horror.gd")
 const Terrain = preload("res://terrain.gd")
+const EvCard = preload("res://evcard.gd")
+const Eyes = preload("res://eyes.gd")
+const Dread = preload("res://dread.gd")
+var evc
 var terr
 var hor
 var tac = Tactics.new()      # 護衛と敵の戦いの判断
@@ -772,6 +776,7 @@ func walkable(x: float, y: float) -> bool:
 
 func _ready() -> void:
 	terr = Terrain.new(self)
+	evc = EvCard.new(self)
 	call_deferred("_gs_load")
 	rng.seed = 20261213
 	for a in OS.get_cmdline_user_args():
@@ -897,6 +902,12 @@ func _ready() -> void:
 	weather.set_anchors_preset(Control.PRESET_FULL_RECT)
 	weather.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cl.add_child(weather)
+	var eyl := Eyes.new()
+	eyl.setup(self)
+	cl.add_child(eyl)
+	var drd := Dread.new()
+	drd.setup(self, eyl.mat.get_shader_parameter("nt"))
+	cl.add_child(drd)
 	hud = Hud.new()
 	hud.main = self
 	hud.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -964,7 +975,7 @@ func _ready() -> void:
 		_merc_spawn_all()
 	if sv.is_empty():
 		bag[0] = Items.make_scroll()
-		bag[1] = Items.make_scroll()
+		bag[0]["cnt"] = 2
 	if not testing or test_ui == "title" or test_ui == "pick":
 		title_open = true
 		title_pick = test_ui == "pick"
@@ -1825,6 +1836,7 @@ func ev3_fire(kind: String) -> bool:
 			tone("sine", 70.0, 50.0, 1.0, 0.12)
 		_:
 			return false
+	evc.fired(kind)
 	msg_t = 3.5
 	return true
 
@@ -1901,11 +1913,15 @@ func _update_ev3(dt: float) -> void:
 		if open > 0.6 and not moving:
 			ey["still"] = float(ey["still"]) + dt
 			if float(ey["still"]) > 1.4 and rng.randf() < dt * 3.0:
+				ey["n"] = int(ey.get("n", 0)) + 1
 				hurt_player(maxf(5.0, round(pmaxhp * 0.025)), "arcane")
 		else:
 			ey["still"] = maxf(0.0, float(ey["still"]) - dt * 2.0)
 		if float(ey["t"]) >= 12.0:
 			ev3.erase("eye")
+			if int(ey.get("n", 0)) == 0:
+				hor._prize(ppos + Vector2(1.0, 0.6), true)
+				_glow_at(ppos + Vector2(1.0, 0.6), Color(1.0, 0.8, 0.4))
 			msg_text = "眼が、閉じた…"
 			msg_t = 2.5
 	if ev3.has("crow"):
@@ -2055,8 +2071,8 @@ func ev4_fire(kind: String) -> bool:
 			if ev4.has("eyes"):
 				return false
 			var eyes: Array = []
-			for q in 44:
-				eyes.append({"p": ppos + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(3.2, 12.0), "ph": rng.randf() * TAU, "o": rng.randf_range(0.6, 3.2), "s": rng.randf_range(0.7, 1.5), "gold": rng.randf() < 0.2})
+			for q in 30:
+				eyes.append({"p": ppos + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(2.6, 10.0), "ph": rng.randf() * TAU, "o": rng.randf_range(0.6, 3.2), "s": rng.randf_range(0.7, 1.5), "gold": rng.randf() < 0.2})
 			ev4["eyes"] = {"t": 0.0, "eyes": eyes}
 			msg_text = "闇の中に、無数の瞳が開いていく…"
 			tone("sine", 620.0, 180.0, 1.2, 0.03)
@@ -2172,7 +2188,7 @@ func _update_ev4(dt: float) -> void:
 			tone("sawtooth", 95.0, 45.0, 0.7, 0.09)
 			var ey: Array = e["eyes"]
 			for k in 6:
-				var ed: Vector2 = Vector2(ey[k * 7]["p"]) - ppos
+				var ed: Vector2 = Vector2(ey[k * 5 % ey.size()]["p"]) - ppos
 				var i2 := ev_spawn(minf(11.0, ed.length()), ed.angle(), 1.15)
 				if i2 >= 0:
 					e_name[i2] = "闇の眼"
@@ -2186,6 +2202,7 @@ func _update_ev4(dt: float) -> void:
 			var r := rng.randf()
 			if r < 0.45:
 				msg_text = "棺の中には、古の宝が眠っていた！"
+				evc.mark("coffin", 0, "宝が出てきた。落ちた品を拾おう")
 				_item_at(cp, 2, 80.0, "rare")
 				_item_at(cp, 2, 80.0, "")
 				_item_at(cp, 2, 80.0, "")
@@ -2193,10 +2210,13 @@ func _update_ev4(dt: float) -> void:
 				_glow_at(cp, Color(1.0, 0.86, 0.47), 2.0)
 			elif r < 0.78:
 				msg_text = "棺から、眠っていた亡者たちが這い出してきた！"
+				hor.scare("onryo")
+				evc.mark("coffin", 1, "亡者が出てきた")
 				flash = maxf(flash, 0.3)
 				ev_pack(8, 3.0, 5.0, "棺の亡者", 1.1, true)
 			else:
 				msg_text = "棺から立ちのぼる瘴気が、あなたを包み込む…"
+				evc.mark("coffin", 1, "呪われた。10分間、受ける傷が35%増える（経験値は25%増）")
 				tone("sawtooth", 90.0, 30.0, 1.6, 0.12)
 				ev3_curse()
 			msg_t = 3.5
@@ -2250,22 +2270,13 @@ func _update_ev4(dt: float) -> void:
 				hurt_player(maxf(1.0, pmaxhp * 0.12), "phys")
 				p_slow = maxf(p_slow, 2.0)
 				msg_text = "少女が振り向いた——口が、耳まで裂けている！"
+				hor.scare("girl")
 				msg_t = 3.5
 				ev_pack(5, 3.0, 5.0, "少女の怨念", 1.15, true)
 		else:
 			g["tt"] = float(g["tt"]) + dt
 			if float(g["tt"]) > 0.9:
 				ev4.erase("girl")
-
-func _eyes(n: Node2D, c: Vector2, sc: float, gold: bool, al: float) -> void:
-	var col := Color(1.0, 0.9, 0.63, al) if gold else Color(1.0, 0.24, 0.2, al)
-	n.draw_circle(c, 8.0 * sc, Color(col.r, col.g, col.b, 0.12 * al))
-	for k in [-1.0, 1.0]:
-		n.draw_set_transform(c + Vector2(k * 3.4 * sc, 0), 0.0, Vector2(1.0, 0.55))
-		n.draw_circle(Vector2.ZERO, 2.2 * sc, col)
-		n.draw_set_transform(c + Vector2(k * 3.4 * sc, 0), 0.0, Vector2(0.55, 1.0))
-		n.draw_circle(Vector2.ZERO, 1.1 * sc, Color(0.08, 0, 0, al))
-	n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 func _draw_ev4(n: Node2D) -> void:
 	if ev4.has("hands"):
@@ -2295,24 +2306,8 @@ func _draw_ev4(n: Node2D) -> void:
 		var c0: Vector2 = w["c"]
 		var s0: float = w["s"]
 		var pts := PackedVector2Array([iso(c0 + d * s0 + nn * 34.0), iso(c0 + d * s0 - nn * 34.0), iso(c0 + d * (s0 - 6.5) - nn * 34.0), iso(c0 + d * (s0 - 6.5) + nn * 34.0)])
-		n.draw_colored_polygon(pts, Color(0.024, 0.0, 0.055, 0.9))
-		for i in 26:
-			var u := fmod(float(i) * 0.381 + float(w["t"]) * 0.03, 1.0)
-			var v := fmod(float(i) * 0.713, 1.0) * 5.2 + 0.65
-			var ep := iso(c0 + d * (s0 - v) + nn * ((u - 0.5) * 2.0 * 34.0 * 0.55))
-			if sin(t_total * 2.4 + float(i) * 1.7) > -0.55:
-				_eyes(n, ep + Vector2(0, -8), 1.1, i % 5 == 0, 0.8)
-	if ev4.has("eyes"):
-		var e: Dictionary = ev4["eyes"]
-		var et: float = e["t"]
-		var k := minf(1.0, et / 2.5) * minf(1.0, (10.0 - et) / 1.2 + 0.2)
-		for ey in e["eyes"]:
-			if et < float(ey["o"]):
-				continue
-			var bl := sin(t_total * (1.2 + float(ey["s"])) + float(ey["ph"]))
-			var al := minf(1.0, (et - float(ey["o"])) * 1.5) * (1.0 if bl > -0.7 else 0.1) * k
-			if al > 0.05:
-				_eyes(n, iso(ey["p"]) + Vector2(0, -14), float(ey["s"]), ey["gold"], al)
+		if not a4():
+			n.draw_colored_polygon(pts, Color(0.024, 0.0, 0.055, 0.9))
 	if ev4.has("coffin") and not a4():
 		var cc := iso(ev4["coffin"]["p"])
 		n.draw_set_transform(cc, 0.0, Vector2(1.0, 0.5))
@@ -2451,6 +2446,11 @@ func ev5_fire(kind: String) -> bool:
 			tone("sine", 330.0, 260.0, 1.4, 0.07)
 		_:
 			return false
+	evc.fired(kind)
+	if kind == "blessing":
+		evc.quick("妖精の祝福", 0, "体力とマナが40%回復。75秒間、力が強くなる")
+	elif kind == "lostgift":
+		evc.quick("落とし物", 0, "近くに品物と金貨が落ちている。拾おう")
 	msg_t = 3.5
 	return true
 
@@ -2465,6 +2465,7 @@ func _update_ev5(dt: float) -> void:
 			var gp := e_pos[gi]
 			ev5.erase("goblin")
 			msg_text = "小鬼が金貨袋を落とした！"
+			evc.mark("goblin", 0, "小鬼を倒した。金貨と品物を拾おう")
 			msg_t = 3.0
 			sfx("gold")
 			for k in 7:
@@ -2477,6 +2478,7 @@ func _update_ev5(dt: float) -> void:
 			e_name.erase(gi)
 			ev5.erase("goblin")
 			msg_text = "小鬼は闇の中へ逃げ去った…"
+			evc.mark("goblin", 1, "倒せずに、逃げられた")
 			msg_t = 3.0
 	if ev5.has("bounty"):
 		var b: Dictionary = ev5["bounty"]
@@ -2485,6 +2487,7 @@ func _update_ev5(dt: float) -> void:
 			var bp := e_pos[bi]
 			ev5.erase("bounty")
 			msg_text = "賞金首を討ち取った！ 褒美が転がり落ちた"
+			evc.mark("bounty", 0, "討ち取った。精霊の品をもらい、宝も落ちた")
 			msg_t = 3.5
 			_item_at(bp, 3, 100.0, "rare")
 			_item_at(bp, 3, 100.0, "magic")
@@ -2605,11 +2608,15 @@ func _update_ev5(dt: float) -> void:
 			if r < 0.55:
 				ev3_give_rand()
 				msg_text = "旅人は静かに頷き、何かを手渡して霧に消えた"
+				evc.mark("wander", 0, "精霊の品をもらった（5〜8キーで使う）")
 			elif r < 0.85:
 				_item_at(wp, 2, 80.0, "rare")
 				msg_text = "旅人は古びた品を残して霧に消えた"
+				evc.mark("wander", 0, "品物を置いていった。拾おう")
 			else:
 				msg_text = "旅人が振り向いた——顔が、ない！"
+				hor.scare("mimic")
+				evc.mark("wander", 1, "正体は亡者だった")
 				flash = maxf(flash, 0.4)
 				tone("sawtooth", 95.0, 45.0, 0.7, 0.09)
 				for q2 in 4:
@@ -2676,8 +2683,10 @@ func fire_event(kind: String) -> void:
 	if EV3_KINDS.has(kind):
 		ev3_fire(kind)
 		return
+	evc.fired(kind)
 	var back_a := last_dir.angle() + PI
 	if kind == "ambush":
+		evc.quick("奇襲", 2, "背後に敵が現れた。振り向いて戦え")
 		# 背後からの奇襲
 		msg_text = "背後で、何かが動いた…"
 		msg_t = 2.5
@@ -2724,6 +2733,7 @@ func fire_event(kind: String) -> void:
 		add_ring(sp2, 5.0, 0.6, Color(0.78, 0.63, 1.0))
 		tone("sawtooth", 1500.0, 300.0, 0.7, 0.06)
 		msg_text = "どこかで悲鳴が響いた"
+		evc.quick("悲鳴", 2, "悲鳴のした方から、敵が2体近づいてくる")
 		msg_t = 2.5
 		flash = 0.18
 		ev_spawn(7.0, sa, 1.3)
@@ -3037,6 +3047,7 @@ func _clean_items() -> void:
 	for i in bag.size():
 		if bag[i] != null and (not (bag[i] is Dictionary) or not bag[i].has("mods")):
 			bag[i] = null
+	bag_stack()
 
 func _test_setup() -> void:
 	if test_eq != "":
@@ -3350,7 +3361,7 @@ func use_portal() -> void:
 		msg_text = "タウン・ポータルの巻物がありません"
 		msg_t = 2.0
 		return
-	bag[k] = null
+	bag_take1(k)
 	portal_a = _safe_pos(ppos + last_dir * 2.0)
 	portal_on = true
 	portal_cd = 1.0
@@ -3433,11 +3444,62 @@ func quest_accept_all() -> void:
 	msg_t = 2.5
 
 func _give(it: Dictionary) -> void:
-	var k := bag.find(null)
-	if k >= 0:
-		bag[k] = it
-	else:
+	if not bag_put(it):
 		ground.append({"p": ppos + Vector2(0.8, 0.8), "item": it})
+
+## 持ち物に入れられるか（巻物は、99個に満たない束があれば空き枠がなくても入る）
+func bag_room(it: Dictionary) -> bool:
+	if bag.find(null) >= 0:
+		return true
+	if Items.stackable(it):
+		for b in bag:
+			if Items.stackable(b) and b["name"] == it["name"] and Items.cnt(b) < Items.STACK:
+				return true
+	return false
+
+## 持ち物に入れる。巻物は同じ束に重ね、あふれた分だけ新しい枠を使う
+func bag_put(it: Dictionary) -> bool:
+	if Items.stackable(it):
+		var left := Items.cnt(it)
+		for b in bag:
+			if left > 0 and Items.stackable(b) and not is_same(b, it) and b["name"] == it["name"]:
+				var mv := mini(left, Items.STACK - Items.cnt(b))
+				if mv > 0:
+					b["cnt"] = Items.cnt(b) + mv
+					left -= mv
+		if left <= 0:
+			return true
+		it["cnt"] = left
+	var k := bag.find(null)
+	if k < 0:
+		return false
+	bag[k] = it
+	return true
+
+## ばらばらの巻物を、束にまとめる
+func bag_stack() -> void:
+	for i in bag.size():
+		var it = bag[i]
+		if Items.stackable(it) and Items.cnt(it) < Items.STACK:
+			for j in range(i + 1, bag.size()):
+				var b = bag[j]
+				if not Items.stackable(b) or b["name"] != it["name"]:
+					continue
+				var mv := mini(Items.cnt(b), Items.STACK - Items.cnt(it))
+				if mv <= 0:
+					break
+				it["cnt"] = Items.cnt(it) + mv
+				if Items.cnt(b) <= mv:
+					bag[j] = null
+				else:
+					b["cnt"] = Items.cnt(b) - mv
+
+## 束から1個だけ減らす
+func bag_take1(i: int) -> void:
+	if Items.cnt(bag[i]) > 1:
+		bag[i]["cnt"] = Items.cnt(bag[i]) - 1
+	else:
+		bag[i] = null
 
 func _reward_item(minr: String, uniq: float, bonus_lv: int) -> Dictionary:
 	var rar := Items.pick_rarity(rng, 12.0)
@@ -4801,6 +4863,7 @@ func _build_enemies() -> void:
 	p_slow = 0.0
 	e_name.clear()
 	ev_queue.clear()
+	evc.reset()
 	blackout_t = 0.0
 	var placed := 0
 	var tries := 0
@@ -6140,7 +6203,7 @@ func new_game(c: String) -> void:
 	mode = ""
 	set_class(c)
 	bag[0] = Items.make_scroll()
-	bag[1] = Items.make_scroll()
+	bag[0]["cnt"] = 2
 	enter_floor(1)
 	msg_text = "左クリック: 移動・攻撃 ／ 右クリック: 技 ／ X: 武器セット切替　（H: 操作方法）"
 	msg_t = 5.0
@@ -6374,6 +6437,7 @@ func _process(dt: float) -> void:
 	_update_music(dt)
 	_update_train(dt)
 	_update_events(dt)
+	evc.update(dt)
 	tch.update(dt)
 	_update_auto(dt)
 	_update_player(dt)
@@ -6644,11 +6708,10 @@ func _pickup() -> void:
 	var i := ground.size() - 1
 	while i >= 0:
 		if ground[i]["p"].distance_to(ppos) < 1.4:
-			var slot := bag.find(null)
-			if slot >= 0:
-				bag[slot] = ground[i]["item"]
+			var git: Dictionary = ground[i]["item"]
+			if bag_put(git):
 				sfx("pick")
-				if ["unique", "set", "elite", "class"].has(String(bag[slot].get("rar", ""))) and snd != null:
+				if ["unique", "set", "elite", "class"].has(String(git.get("rar", ""))) and snd != null:
 					snd.jingle()
 				ground.remove_at(i)
 				picks += 1
@@ -6923,6 +6986,8 @@ func auto_best(quiet: bool = false) -> void:
 
 ## 整理：レア度の高い順（同じなら点数順）に詰める
 func bag_sort(arr: Array) -> void:
+	if is_same(arr, bag):
+		bag_stack()
 	var its: Array = []
 	for it in arr:
 		if it != null:
@@ -7072,9 +7137,7 @@ func _inv_mouse(ev: InputEventMouseButton) -> bool:
 				equip_from_bag(bi, Input.is_key_pressed(KEY_SHIFT))
 			else:
 				# 捨てる：足元に落とす
-				if not bag[bi].get("tp", false):
-					ground.append({"p": ppos + Vector2(rng.randf_range(-0.5, 0.5), rng.randf_range(0.3, 0.8)), "item": bag[bi]})
-				bag[bi] = null
+				drop_bag(bi)
 			return true
 	if stash_open:
 		for k in BAG_PG:
@@ -7107,8 +7170,10 @@ func _inv_mouse(ev: InputEventMouseButton) -> bool:
 func drop_bag(bi: int) -> void:
 	if bag[bi] == null:
 		return
-	if not bag[bi].get("tp", false):
-		ground.append({"p": ppos + Vector2(rng.randf_range(-0.5, 0.5), rng.randf_range(0.3, 0.8)), "item": bag[bi]})
+	if bag[bi].get("tp", false):
+		bag_take1(bi)      # 巻物は1枚ずつ捨てる（まちがえて全部なくさないため）
+		return
+	ground.append({"p": ppos + Vector2(rng.randf_range(-0.5, 0.5), rng.randf_range(0.3, 0.8)), "item": bag[bi]})
 	bag[bi] = null
 
 func stash_put(bi: int) -> void:
@@ -9655,10 +9720,9 @@ func _update_pet(dt: float) -> void:
 		pet_cd = 0.06
 		var bd := 1e9
 		var rngp := float(acfg["prng"])
-		var has_slot := bag.find(null) >= 0
 		for g in ground:
 			var dd: float = Vector2(g["p"]).distance_to(ppos)
-			if dd <= rngp and dd < bd and has_slot and pk_ok(g["item"]):
+			if dd <= rngp and dd < bd and pk_ok(g["item"]) and bag_room(g["item"]):
 				bd = dd
 				pet_tg = g
 		for l in loot:
@@ -9683,9 +9747,7 @@ func _update_pet(dt: float) -> void:
 		pet_tg = null
 		pet_cd = 0.0
 		if tg.has("item"):
-			var slot := bag.find(null)
-			if slot >= 0 and pk_ok(tg["item"]):
-				bag[slot] = tg["item"]
+			if pk_ok(tg["item"]) and bag_put(tg["item"]):
 				picks += 1
 				for gi in ground.size():
 					if is_same(ground[gi], tg):
@@ -10821,12 +10883,11 @@ func _update_auto(dt: float) -> void:
 	if not vil:
 		var bd: float = [0.0, 6.0, 7.0, 11.0][am]
 		var bl = null
-		if bag.find(null) >= 0:
-			for g in ground:
-				var gd: float = Vector2(g["p"]).distance_to(ppos)
-				if gd < bd and pk_ok(g["item"]) and _auto_ok(g):
-					bd = gd
-					bl = g
+		for g in ground:
+			var gd: float = Vector2(g["p"]).distance_to(ppos)
+			if gd < bd and pk_ok(g["item"]) and _auto_ok(g) and bag_room(g["item"]):
+				bd = gd
+				bl = g
 		for l in loot:
 			var ld: float = Vector2(l["p"]).distance_to(ppos)
 			if ld < bd and pk_ok_loot(l) and _auto_ok(l):
@@ -11566,34 +11627,11 @@ class Weather extends Control:
 					draw_rect(Rect2(Vector2.ZERO, vs).grow(-float(q) * 26.0), Color(tint.r, tint.g, tint.b, 0.08 * a), false, 28.0)
 		elif drops.size() > 0:
 			drops.clear()
-		if main.ev3.has("moon"):
-			var mt: float = main.ev3["moon"]["t"]
-			var mk := minf(1.0, (75.0 - mt) / 3.0) * minf(1.0, mt / 3.0)
-			draw_rect(full, Color(0.55, 0.03, 0.03, 0.16 * mk))
-			var mc := Vector2(vs.x * 0.78, vs.y * 0.16)
-			draw_circle(mc, 64.0, Color(0.8, 0.08, 0.06, 0.12 * mk))
-			draw_circle(mc, 38.0, Color(0.78, 0.1, 0.08, 0.75 * mk))
-			draw_circle(mc + Vector2(-9, -8), 7.0, Color(0.55, 0.04, 0.04, 0.6 * mk))
-			draw_circle(mc + Vector2(12, 10), 5.0, Color(0.55, 0.04, 0.04, 0.6 * mk))
 		if main.ev3.has("eye"):
 			var yt: float = main.ev3["eye"]["t"]
 			var op := minf(1.0, yt / 3.0) * minf(1.0, (12.0 - yt) / 2.0)
-			var ec := Vector2(vs.x * 0.5, vs.y * 0.2)
 			draw_rect(full, Color(0.3, 0.02, 0.02, 0.14 * op))
-			var epts := PackedVector2Array()
-			for q in 25:
-				var u := float(q) / 24.0
-				epts.append(ec + Vector2((u - 0.5) * 420.0, -sin(u * PI) * 70.0 * op))
-			for q in 25:
-				var u3 := 1.0 - float(q) / 24.0
-				epts.append(ec + Vector2((u3 - 0.5) * 420.0, sin(u3 * PI) * 70.0 * op))
-			if op > 0.05:
-				draw_colored_polygon(epts, Color(0.9, 0.85, 0.75, 0.85 * op))
-				var look: Vector2 = (main.get_viewport().get_canvas_transform() * main.iso(main.ppos) - ec).normalized() * 20.0
-				draw_circle(ec + look * Vector2(1.0, 0.5), 48.0 * op, Color(0.7, 0.1, 0.06, 0.95 * op))
-				draw_circle(ec + look * Vector2(1.0, 0.5), 22.0 * op, Color(0.02, 0, 0, op))
-				draw_polyline(epts, Color(0.3, 0.02, 0.02, op), 3.0)
-		if main.ev3.has("crow"):
+		if main.ev3.has("crow") and not main.a4():
 			var cw: Dictionary = main.ev3["crow"]
 			var ct2: float = cw["t"]
 			for bb in cw["b"]:
@@ -11613,6 +11651,8 @@ class Weather extends Control:
 			draw_rect(full, Color(0.24, 0.31, 0.47, 0.2 * ck))
 			var cr := minf(vs.x, vs.y) * 0.2
 			var cc := Vector2(vs.x * 0.5, vs.y * 0.3)
+			if main.a4():
+				ck = 0.0      # 最高画質では、骨の時計が立体で現れる
 			var ccol := Color(0.78, 0.83, 0.94, 0.55 * ck)
 			draw_arc(cc, cr, 0.0, TAU, 64, ccol, 3.0)
 			draw_arc(cc, cr * 0.92, 0.0, TAU, 64, ccol, 1.0)
@@ -11908,6 +11948,8 @@ class Hud extends Control:
 			var my := vs.y - 172.0 - float(main.msgs.size() - 1 - mi) * (30.0 if tab else 25.0)
 			draw_string_outline(font, Vector2(vs.x * 0.5 - 330, my), String(main.msgs[mi][0]), HORIZONTAL_ALIGNMENT_CENTER, 660, 22 if tab else 18, 5, Color(0, 0, 0, 0.75 * ma))
 			draw_string(font, Vector2(vs.x * 0.5 - 330, my), String(main.msgs[mi][0]), HORIZONTAL_ALIGNMENT_CENTER, 660, 22 if tab else 18, Color(0.91, 0.86, 0.77, ma) if mi < main.msgs.size() - 1 else Color(1.0, 0.9, 0.5, ma))
+		if not panel_up and not main.title_open and not main.ph.active():
+			main.evc.draw(self, font, vs, tab)
 		if main.dbg_hud:
 			draw_string(font, Vector2(14, 200), "左クリック=移動/攻撃  右クリック=技  E=技2  1〜4/Q/W=ポーション  T=ポータル  G=切符  I=持ち物  ［ ］=階層移動", HORIZONTAL_ALIGNMENT_LEFT, vs.x - 280.0, 13, Color(0.7, 0.65, 0.55))
 		if main.title_open:
@@ -12375,6 +12417,10 @@ class Hud extends Control:
 			draw_rect(r, ic, false, 1.6)
 			if not it.get("tp", false) and not main.can_equip(it):
 				draw_rect(r.grow(-1), Color(0.7, 0.05, 0.05, 0.16))
+			if Items.stackable(it):
+				var cp := r.position + Vector2(0, r.size.y - 4.0)
+				draw_string_outline(font, cp, str(Items.cnt(it)), HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 4.0, 13, 5, Color(0, 0, 0, 0.95))
+				draw_string(font, cp, str(Items.cnt(it)), HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 4.0, 13, Color(1.0, 0.95, 0.75))
 		else:
 			draw_rect(r, Color(0.3, 0.24, 0.14), false, 1.0)
 			if ph != "":
