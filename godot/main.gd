@@ -534,6 +534,8 @@ const Gear = preload("res://gear.gd")
 const Tactics = preload("res://tactics.gd")
 const Smith = preload("res://smith.gd")
 const Horror = preload("res://horror.gd")
+const Terrain = preload("res://terrain.gd")
+var terr
 var hor
 var tac = Tactics.new()      # 護衛と敵の戦いの判断
 var doll: Node = null       # 装備画面の人物
@@ -769,6 +771,7 @@ func walkable(x: float, y: float) -> bool:
 	return map[iy * MW + ix] == 1 and not blk.has(iy * MW + ix)
 
 func _ready() -> void:
+	terr = Terrain.new(self)
 	call_deferred("_gs_load")
 	rng.seed = 20261213
 	for a in OS.get_cmdline_user_args():
@@ -1207,6 +1210,8 @@ func _spawn_npcs() -> void:
 	vil_objs.clear()
 	vil_lights.clear()
 	blk.clear()
+	for i in terr.solid:
+		blk[i] = true
 	for l in VilData.LAY:
 		var wp: Vector2 = c + Vector2(float(l[1]), float(l[2]))
 		var m: Array = VilData.META[l[0]]
@@ -3536,6 +3541,13 @@ func _spawn_wobjs() -> void:
 			if not walkable(tp.x, tp.y) or in_vr(tp) or tp.distance_to(village_c) < 5.0:
 				continue
 			traps.append({"p": tp, "k": kinds[rng.randi() % 3], "s": rng.randf(), "st": 0, "fired": false})
+	# 水や崖に重なった物をずらす。丘の上には必ず宝箱
+	for o in wobjs:
+		if String(o["kind"]) != "cave" or not walkable(o["p"].x, o["p"].y):
+			o["p"] = terr.fix(o["p"])
+	for tp2 in terr.tops:
+		if String(tp2[1]) == "spiral" or rng.randf() < 0.5:
+			wobjs.append({"kind": "chest", "p": terr.fix(Vector2(tp2[0]) + Vector2(1.2, -0.6)), "open": false})
 	_gen_ponds()
 	shop_stock.clear()
 	var rars := ["normal", "magic", "magic", "magic", "magic", "rare", "rare", "rare"]
@@ -3560,7 +3572,7 @@ func _gen_ponds() -> void:
 			continue
 		if q.distance_to(sc) < r + 13.0 or q.distance_to(boss_c) < r + 9.0 or q.distance_to(village_c) < r + 24.0:
 			continue
-		var ok := walkable(q.x, q.y)
+		var ok: bool = walkable(q.x, q.y) and terr.has_flat(q, r) and terr.has_flat(q, r * 0.5)
 		for k in 12:
 			if not ok:
 				break
@@ -4326,6 +4338,7 @@ func _npc_click(g: Vector2) -> bool:
 
 # ---------- マップ生成 ----------
 func _gen_map() -> void:
+	terr.reset()
 	map.resize(MW * MH)
 	map.fill(0)
 	var vw := 52
@@ -4333,12 +4346,19 @@ func _gen_map() -> void:
 	blk.clear()
 	vrect = Rect2i(rng.randi_range(6, MW - vw - 6), rng.randi_range(6, MH - vh - 6), vw, vh)
 	var rooms: Array[Rect2i] = [vrect]
+	var big: Array = []      # 丘にする大きな部屋
 	for yy in range(vrect.position.y, vrect.end.y):
 		for xx in range(vrect.position.x, vrect.end.x):
 			map[yy * MW + xx] = 1
-	for i in 44:
+	for i in 150:
+		var hill := i < 70
+		if hill and (big.size() >= 5 or (i < 40 and big.size() >= 3)):
+			continue
 		var w := rng.randi_range(8, 16)
 		var h := rng.randi_range(8, 16)
+		if hill:
+			w = rng.randi_range(21, 25) if i < 40 else rng.randi_range(14, 17)
+			h = w + rng.randi_range(-1, 1)
 		var x := rng.randi_range(2, MW - w - 3)
 		var y := rng.randi_range(2, MH - h - 3)
 		var r := Rect2i(x, y, w, h)
@@ -4350,6 +4370,8 @@ func _gen_map() -> void:
 		if not ok:
 			continue
 		rooms.append(r)
+		if hill:
+			big.append(r)
 		for yy in range(r.position.y, r.end.y):
 			for xx in range(r.position.x, r.end.x):
 				map[yy * MW + xx] = 1
@@ -4362,10 +4384,14 @@ func _gen_map() -> void:
 			x += signi(b.x - x)
 			for k in 2:
 				map[(y + k) * MW + x] = 1
+				terr.cor[(y + k) * MW + x] = 1
+			terr.mark_run(x, y, 0)
 		while y != b.y:
 			y += signi(b.y - y)
 			for k in 2:
 				map[y * MW + x + k] = 1
+				terr.cor[y * MW + x + k] = 1
+			terr.mark_run(x, y, 1)
 	rooms_list = rooms
 	# 村の柵：外側が通路になっている所だけ「門」、それ以外は通れない柵
 	fence.clear()
@@ -4408,6 +4434,11 @@ func _gen_map() -> void:
 		if rc.distance_to(village_c) > far:
 			far = rc.distance_to(village_c)
 			boss_c = rc
+	terr.build(rng, big, OUT_FLOORS.has(floor_no))
+
+## 弾が飛べる所（歩ける所と、水や溶岩の上）
+func flyable(x: float, y: float) -> bool:
+	return walkable(x, y) or terr.open_at(x, y)
 
 func in_vr(p: Vector2) -> bool:
 	return Rect2(vrect).grow(0.4).has_point(p)
@@ -4459,9 +4490,12 @@ func _build_minimap_tex() -> void:
 	var img := Image.create(MW, MH, false, Image.FORMAT_RGBA8)
 	for y in MH:
 		for x in MW:
-			if map[y * MW + x] != 1:
-				continue
 			if expl.size() == MW * MH and expl[y * MW + x] == 0:
+				continue
+			if terr.any and terr.tt[y * MW + x] in [1, 2, 3, 4]:
+				img.set_pixel(x, y, [Color(0.45, 0.42, 0.38, 0.8), Color(0.25, 0.5, 0.8, 0.8), Color(1.0, 0.4, 0.1, 0.85), Color(0.05, 0.03, 0.07, 0.9)][terr.tt[y * MW + x] - 1])
+				continue
+			if map[y * MW + x] != 1:
 				continue
 			var edge := false
 			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
@@ -4579,7 +4613,7 @@ func _build_floor() -> void:
 				elif kind == 1:
 					wv = 5
 				wcell[y * MW + x] = Vector2i(wv, 0)
-				if dq > 0.92 and ((x + 1 < MW and map[y * MW + x + 1] == 1) or (y + 1 < MH and map[(y + 1) * MW + x] == 1)):
+				if dq > 0.92 and not terr.see(y * MW + x) and ((x + 1 < MW and map[y * MW + x + 1] == 1) or (y + 1 < MH and map[(y + 1) * MW + x] == 1)):
 					torches.append(Vector2(x + 0.5, y + 0.5))
 	_reveal()
 
@@ -4607,14 +4641,14 @@ func _reveal() -> void:
 			if expl[idx] == 0:
 				expl[idx] = 1
 				newly.append(idx)
-			if map[idx] == 0:
+			if map[idx] == 0 and not terr.see(idx):
 				break
 			x += dx
 			y += dy
 	# 見えた床の周り（壁・木）も見える
 	var more: Array = []
 	for idx in newly:
-		if map[idx] != 1:
+		if map[idx] != 1 and not terr.see(idx):
 			continue
 		var cx: int = idx % MW
 		var cy: int = idx / MW
@@ -6179,8 +6213,11 @@ func _pause_click(p: Vector2) -> void:
 
 ## 地面の高さ（ワープポイントの三段の台座）
 func _ground_z(p: Vector2) -> float:
-	if mode != "" or not _in_village():
+	if mode != "":
 		return 0.0
+	var tg: float = terr.ground(p) * 45.0
+	if absf(tg) > 0.1 or not _in_village():
+		return tg
 	var d := p.distance_to(wp_pos())
 	if d < 0.8:
 		return 25.0
@@ -7186,7 +7223,7 @@ func _update_effects(dt: float) -> void:
 		var p: Dictionary = projs[i]
 		p["p"] += p["v"] * dt
 		p["life"] -= dt
-		var dead: bool = p["life"] <= 0.0 or not walkable(p["p"].x, p["p"].y)
+		var dead: bool = p["life"] <= 0.0 or not flyable(p["p"].x, p["p"].y)
 		if not dead and not boss.is_empty() and boss["alive"] and not p["hit"].has("boss") and p["p"].distance_to(boss["p"]) <= p["r"] + 1.0:
 			p["hit"]["boss"] = true
 			boss_hurt(p["dmg"])
@@ -7732,6 +7769,7 @@ func draw_actors(n: Node2D) -> void:
 
 # ---------- 牛の牧場・幽冥の線路・幽霊列車（ブラウザ版と同じ）----------
 func _gen_special() -> void:
+	terr.reset()
 	map.resize(MW * MH)
 	map.fill(0)
 	vrect = Rect2i(-60, -60, 8, 8)
@@ -7760,6 +7798,7 @@ func _gen_special() -> void:
 
 ## 洞窟：小さな迷宮。部屋を数個つないだ奥に主がいる（ブラウザ版 G.cave）
 func _gen_cave() -> void:
+	terr.reset()
 	map.resize(MW * MH)
 	map.fill(0)
 	vrect = Rect2i(-60, -60, 8, 8)
@@ -9361,6 +9400,11 @@ func _update_sound(dt: float) -> void:
 			au = "aura_ki"
 		for k in ["aura_fire", "aura_cold", "aura_light", "aura_heal", "aura_dark", "aura_ki"]:
 			snd.loop_set(k, -17.0 if k == au else -80.0)
+		# 川と溶岩の音：近いほど大きい
+		var ld: float = terr.near_liquid(ppos) if mode == "" else 99.0
+		for k in ["river", "lava"]:
+			var on2: bool = ld < 7.5 and ((k == "river" and terr.liquid == 2) or (k == "lava" and terr.liquid == 3))
+			snd.loop_set(k, lerpf(-9.0, -30.0, clampf(ld / 7.5, 0.0, 1.0)) if on2 else -80.0)
 		snd.room(0 if _outdoor() or _in_village() else (2 if mode == "cave" else 1))
 	grow_t -= dt
 	if grow_t <= 0.0:

@@ -18,6 +18,7 @@ uniform float em = 2.6;
 uniform float gain = 1.0;
 uniform float melt = 0.0;
 uniform float see = 0.0;
+uniform vec3 tintc = vec3(1.0);
 global uniform vec4 pme;
 varying float mt;
 void vertex() { mt = fract(sin(dot(floor(VERTEX * 26.0), vec3(12.99, 78.23, 37.72))) * 43758.5); }
@@ -28,7 +29,7 @@ void fragment() {
 		if (hide > 0.0) { vec2 g = floor(mod(FRAGCOORD.xy, 4.0)); float b = fract((g.x * 5.0 + g.y * 7.0 + mod(g.x * g.y, 3.0) * 3.0) / 16.0); if (b < hide * 0.9) { discard; } } }
 	NORMAL_MAP = texture(tn, UV).rgb; NORMAL_MAP_DEPTH = 1.15;
 	float fl = 0.86 + 0.14 * sin(TIME * 7.0 + a.r * 9.0);
-	vec3 c = a.rgb * gain * (1.0 - 0.42 * p.b); c = c / (1.0 + 0.38 * max(c.r, max(c.g, c.b)));
+	vec3 c = a.rgb * tintc * gain * (1.0 - 0.42 * p.b); c = c / (1.0 + 0.38 * max(c.r, max(c.g, c.b)));
 	ALBEDO = c * (1.0 - p.r);
 	METALLIC = p.b * 0.45; ROUGHNESS = clamp(p.g, 0.12, 1.0); SPECULAR = 0.4;
 	float f = pow(1.0 - clamp(dot(normalize(NORMAL), VIEW), 0.0, 1.0), 3.2);
@@ -287,6 +288,9 @@ uniform sampler2D tp : filter_linear_mipmap, repeat_enable;
 uniform sampler2D tb : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
 uniform sampler2D expl : filter_linear, repeat_disable;
+uniform sampler2D aot : filter_linear, repeat_disable, hint_default_white;
+uniform float useao = 0.0;
+//TER_U
 uniform vec3 tint : source_color = vec3(1.0);
 uniform vec2 msz = vec2(120.0);
 uniform float two = 0.0;
@@ -303,7 +307,9 @@ void fragment() {
 	a = mix(a, texture(tb, u * 0.83 + 0.21).rgb * bk, k); p = mix(p, vec3(0.0, 0.95, 0.0), k);
 	a *= tint * (0.55 + 0.62 * n) * (0.80 + 0.30 * n2);
 	float vis = texture(expl, wp.xz / msz).r;
+	if (useao > 0.0) { vec2 ao = texture(aot, wp.xz / msz).rg; a *= 0.34 + 0.66 * smoothstep(0.42, 0.98, ao.r); float wet = smoothstep(0.02, 0.45, ao.g); a *= 1.0 - 0.50 * wet; p.g = mix(p.g, 0.30, wet * 0.8); }
 	NORMAL_MAP = texture(tn, u).rgb; NORMAL_MAP_DEPTH = 1.1 * (1.0 - 0.5 * k);
+	//TER_F
 	ALBEDO = a * vis * (1.0 - p.r * 0.8); ROUGHNESS = clamp(p.g, 0.22, 1.0); SPECULAR = 0.28;
 	EMISSION = a * p.r * em * vis * (0.75 + 0.25 * sin(TIME * 1.3 + wp.x + wp.z));
 }
@@ -374,9 +380,32 @@ static func floor_mat(f: int, village: bool, cave: bool, noise: Texture2D, expl:
 	m.set_shader_parameter("tb", _t((g[1] if g[1] != "" else g[0]) + "_a"))
 	m.set_shader_parameter("two", 1.0 if g[1] != "" else 0.0)
 	m.set_shader_parameter("tint", g[2])
+	m.set_shader_parameter("em", 0.32 if f == 13 and not village else 1.05)
 	m.set_shader_parameter("bk", 0.34 if g[1] == "sand" else (0.5 if g[1] == "snow" else 0.8))
 	m.set_shader_parameter("noise", noise)
 	m.set_shader_parameter("expl", expl)
+	return m
+
+## 坂・崖・水底の地面：急な所は岩肌にする
+const TER_U := "uniform sampler2D ra : source_color, filter_linear_mipmap, repeat_enable; uniform sampler2D rn : hint_normal, filter_linear_mipmap, repeat_enable; uniform vec3 rt = vec3(1.0); uniform float glow = 0.0; uniform float dkh = 1.0; global uniform vec4 pme; varying vec3 wn;"
+const TER_F := "
+	vec3 q = (VIEW_MATRIX * vec4(pme.xyz, 1.0)).xyz; float hide = smoothstep(0.7, 1.5, VERTEX.z - q.z) * smoothstep(2.6, 1.2, length(VERTEX.xy - q.xy)) * smoothstep(0.5, 0.9, wp.y - pme.y + 1.0);
+	if (hide > 0.0) { vec2 g = floor(mod(FRAGCOORD.xy, 4.0)); float b = fract((g.x * 5.0 + g.y * 7.0 + mod(g.x * g.y, 3.0) * 3.0) / 16.0); if (b < hide * 0.8) { discard; } }
+	vec3 nn = normalize(wn); float sl = smoothstep(0.93, 0.80, nn.y + (n2 - 0.5) * 0.10);
+	if (sl > 0.0) { vec2 ru = (abs(nn.x) > abs(nn.z) ? vec2(wp.z, -wp.y) : vec2(wp.x, -wp.y)) * vec2(0.33, 0.30); vec3 r = texture(ra, ru).rgb * rt * (0.62 + 0.75 * n2); a = mix(a, r, sl); p = mix(p, vec3(0.0, 0.9, 0.0), sl); NORMAL_MAP = mix(NORMAL_MAP, texture(rn, ru).rgb, sl); NORMAL_MAP_DEPTH = 1.5; }
+	if (wp.y < -0.02) { a *= mix(1.0, 0.25, smoothstep(0.0, dkh, -wp.y)); p.g = mix(p.g, 0.35, 0.6); }
+	EMISSION_GLOW"
+static func ter_mat(base: ShaderMaterial, kind: int, rock: Color, brick: bool = false) -> ShaderMaterial:
+	var m: ShaderMaterial = base.duplicate()
+	var s := Shader.new()
+	s.code = FLOOR_SH.replace("//TER_U", TER_U).replace("//TER_F", TER_F.replace("EMISSION_GLOW", "")).replace("void vertex() {", "void vertex() { wn = NORMAL;").replace("EMISSION = a", "EMISSION = vec3(1.0, 0.22, 0.03) * glow * vis * smoothstep(0.5, -0.30, wp.y) * smoothstep(0.97, 0.75, wn.y) * (0.5 + n2) + a")
+	m.shader = s
+	var b := "brick" if brick else "rock"
+	m.set_shader_parameter("ra", _t(b + "_a"))
+	m.set_shader_parameter("rn", _t(b + "_n"))
+	m.set_shader_parameter("rt", Vector3(rock.r, rock.g, rock.b))
+	m.set_shader_parameter("glow", 0.55 if kind == 3 else 0.0)
+	m.set_shader_parameter("dkh", 0.8 if kind != 4 else 2.6)
 	return m
 
 static func wall_mat(f: int, cave: bool, expl: Texture2D) -> ShaderMaterial:

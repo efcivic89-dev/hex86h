@@ -4,6 +4,8 @@ extends RefCounted
 
 const A4 = preload("res://art4.gd")
 const Gear = preload("res://gear.gd")
+const G4 = preload("res://ground4.gd")
+var g4
 const CH := 16                 # 地形のまとまり（この単位で画面外を描かない）
 var v                          # view25
 var main
@@ -40,8 +42,9 @@ func build(geo: Node3D) -> void:
 	clear_rigs()
 	var MW: int = main.MW
 	var MH: int = main.MH
-	var map: PackedByteArray = main.map
 	var out: bool = main.OUT_FLOORS.has(main.floor_no) and main.mode != "cave"
+	g4 = G4.new(self)
+	var map: PackedByteArray = g4.openmap(out)
 	var cave: bool = main.mode == "cave"
 	var f: int = main.floor_no
 	var village_only: bool = f == 0
@@ -78,6 +81,12 @@ func build(geo: Node3D) -> void:
 	var fm := A4.floor_mat(f, false, cave, v.noise_tex, v.expl_tex)
 	var vm: ShaderMaterial = A4.floor_mat(f, true, false, v.noise_tex, v.expl_tex) if main.mode == "" else null
 	wallm = A4.wall_mat(f, cave, v.expl_tex)
+	var aot = g4.ao(near, out)
+	for mt in [fm, vm]:
+		if mt != null:
+			mt.set_shader_parameter("aot", aot)
+			mt.set_shader_parameter("useao", 1.0)
+	var tm: ShaderMaterial = A4.ter_mat(fm, main.terr.liquid, g4.rock_tint())
 	var vr: Rect2 = Rect2(main.vrect).grow(0.0)
 	var H := 2.35
 	for cy in range(0, MH, CH):
@@ -88,6 +97,9 @@ func build(geo: Node3D) -> void:
 			sv.begin(Mesh.PRIMITIVE_TRIANGLES)
 			var ws := SurfaceTool.new()
 			ws.begin(Mesh.PRIMITIVE_TRIANGLES)
+			var tr := SurfaceTool.new()
+			tr.begin(Mesh.PRIMITIVE_TRIANGLES)
+			var ntr := 0
 			var nf := 0
 			var nv := 0
 			var nw := 0
@@ -100,10 +112,17 @@ func build(geo: Node3D) -> void:
 							nw += _wall(ws, map, x, y, MW, MH, H)
 						x += 1
 						continue
+					if not g4.flat(y * MW + x):
+						if g4.cell(tr, x, y):
+							ntr += 1
+						if g4.dais_side(ws, x, y):
+							nw += 1
+						x += 1
+						continue
 					# 横に続くマスは1枚にまとめて面を減らす
 					var vil: bool = vm != null and vr.has_point(Vector2(x + 0.5, y + 0.5))
 					var x2 := x + 1
-					while x2 < mini(MW, cx + CH) and near[y * MW + x2] != 0 and (near[y * MW + x2] == 1 or out) and (vm != null and vr.has_point(Vector2(x2 + 0.5, y + 0.5))) == vil:
+					while x2 < mini(MW, cx + CH) and near[y * MW + x2] != 0 and (near[y * MW + x2] == 1 or out) and g4.flat(y * MW + x2) and (vm != null and vr.has_point(Vector2(x2 + 0.5, y + 0.5))) == vil:
 						x2 += 1
 					var tgt := sv if vil else st
 					for p in [Vector3(x, 0, y), Vector3(x2, 0, y), Vector3(x2, 0, y + 1), Vector3(x, 0, y), Vector3(x2, 0, y + 1), Vector3(x, 0, y + 1)]:
@@ -114,7 +133,7 @@ func build(geo: Node3D) -> void:
 					else:
 						nf += 1
 					x = x2
-			for it in [[nf, st, fm, false], [nv, sv, vm, false], [nw, ws, wallm, true]]:
+			for it in [[nf, st, fm, false], [nv, sv, vm, false], [nw, ws, wallm, true], [ntr, tr, tm, true]]:
 				if int(it[0]) == 0:
 					continue
 				var mi := MeshInstance3D.new()
@@ -123,6 +142,8 @@ func build(geo: Node3D) -> void:
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if it[3] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				geo.add_child(mi)
 	_scatter(geo, near, out, cave, village_only)
+	g4.liquids(geo)
+	g4.props(geo, near, out, cave)
 	_fences()
 	# この階に出る敵の素材を裏で読み始める
 	var want: Array = ["ev_shadow", "ev_girl", "ev_onryo", "ev_mimic", "ev_cultist", "ev_stalker", "well", "maw", "pram", "forge", "ev_lantern", "ev_wander", "ev_ancestor", "ev_horse", "ev_headless", "chest0", "chest1", "shrine", "coffin", "hand", "portal", "stairs", "spikes", "trapF", "trapS", "trapG", "station", "track", "loco", "coach", "hero_" + String(main.cls)]
@@ -159,6 +180,8 @@ func _scatter(geo: Node3D, near: PackedByteArray, out: bool, cave: bool, _vo: bo
 			var i := y * MW + x
 			var nr := near[i]
 			if nr == 0:
+				continue
+			if main.terr.any and main.mode == "" and (main.terr.see(i) or main.terr.tt[i] == 5 or main.terr.tt[i] == 6):
 				continue
 			var h := _h(x, y)
 			var h2 := _h(x + 31, y + 17)
@@ -207,8 +230,9 @@ func _scatter(geo: Node3D, near: PackedByteArray, out: bool, cave: bool, _vo: bo
 			var pos := Vector3(x + 0.5 + (h2 - 0.5) * 2.0 * jit, 0.0, y + 0.5 + (h3 - 0.5) * 2.0 * jit)
 			if jit < 0.0:
 				pos = Vector3(x + 0.5 + jit, 0.0, y + 0.5 + jit)
+			pos.y = main.terr.ground(Vector2(pos.x, pos.z))
 			var rot := h3 * TAU if not nm.begins_with("grave") else (h3 - 0.5) * 0.5
-			var key := "%s|%d|%d" % [nm, x / CH, y / CH]
+			var key := "%s|%d|%d" % [nm, x / 9, y / 9]
 			if not sets.has(key):
 				sets[key] = []
 			sets[key].append(Transform3D(Basis(Vector3.UP, rot).scaled(Vector3.ONE * sc), pos))
@@ -278,7 +302,7 @@ func _obj(key: String, nm: String, p: Vector2, y: float = 0.0, yaw: float = 0.0,
 		n.set_meta("nm", nm)
 		root.add_child(n)
 		objs[key] = n
-	n.position = Vector3(p.x, y, p.y)
+	n.position = Vector3(p.x, y + main.terr.ground(p), p.y)
 	n.rotation.y = yaw
 	n.scale = Vector3.ONE * sc
 	return n
@@ -308,7 +332,7 @@ void fragment() { vec2 p = UV * 2.0 - 1.0; float r = length(p); float a = atan(p
 		n.material_override = m
 		root.add_child(n)
 		objs[key] = n
-	n.position = Vector3(p.x, y, p.y)
+	n.position = Vector3(p.x, y + main.terr.ground(p), p.y)
 	n.rotation = Vector3(0, PI * 0.25, 0) if upright else Vector3(-PI * 0.5, 0, 0)
 
 func _water(key: String, p: Vector2, r: float, col: Color, glow: float) -> void:
@@ -478,6 +502,8 @@ func _sync_objs() -> void:
 			lights.append([o["p"], Color(1.0, 0.4, 0.1), 1.0 + 3.0 * u, 6.0, 2.0])
 			mk += 1
 	main.hor.stage(self, main.hor.sdt)
+	if g4 != null:
+		g4.sync()
 	for k in objs.keys():
 		if not seen.has(k):
 			if is_instance_valid(objs[k]):
@@ -520,7 +546,7 @@ func _blood() -> void:
 		var d: Dictionary = ds[i]
 		var p: Vector2 = d["p"]
 		var sz: float = float(d["r"]) * 0.115
-		bm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, float(d["a"])).scaled(Vector3(sz, 1, sz)), Vector3(p.x, 0.012 + 0.0004 * float(i % 9), p.y)))
+		bm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, float(d["a"])).scaled(Vector3(sz, 1, sz)), Vector3(p.x, 0.012 + 0.0004 * float(i % 9) + main.terr.ground(p), p.y)))
 		var q := int(absf(float(d["s"])) * 97.0) % 4
 		bm.set_instance_custom_data(i, Color(0.5 * float(q % 2), 0.5 * float(q / 2), 0.92, 0))
 
@@ -695,7 +721,7 @@ func sync(dt: float) -> void:
 	_sync_objs()
 	_blood()
 	v.sync_train(dt)
-	RenderingServer.global_shader_parameter_set("pme", Vector4(main.ppos.x, 1.0, main.ppos.y, 0.0))
+	RenderingServer.global_shader_parameter_set("pme", Vector4(main.ppos.x, 1.0 + v.foc_h, main.ppos.y, 0.0))
 	if wallm != null:
 		wallm.set_shader_parameter("me", v.foc)
 		var az: float = deg_to_rad(45.0) + v.cyaw

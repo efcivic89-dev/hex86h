@@ -520,7 +520,7 @@ void fragment() { vec2 p = UV * 2.0 - 1.0; float a = e(p, vec2(0.0, 0.62), vec2(
 		var f: Array = l[i]
 		var sd := 0.13 if int(f[3]) == 0 else -0.13
 		var b := Basis(Vector3.UP, float(f[1]) + PI)
-		foot.multimesh.set_instance_transform(i, Transform3D(b * Basis.from_scale(Vector3(1.0 if int(f[3]) == 0 else -1.0, 1, 1)), Vector3(f[0].x, 0.035, f[0].y) + b * Vector3(sd, 0, 0)))
+		foot.multimesh.set_instance_transform(i, Transform3D(b * Basis.from_scale(Vector3(1.0 if int(f[3]) == 0 else -1.0, 1, 1)), Vector3(f[0].x, m.terr.ground(f[0]) + 0.035, f[0].y) + b * Vector3(sd, 0, 0)))
 		foot.multimesh.set_instance_custom_data(i, Color(clampf(1.0 - (t - float(f[2])) / 9.0, 0.0, 0.95), 0, 0, 0))
 
 # ================================================= 画面（手形・顔）

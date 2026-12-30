@@ -639,7 +639,8 @@ func update(dt: float) -> void:
 		foc = main.ppos
 	else:
 		foc = foc.lerp(main.ppos, 1.0 - exp(-9.0 * dt))
-	var f3 := Vector3(foc.x, 0.0, foc.y)
+	foc_h = lerpf(foc_h, main.terr.ground(main.ppos) if hq and main.mode == "" else 0.0, 1.0 - exp(-6.0 * dt))
+	var f3 := Vector3(foc.x, foc_h, foc.y)
 	var pit: float = cpitch if hq else PITCH
 	var az: float = deg_to_rad(45.0) + (cyaw if hq else 0.0)
 	var hdist: float = L * cos(deg_to_rad(pit))
@@ -666,7 +667,7 @@ func update(dt: float) -> void:
 
 func proj(p: Vector2) -> Vector2:
 	var vs: Vector2 = main.get_viewport().get_visible_rect().size
-	var s := cam3.unproject_position(Vector3(p.x, 0.0, p.y)) * k
+	var s := cam3.unproject_position(Vector3(p.x, main.terr.ground(p) if hq and main.mode == "" else 0.0, p.y)) * k
 	var z: float = main.cam.zoom.x
 	var c := vs * 0.5
 	return c + (s - c) / z
@@ -680,10 +681,19 @@ func unproj(s: Vector2) -> Vector2:
 	var d := cam3.project_ray_normal(scr)
 	if absf(d.y) < 0.0001:
 		return main.ppos
+	if hq and main.mode == "" and main.terr.any and main.terr.hills:
+		# 高い所から順に、地面に当たる位置をさがす
+		var y := 2.9
+		while y > 0.0:
+			var q2 := o + d * ((y - o.y) / d.y)
+			if main.terr.ground(Vector2(q2.x, q2.z)) >= y - 0.06:
+				return Vector2(q2.x, q2.z)
+			y -= 0.12
 	var t := -o.y / d.y
 	var q := o + d * t
 	return Vector2(q.x, q.z)
 
+var foc_h := 0.0
 func _upload_expl() -> void:
 	if main.expl.size() != 120 * 120:
 		return
@@ -781,9 +791,9 @@ func _light4(dt: float) -> void:
 		env.ambient_light_energy = lerpf(0.80, 0.72, nf)
 	else:
 		sun.light_color = Color(0.55, 0.62, 0.95).lerp(ac, 0.35)
-		sun.light_energy = 0.34
-		env.ambient_light_color = Color(0.17, 0.18, 0.25).lerp(ac * 0.3, 0.45)
-		env.ambient_light_energy = 0.85
+		sun.light_energy = 0.50
+		env.ambient_light_color = Color(0.17, 0.18, 0.25).lerp(ac * 0.3, 0.35)
+		env.ambient_light_energy = 1.35 if main.floor_no not in [12, 17, 18] else 0.9
 	if OS.get_environment("ZOO") != "":
 		env.ambient_light_color = Color(0.7, 0.72, 0.8)
 		env.ambient_light_energy = 1.0
@@ -818,7 +828,7 @@ func _light4(dt: float) -> void:
 	# 灯り：自分のランタン＋近い順に7つ
 	var bo: float = 0.35 if main.blackout_t > 0.0 else 1.0
 	var pl: OmniLight3D = lamps[0]
-	pl.position = Vector3(main.ppos.x + 0.5, 3.6, main.ppos.y + 0.7)
+	pl.position = Vector3(main.ppos.x + 0.5, 3.6 + foc_h, main.ppos.y + 0.7)
 	pl.light_color = Color(1.0, 0.80, 0.55)
 	pl.light_energy = (1.9 + 0.12 * sin(main.t_total * 9.0) + 0.08 * sin(main.t_total * 23.0)) * bo
 	pl.omni_range = 10.5 if bo == 1.0 else 5.0
@@ -838,7 +848,7 @@ func _light4(dt: float) -> void:
 			var c: Array = cand[i - 1]
 			var pp: Vector2 = c[0]
 			o.visible = true
-			o.position = Vector3(pp.x, float(c[4]), pp.y)
+			o.position = Vector3(pp.x, float(c[4]) + main.terr.ground(pp), pp.y)
 			o.light_color = c[1]
 			o.light_energy = float(c[2]) * bo * (0.84 + 0.10 * sin(main.t_total * 11.0 + pp.x * 3.0) + 0.06 * sin(main.t_total * 27.0 + pp.y * 5.0))
 			o.omni_range = float(c[3])
