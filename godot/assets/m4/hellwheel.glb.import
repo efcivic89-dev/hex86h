@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://ofka3yyfr1us"
-path="res://.godot/imported/hearse.glb-1ba1efe18f1da63bc6166091d2b6f2e3.scn"
+uid="uid://cacliqxtdm8s1"
+path="res://.godot/imported/hellwheel.glb-d94f051cdb5762fd78ba6f125bafe1d8.scn"
 
 [deps]
 
-source_file="res://assets/m4/hearse.glb"
-dest_files=["res://.godot/imported/hearse.glb-1ba1efe18f1da63bc6166091d2b6f2e3.scn"]
+source_file="res://assets/m4/hellwheel.glb"
+dest_files=["res://.godot/imported/hellwheel.glb-d94f051cdb5762fd78ba6f125bafe1d8.scn"]
 
 [params]
 

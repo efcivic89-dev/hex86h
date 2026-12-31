@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://yxjnaumx2xoh"
-path="res://.godot/imported/hearse.glb-998ab253e1249c11a68a6f10528376ff.scn"
+uid="uid://byn3l4878k2c0"
+path="res://.godot/imported/hellcoach.glb-5ae9c0bcab2d5540b9eac7d60e26d545.scn"
 
 [deps]
 
-source_file="res://assets/m3d/hearse.glb"
-dest_files=["res://.godot/imported/hearse.glb-998ab253e1249c11a68a6f10528376ff.scn"]
+source_file="res://assets/m4/hellcoach.glb"
+dest_files=["res://.godot/imported/hellcoach.glb-5ae9c0bcab2d5540b9eac7d60e26d545.scn"]
 
 [params]
 
@@ -20,7 +20,7 @@ nodes/root_scale=1.0
 nodes/import_as_skeleton_bones=false
 nodes/use_node_type_suffixes=true
 meshes/ensure_tangents=true
-meshes/generate_lods=true
+meshes/generate_lods=false
 meshes/create_shadow_meshes=true
 meshes/light_baking=1
 meshes/lightmap_texel_size=0.2

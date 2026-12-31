@@ -224,6 +224,30 @@ def _(i): return rev(mix((nz(.08, 3000, 12000) * env(.08, .001, .015), 0, 1), *[
 def _(i): d = 5.4; return loop(nrm(lp(N(d), 140)) * (.6 + .4 * nrm(lp(N(d), 2))) + fit(mix(*[(swp(.28, f, f * 1.7) * env(.28, .05, .09), R.random() * 4.6, .45) for f in R.uniform(60, 170, 18)]), int(d * SR)))
 @snd('river', 1, peak=.55)
 def _(i): d = 5.4; return loop(nrm(bp(N(d), 300, 2600)) * (.75 + .25 * nrm(lp(N(d), 3))) + fit(mix(*[(swp(.06, f, f * 1.6) * env(.06, .004, .02), R.random() * 5.2, .16) for f in R.uniform(400, 1600, 150)]), int(d * SR)))
+# ---- 悪魔の馬：いななき・鼻息・吐く火・ひづめ
+def _whinny(d, top, k, seed):      # 高くはね上がり、ふるえながら落ちていく声
+    u = T(d) / d; rl = 11.5 + 2.2 * u; tr = np.sin(2 * np.pi * np.cumsum(np.interp(u, [0, .25, 1], [9, 13, 8.5])) / SR + seed); am = 1 - .62 * np.interp(u, [0, .16, .3, 1], [0, .15, 1, 1]) * (.5 + .5 * tr)
+    f0 = lambda q: np.interp(q, [0, .10, .24, .55, 1], [top * .46, top * .95, top, top * .70, top * .30]) * (1 + .055 * np.interp(q, [0, .2, 1], [0, 1, 1.4]) * tr[:len(q)])
+    g = saw(f0(u) * (1 + .012 * lp(N(d), 80) * 8)); x = sum(a * nrm(svf(g + .09 * N(d), np.interp(u, [0, .25, 1], fs), q)) for a, fs, q in ((1.0, (900, 1500, 800), 3.0), (.7, (1900, 2700, 1700), 4.0), (.35, (3300, 3900, 3000), 4.0)))
+    return nrm(x) * am * np.interp(u, [0, .05, .6, 1], [0, 1, .8, 0])
+@snd('neigh', 3)
+def _(i):
+    d = [1.75, 1.45, 2.05][i]; top = [980, 1120, 860][i]; w = _whinny(d, top, 0, i); lo = np.interp(np.arange(len(w)) * .5, np.arange(len(w)), w)   # 1オクターブ下＝悪魔の声
+    gr = nrm(svf(saw(np.interp(T(d) / d, [0, .2, 1], [92, 118, 55]) * (1 + .25 * np.sign(np.sin(2 * np.pi * 31 * T(d))))) + .6 * N(d), np.interp(T(d) / d, [0, .25, 1], [520, 900, 380]), 2.2)) * adsr(d, .08, .5)
+    return rev(sat(mix((w, 0, .75), (lo * np.interp(T(d) / d, [0, .1, 1], [0, 1, .6]), .02, .60), (gr, .03, .38), (nz(d, 300, 2200) * adsr(d, .1, .7) * .5, 0, .10)), 2.2), 1.1, .30, 3200)
+@snd('snort', 3)
+def _(i):
+    d = .62 + .08 * i; t = T(d); fl = .5 + .5 * np.sign(np.sin(2 * np.pi * np.cumsum(np.interp(t / d, [0, 1], [34 + 4 * i, 19])) / SR)); fl = lp(fl, 180)
+    return sat(mix((nrm(svf(N(d), np.interp(t / d, [0, .2, 1], [700, 1500 + 200 * i, 420]), 1.3)) * (.25 + .75 * fl) * np.minimum(1, t / .02) * np.exp(-t / .24), 0, 1), (nz(d, 60, 260) * fl * np.exp(-t / .2), 0, .9), (nz(d, 2500, 7000) * np.exp(-t / .12), 0, .12)), 1.8)
+@snd('hfire', 2)
+def _(i):
+    d = 1.25 + .15 * i; t = T(d); e = np.interp(t / d, [0, .10, .5, 1], [0, 1, .75, 0]); cr = (R.random(len(t)) > .9991).astype(float); cr = fftconvolve(cr, bp(R.standard_normal(700), 1200, 7000) * np.exp(-np.arange(700) / 110))[:len(t)]
+    return sat(mix((nrm(svf(N(d), np.interp(t / d, [0, .15, 1], [260, 980 + 120 * i, 300]), .9)) * e, 0, 1), (nz(d, 40, 170) * e * (1 + .5 * lp(N(d), 14) * 30), 0, .9), (nz(d, 1800, 6500) * e ** 2, 0, .16), (nrm(cr) * e, 0, .30)), 1.7)
+@snd('hoof', 3)
+def _(i): return sat(mix((mode(.20, [410 + 50 * i, 930, 1720], .022), 0, .55), (swp(.26, 130 - 8 * i, 42) * env(.26, .001, .06), 0, 1.1), (nz(.06, 700, 4200) * env(.06, .001, .012), 0, .55), (nz(.45, 2200, 6500) * env(.45, .02, .10), .02, .10)), 2.0)
+@snd('hgal', 3)      # 2頭が石畳を蹴る（タタタッ）
+def _(i):
+    h = S['hoof'][0]; return rev(mix(*[(h(k % 3), o + R.uniform(0, .014), g) for k, (o, g) in enumerate(((0, .75), (.045, .55), (.115, .85), (.165, .6), (.235, 1.0), (.275, .75)))], (nz(.55, 900, 3800) * adsr(.55, .1, .3), 0, .07)), .5, .15, 2600)
 if __name__ == '__main__':
     w = sys.argv[1].split(',') if len(sys.argv) > 1 else list(S)
     for nm in w:

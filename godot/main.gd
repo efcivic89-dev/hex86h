@@ -571,6 +571,8 @@ const Net = preload("res://net.gd")
 const Wu = preload("res://wu.gd")
 const Rush = preload("res://rush.gd")
 const Chaos = preload("res://chaos.gd")
+const HellRide = preload("res://hellride.gd")
+var coach_show = null       # 悪魔の馬車で運ばれる場面
 var wu                       # みんなとつながる画面・村の人との話
 var rush                     # 突撃
 var chs = Chaos.new(self)
@@ -1363,6 +1365,10 @@ func _spawn_npcs() -> void:
 			br = Vector2i(1, 1)
 		elif kind == "statue" or kind == "stash" or kind == "coach":
 			br = Vector2i(1, 1) if kind != "statue" else Vector2i(0, 0)
+		if kind == "coach":       # 車の前につながれた2頭の馬
+			for dx in range(2, 5):
+				for dy in range(-1, 2):
+					blk[(int(floor(wp.y)) + dy) * MW + int(floor(wp.x)) + dx] = true
 		if kind == "house" or kind == "church" or kind == "tower" or kind == "statue" or kind == "stash" or kind == "coach" or kind == "stall" or kind == "cart":
 			for dy in range(-br.y, br.y + 1):
 				for dx in range(-br.x, br.x + 1):
@@ -4458,7 +4464,7 @@ func _npc_marks(n: Node2D) -> void:
 		var k: String = NPC_T.get(o["kind"], "")
 		var hot: bool = o["kind"] == "elder" and _qst_mark()
 		var w := f.get_string_size(k, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 16.0
-		var c := top_of(o["p"], 2.6 if o["kind"] != "coach" else 2.4, 104.0 if o["kind"] != "coach" else 96.0) + Vector2(0, -16.0 + sin(t_total * 2.2 + float(o["p"].x)) * 2.0)
+		var c := top_of(o["p"], 2.6 if o["kind"] != "coach" else 4.4, 104.0 if o["kind"] != "coach" else 178.0) + Vector2(0, -16.0 + sin(t_total * 2.2 + float(o["p"].x)) * 2.0)
 		if c.x < -5000.0:
 			continue
 		var r := Rect2(c + Vector2(-w * 0.5, -20.0), Vector2(w, 18.0))
@@ -5046,7 +5052,7 @@ func _coach_go() -> void:
 		moving = false
 		hold_l = false
 		talk.sys("「乗れ…地獄の入口まで連れて行ってやる」", "story")
-		tone("sawtooth", 70.0, 45.0, 1.6, 0.12)
+		coach_show = HellRide.Show.new(HellRide, self)
 
 func _coach_tick(dt: float) -> void:
 	if coach_t < 0.0:
@@ -5054,20 +5060,45 @@ func _coach_tick(dt: float) -> void:
 	var t0 := coach_t
 	coach_t += dt
 	php = maxf(php, 1.0)
-	p_inv = maxf(p_inv, 0.3)
-	if fmod(coach_t, 0.42) < dt:
-		tone("square", 95.0, 60.0, 0.07, 0.10)
-	if t0 < 3.4 and coach_t >= 3.4:
-		var d := (village_c - boss_c).normalized()
-		ppos = _safe_pos(boss_c + d * 13.0)
-		ptarget = ppos
-		moving = false
-		if cam:
-			cam.position = iso(ppos)
-			cam.reset_smoothing()
-	if coach_t > 6.2:
+	p_inv = maxf(p_inv, 0.6)
+	coach_show.tick(dt)
+	if v25 != null and vis25_was < 0 and coach_t > 0.4:
+		vis25_was = v25.sub.render_target_update_mode       # 見えないあいだ、元の世界は描かない
+		v25.sub.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	if t0 < HellRide.ARRIVE and coach_t >= HellRide.ARRIVE:
+		_coach_arrive()
+	if coach_t > HellRide.DUR - 0.8:
+		_coach_wake()
+	if coach_t > HellRide.DUR:
 		coach_t = -1.0
+		coach_show.done()
+		coach_show = null
 		talk.sys("悪魔の馬車は %s の領域に着いた…" % boss.get("name", "主"), "danger")
+
+var vis25_was := -1
+func _coach_wake() -> void:
+	if v25 != null and vis25_was >= 0:
+		v25.sub.render_target_update_mode = vis25_was
+	vis25_was = -1
+
+func _coach_arrive() -> void:
+	var d := (village_c - boss_c).normalized()
+	ppos = _safe_pos(boss_c + d * 13.0)
+	ptarget = ppos
+	moving = false
+	if cam:
+		cam.position = iso(ppos)
+		cam.reset_smoothing()
+
+## 場面を飛ばす
+func _coach_skip() -> void:
+	if coach_t < 0.7 or coach_t > HellRide.DUR - 0.9:
+		return
+	if coach_t < HellRide.ARRIVE:
+		_coach_arrive()
+		coach_show._shot(2)
+	coach_t = HellRide.DUR - 0.9
+	coach_show.t = coach_t
 
 func _build_minimap_tex() -> void:
 	var img := Image.create(MW, MH, false, Image.FORMAT_RGBA8)
@@ -6337,6 +6368,11 @@ func _unhandled_input(ev: InputEvent) -> void:
 		# ログイン画面が開いている間は、ゲームに何も届けない
 		if ev is InputEventKey and ev.pressed and ev.keycode == KEY_ESCAPE:
 			cloud.back()
+		get_viewport().set_input_as_handled()
+		return
+	if coach_t >= 0.0:
+		if (ev is InputEventMouseButton or ev is InputEventScreenTouch or ev is InputEventKey) and ev.pressed and not ev.is_echo():
+			_coach_skip()
 		get_viewport().set_input_as_handled()
 		return
 	if rush != null and rush.on:
@@ -12949,6 +12985,9 @@ class Hud extends Control:
 	func _draw() -> void:
 		var vs := get_viewport_rect().size
 		var font := ThemeDB.fallback_font
+		if main.coach_t >= 0.0:
+			_coach(vs, font)
+			return
 		var tab: bool = main.tab_on()
 		if main.tp_on() and not main.title_open and not main._ui_blocks():
 			_aim_mark(vs, font)
@@ -12978,8 +13017,6 @@ class Hud extends Control:
 				var sr2: Rect2 = main.sc_btn(sq)
 				_stone(sr2, Color(0.16, 0.08, 0.2, 0.92), Color(0.75, 0.5, 0.95), 2.0)
 				draw_string(font, sr2.position + Vector2(0, sr2.size.y * 0.5 + (8.0 if tab else 5.0)), scb[sq][0], HORIZONTAL_ALIGNMENT_CENTER, sr2.size.x, 22 if tab else 14, Color(0.95, 0.85, 1.0))
-			if main.coach_t >= 0.0:
-				_coach(vs, font)
 		if not main.title_open and not (main.story != null and main.story.visible):
 			main.talk.draw(self, vs, font)
 		if not tab:
@@ -13488,30 +13525,31 @@ class Hud extends Control:
 		if main.help_open:
 			draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, 0.7))
 
-	## 悪魔の馬車で空を駆ける場面
+	## 悪魔の馬車で空を駆ける場面（hellride.gd が描いた3Dの絵を映す）
 	func _coach(vs: Vector2, font: Font) -> void:
+		var sh = main.coach_show
+		if sh == null:
+			return
 		var t: float = main.coach_t
-		var dk := clampf(minf(t / 0.8, 1.0 - (t - 5.2) / 1.0), 0.0, 1.0)
-		draw_rect(Rect2(Vector2.ZERO, vs), Color(0.02, 0.0, 0.015, dk))
-		if main.glow_tex != null:
-			draw_texture_rect(main.glow_tex, Rect2(vs * Vector2(0.5, 0.75) - Vector2(vs.x, vs.y) * 0.7, vs * 1.4), false, Color(0.7, 0.10, 0.04, 0.5 * dk))
-		for i in 30:
-			var y := fmod(float(i) * 53.0, vs.y)
-			var x := fmod(t * (500.0 + float(i) * 40.0) + float(i) * 97.0, vs.x + 300.0)
-			draw_line(Vector2(x - 200.0, y), Vector2(x - 290.0 - float(i % 5) * 22.0, y + 8.0), Color(1.0, 0.45, 0.25, 0.35 * dk), 2.0)
-		var u := clampf(t / 6.2, 0.0, 1.0)
-		var c := Vector2(vs.x * (0.88 - 0.72 * u), vs.y * (0.66 - 0.14 * sin(u * PI)) + 7.0 * sin(t * 6.0))
-		for i in 10:
-			draw_texture_rect(main.glow_tex, Rect2(c + Vector2(150.0 + 34.0 * float(i), 0.0) - Vector2(60, 60), Vector2(120, 120) * (1.0 - 0.06 * float(i))), false, Color(1.0, 0.35, 0.1, 0.30 * dk))
-		var tx: Texture2D = main._vil_tex(220)
-		if tx != null:
-			var sz := Vector2(tx.get_size()) * (vs.y * 0.52 / float(tx.get_height()))
-			draw_set_transform(c, 0.06 + 0.03 * sin(t * 4.0))
-			draw_texture_rect(tx, Rect2(-sz * 0.5, sz), false, Color(1, 1, 1, dk))
-			draw_set_transform(Vector2.ZERO)
-		var tt := "悪魔の馬車が、空へ昇る…" if t < 2.6 else "%s の領域へ…" % main.boss.get("name", "主")
-		draw_string_outline(font, Vector2(0, vs.y * 0.2), tt, HORIZONTAL_ALIGNMENT_CENTER, vs.x, 30, 8, Color(0, 0, 0, 0.9 * dk))
-		draw_string(font, Vector2(0, vs.y * 0.2), tt, HORIZONTAL_ALIGNMENT_CENTER, vs.x, 30, Color(1.0, 0.62, 0.45, dk))
+		var end: float = clampf((HellRide.DUR - t) / 0.35, 0.0, 1.0)
+		draw_texture_rect(sh.sub.get_texture(), Rect2(Vector2.ZERO, vs), false, Color(1, 1, 1, end))
+		var fc: Color = sh.fade()
+		draw_rect(Rect2(Vector2.ZERO, vs), Color(fc.r, fc.g, fc.b, fc.a * end))
+		var bar := vs.y * 0.095 * minf(1.0, t / 0.5) * end
+		draw_rect(Rect2(0, 0, vs.x, bar), Color(0, 0, 0, 1))
+		draw_rect(Rect2(0, vs.y - bar, vs.x, bar), Color(0, 0, 0, 1))
+		var tx := ""
+		var ta := 0.0
+		for q in [[0.35, 2.45, "「乗れ…地獄の入口まで、連れて行ってやる」"], [3.0, 5.4, "悪魔の馬車が、血の月の空を駆ける…"], [6.0, 8.0, "%s の領域へ" % main.boss.get("name", "主")]]:
+			if t > q[0] and t < q[1]:
+				tx = q[2]
+				ta = minf(1.0, minf((t - q[0]) / 0.35, (q[1] - t) / 0.35))
+		var fs := 30 if main.tab_on() else 24
+		var ty := vs.y - bar - 26.0
+		draw_string_outline(font, Vector2(0, ty), tx, HORIZONTAL_ALIGNMENT_CENTER, vs.x, fs, 8, Color(0, 0, 0, 0.9 * ta))
+		draw_string(font, Vector2(0, ty), tx, HORIZONTAL_ALIGNMENT_CENTER, vs.x, fs, Color(1.0, 0.72, 0.52, ta))
+		if t > 0.9 and t < HellRide.DUR - 1.2:
+			draw_string(font, Vector2(0, vs.y - bar * 0.32), "画面を押すと飛ばす", HORIZONTAL_ALIGNMENT_RIGHT, vs.x - 24.0 - main.ph.inr, 20 if main.tab_on() else 14, Color(0.8, 0.72, 0.62, 0.7))
 
 	func _ac_panel(font: Font, vs: Vector2) -> void:
 		var pr: Rect2 = main.ac_panel()

@@ -8,11 +8,12 @@ k = 0
 for f in sorted(glob.glob(D + '*.png')):
     if not os.path.exists(f.rsplit('_', 1)[0] + '.glb'): continue   # 生成中
     s = f[-5]; im = cv2.imread(f); w = im.shape[0]
-    if s == 'p' or (s == 'n' and w >= 1024): im = cv2.resize(im, (w // 2, w // 2), interpolation=cv2.INTER_AREA)
+    if s == 'p' or (s == 'n' and w >= 1024 and not re.match(r'(hellcoach|nightmare)_', os.path.basename(f))): im = cv2.resize(im, (w // 2, w // 2), interpolation=cv2.INTER_AREA)
     b = os.path.basename(f); w = im.shape[0]   # SMALL
     if re.match(r'(g_|hw_|hp_|fx_)', b): lim = 512 if s == 'a' and re.match(r'g_(armor|helm|shield)', b) else 256
     elif s == 'p' and re.match(r'(hb_|hero_|boss_)', b): lim = 256
     elif re.match(r'hero_', b): lim = 512
+    elif re.match(r'(hellcoach|nightmare)_', b): lim = 1024 if s == 'n' else 2048
     elif s == 'n': lim = 512
     else: lim = 2048
     if w > lim: im = cv2.resize(im, (lim, lim), interpolation=cv2.INTER_AREA)
@@ -25,3 +26,8 @@ print(k, 'converted')
 for f in glob.glob(D + '*_n.webp.import'):
     b = os.path.basename(f); q = open(f).read()
     if not re.match(r'(t_|hb_|boss_)', b) and 'normal_map=1' in q: open(f, 'w').write(q.replace('normal_map=1', 'normal_map=2'))
+
+# LOSSY: 悪魔の馬車は大写しになるので、圧縮のにじまない形式で（ファイルも小さい）
+for f in glob.glob(D + '*.webp.import'):
+    if re.match(r'(hellcoach|nightmare|hellwheel)_', os.path.basename(f)):
+        q = open(f).read(); q = q.replace('compress/mode=2', 'compress/mode=1').replace('lossy_quality=0.7', 'lossy_quality=0.82'); open(f, 'w').write(q)

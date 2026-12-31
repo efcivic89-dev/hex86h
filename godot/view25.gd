@@ -195,7 +195,7 @@ func set_on(on: bool) -> void:
 const Props = preload("res://props3d.gd")
 const Chars = preload("res://chars3d.gd")
 const P3D := {0: "house0", 1: "house1", 2: "house2", 3: "house3", 5: "house0", 6: "house1", 7: "house2", 8: "house3", 9: "house0", 10: "house1", 12: "house2", 13: "house3",
-	210: "tomb", 212: "tomb", 209: "house1", 211: "house2", 213: "house3", 16: "stall0", 17: "stall1", 19: "banner", 15: "bonfire", 14: "statue0", 230: "statue1", 221: "stash", 214: "waypoint", 220: "hearse", 224: "tree0", 225: "tree1", 226: "tree2", 227: "grave0", 228: "grave1", 229: "grave2", 20: "lamp", 18: "cart", 222: "church", 223: "tower"}
+	210: "tomb", 212: "tomb", 209: "house1", 211: "house2", 213: "house3", 16: "stall0", 17: "stall1", 19: "banner", 15: "bonfire", 14: "statue0", 230: "statue1", 221: "stash", 214: "waypoint", 220: "hellcoach", 224: "tree0", 225: "tree1", 226: "tree2", 227: "grave0", 228: "grave1", 229: "grave2", 20: "lamp", 18: "cart", 222: "church", 223: "tower"}
 var props := {}
 const TP := preload("res://tp3.gd")
 var tp := false            # 完全3D（背中ごしの視点）

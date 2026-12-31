@@ -399,6 +399,29 @@ func _water(key: String, p: Vector2, r: float, col: Color, glow: float) -> void:
 const SHC := {"hp": Color(1.0, 0.15, 0.12), "mp": Color(0.2, 0.4, 1.0), "haste": Color(0.3, 1.0, 0.8), "power": Color(1.0, 0.5, 0.1), "guard": Color(0.6, 0.7, 1.0), "fortune": Color(1.0, 0.85, 0.25)}
 var lights: Array = []     # このフレームの光源候補 [位置, 色, 強さ, 範囲, 高さ]
 
+const HellRide := preload("res://hellride.gd")
+var hell = null
+var hell_p := Vector2.ZERO
+var hell_n := 6.0
+func _hell_tick() -> void:
+	if hell == null or not is_instance_valid(hell.root) or not hell.root.visible or main.coach_t >= 0.0:
+		return
+	var hd: Vector2 = hell_p + Vector2(3.4, 0.0)
+	var dist: float = main.ppos.distance_to(hd)
+	var dt := minf(main.get_process_delta_time(), 0.1)
+	hell.tick(dt, 0.0)
+	var pu := 0.85 + 0.15 * sin(main.t_total * 9.0) * sin(main.t_total * 3.7)
+	lights.append([hd, Color(1.0, 0.42, 0.14), (3.6 + (1.6 if hell.fire_on() else 0.0)) * pu, 7.0, 2.0])
+	hell_n -= dt
+	if main.snd == null or main.title_open or dist > 13.0:
+		return
+	if hell_n <= 0.0:       # ときどき、いななく
+		hell_n = randf_range(13.0, 24.0)
+		hell.roar = 0.8
+		main.snd.play("neigh", -3.0 - dist * 1.3, randf_range(0.82, 1.0))
+	for e in hell.ev:
+		main.snd.play(e, -6.0 - dist * 1.5, randf_range(0.85, 1.0))
+
 func _sync_objs() -> void:
 	seen.clear()
 	lights.clear()
@@ -423,6 +446,14 @@ func _sync_objs() -> void:
 				continue
 			var kd := String(o["kind"])
 			var nm: String = v.P3D[id]
+			if id == 220:       # 悪魔の馬車：馬が息をし、火を吐く
+				hell = HellRide.new(root, false, 0.52)
+				hell.root.position = Vector3(wp.x, main.terr.ground(wp), wp.y)
+				hell.root.rotation.y = PI * 0.5
+				objs[key] = hell.root
+				seen[key] = true
+				hell_p = wp
+				continue
 			if nm.begins_with("grave"):
 				nm = "grave%d" % (int(wp.x * 7.0 + wp.y * 3.0) % 4)
 			var yaw := 0.0
@@ -433,6 +464,7 @@ func _sync_objs() -> void:
 			var n := _obj(key, nm, wp, 0.0, yaw, 0.62 if nm == "stash" else 1.0)
 			if id == 15:
 				_fire(n, 0.55, 1.0)
+		_hell_tick()
 		var sa: Vector2 = main.village_c + main.SMITH_AT
 		if sa.distance_squared_to(main.ppos) < 1100.0:
 			var first: bool = not objs.has("forge")

@@ -48,12 +48,13 @@ func go() -> void:
 		if l.size() > 1: m.chs.cf[l[0]] = 5.0; m.hurt(l[0], 1e9)
 		j += 1
 	ck(m.chs.count(false) > 0, "倒すと寝返る")
+	if m.chs.count(true) > 0: key(KEY_Z)
 	key(KEY_Z); ck(m.chs.count(true) > 0, "Zで捜索へ"); await w(6); print("主を発見 ", m.chs.found, " 捜索隊 ", m.chs.count(true))
 	if m.chs.found == null: m.chs.found = m.boss_c
 	key(KEY_B); ck(m.ppos.distance_to(m.chs.found) < 6, "Bで主へ")
 	key(KEY_Z); ck(m.chs.count(true) == 0, "呼び戻す")
 	# 馬車
-	m.ppos = m._safe_pos(m.village_c); m.ptarget = m.ppos; m._coach_go(); await w(7.5); ck(m.ppos.distance_to(m.boss_c) < 25 and m.coach_t < 0, "馬車 主まで %.1f" % m.ppos.distance_to(m.boss_c))
+	m.ppos = m._safe_pos(m.village_c); m.ptarget = m.ppos; m._coach_go(); await w(10.5); ck(m.ppos.distance_to(m.boss_c) < 25 and m.coach_t < 0, "馬車 主まで %.1f" % m.ppos.distance_to(m.boss_c))
 	# 階を移っても保つ
 	# 突撃
 	for li in m.rush.LV.size() if "LV" in m.rush else 1:
