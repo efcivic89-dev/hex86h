@@ -2,6 +2,13 @@ extends RefCounted
 ## 敵の特性・耐性・動き方（ブラウザ版 MT から自動生成）
 
 const X := {
+	"x_drag": {"tr": null, "res": [-15.0, 20.0, 0.0], "ai": "", "novar": 1, "ghost": 0},
+	"x_bridge": {"tr": null, "res": [-10.0, 10.0, 0.0], "ai": "charge", "novar": 1, "ghost": 0},
+	"x_smile": {"tr": null, "res": [0.0, 10.0, 0.0], "ai": "stare", "novar": 1, "ghost": 0},
+	"x_sewn": {"tr": {"enrage": 1.0}, "res": [-15.0, 0.0, 0.0], "ai": "", "novar": 1, "ghost": 0},
+	"x_longneck": {"tr": null, "res": [-10.0, 30.0, 0.0], "ai": "blink", "novar": 1, "ghost": 0},
+	"x_gape": {"tr": {"leech": 1.0}, "res": [-10.0, 0.0, 0.0], "ai": "", "novar": 1, "ghost": 0},
+	"x_faces": {"tr": {"dblast": {"r": 3.0, "el": "psn", "k": 1.4}}, "res": [-20.0, 10.0, 0.0], "ai": "", "novar": 1, "ghost": 0},
 	"zombie": {"tr": null, "res": [-25.0, 25.0, 0.0], "ai": "", "novar": 0, "ghost": 0},
 	"fallen": {"tr": null, "res": [50.0, -10.0, 0.0], "ai": "", "novar": 0, "ghost": 0},
 	"skeleton": {"tr": null, "res": [0.0, 50.0, 0.0], "ai": "", "novar": 0, "ghost": 0},

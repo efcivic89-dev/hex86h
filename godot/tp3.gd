@@ -9,7 +9,6 @@ var dist := 5.4                    # 主人公までの距離。いちばん寄�
 var cur := 5.4
 var idle := 9.0                    # 最後に視点を動かしてからの秒数
 var cap := false                   # マウスで見回し中
-var free := false                  # Alt などでマウスを離している
 var sky_mat: ShaderMaterial
 var sky: Sky
 var far: MeshInstance3D
@@ -108,12 +107,31 @@ func mouse(on: bool) -> void:
 		return
 	cap = on
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if on else Input.MOUSE_MODE_VISIBLE
+	if not on and rot_p != Vector2.ZERO:
+		m.get_viewport().warp_mouse(rot_p)      # 押し始めた場所へカーソルを戻す
 
-## マウスをつかむか離すか（メニューや持ち物を開いたら、いつもの矢印に戻す）
+## 右ボタンを押している間だけ、マウスで向きを変える
+var rot := false
+var rot_ms := 0
+var rot_mv := 0.0
+var rot_p := Vector2.ZERO
+func rot_begin(p: Vector2) -> void:
+	rot = true
+	rot_ms = Time.get_ticks_msec()
+	rot_mv = 0.0
+	rot_p = p
+
+## 終える。向きを変えずにすぐ離していたら true（技を使う）
+func rot_end() -> bool:
+	rot = false
+	mouse(false)
+	return rot_mv < 8.0 and Time.get_ticks_msec() - rot_ms < 260
+
 func tick() -> void:
-	var on: bool = v.tp and not free and not m.touch_mode and not m.shared_ui() and not m._ui_blocks() and int(m.gs.get("tab", 0)) != 1
-	on = on and m.get_window().has_focus() and not Input.is_key_pressed(KEY_ALT) and (m.cloud == null or not m.cloud.is_open())
-	mouse(on)
+	if rot and (not v.tp or m.touch_mode or m.shared_ui() or m._ui_blocks() or not m.get_window().has_focus() or (m.cloud != null and m.cloud.is_open()) or not Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)):
+		rot = false
+	if not rot:
+		mouse(false)
 
 func turn(d: Vector2, k: float) -> void:
 	var s: float = float(m.gs.get("look", 1.0)) * k * clampf(cur / 4.0, 0.7, 1.0)

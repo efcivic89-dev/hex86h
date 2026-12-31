@@ -117,6 +117,13 @@ const V := {
 }
 
 const BASE := {
+	"x_drag": "crawler",
+	"x_bridge": "crawler",
+	"x_smile": "faceless",
+	"x_sewn": "flesh",
+	"x_longneck": "faceless",
+	"x_gape": "flesh",
+	"x_faces": "blob",
 	"v_direwolf": "wolf",
 	"v_ashwolf": "wolf",
 	"v_frostwolf": "wolf",

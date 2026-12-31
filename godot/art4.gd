@@ -46,6 +46,7 @@ uniform sampler2D tp : filter_linear_mipmap, repeat_disable;
 uniform vec3 hit : source_color = vec3(0.0);
 uniform vec3 orbc : source_color = vec3(1.0);
 uniform float al = 0.62;
+uniform float glo = 1.0;
 uniform float melt = 0.0;
 varying float hy;
 void vertex() { hy = VERTEX.y; VERTEX.x += sin(TIME * 2.2 + VERTEX.y * 5.0) * 0.035 * smoothstep(1.0, 0.0, VERTEX.y); VERTEX.z += cos(TIME * 1.8 + VERTEX.y * 4.0) * 0.03 * smoothstep(1.0, 0.0, VERTEX.y); }
@@ -54,7 +55,7 @@ void fragment() {
 	NORMAL_MAP = texture(tn, UV).rgb; NORMAL_MAP_DEPTH = 1.0;
 	float f = pow(1.0 - clamp(dot(normalize(NORMAL), VIEW), 0.0, 1.0), 2.0);
 	ALBEDO = a.rgb * 0.30; ROUGHNESS = 1.0;
-	EMISSION = a.rgb * orbc * (0.07 + 0.55 * f) + a.rgb * step(0.35, p.r) * 2.2 + hit;
+	EMISSION = a.rgb * orbc * (0.07 + 0.55 * f) * glo + a.rgb * step(0.35, p.r) * 2.2 + hit;
 	ALPHA = clamp((al * 0.72 + f * 0.6 + step(0.35, p.r)) * smoothstep(-0.05, 0.75, hy) * (1.0 - melt), 0.0, 1.0);
 }
 "
@@ -202,13 +203,13 @@ static func mesh(nm: String) -> Mesh:
 	return _mesh[nm]
 
 ## 敵の種類 → [モデル名, 大きさ, 幽霊か, 杖か]
-const SIZE := {"doll": 0.72, "fallen": 0.82, "brute": 1.12, "yeti": 1.12, "flesh": 1.08, "bombgolem": 1.12, "ironcolossus": 1.22, "faceless": 1.08, "wolf": 1.12, "cow": 1.12, "spider": 0.92, "crawler": 0.72, "scorp": 1.0, "bat": 0.9, "plant": 1.05, "blob": 1.0, "reaper2": 1.12, "necrolord": 1.1}
+const SIZE := {"x_drag": 1.0, "x_bridge": 1.0, "x_smile": 1.0, "x_sewn": 1.0, "x_longneck": 1.0, "x_gape": 1.0, "x_faces": 1.2, "doll": 0.72, "fallen": 0.82, "brute": 1.12, "yeti": 1.12, "flesh": 1.08, "bombgolem": 1.12, "ironcolossus": 1.22, "faceless": 1.08, "wolf": 1.12, "cow": 1.12, "spider": 0.92, "crawler": 0.72, "scorp": 1.0, "bat": 0.9, "plant": 1.05, "blob": 1.0, "reaper2": 1.12, "necrolord": 1.1}
 const GH := ["wraith", "nightghost", "bloodghost", "banshee", "frostwraith", "stormling", "prism"]
 const CAST := ["mage", "hexer", "necro", "warded", "barriermage", "frostherald", "sunpriest", "necrolord", "priest", "archer", "soulleech", "manaeater", "voidwalker", "spider", "plant", "stormling", "prism"]
 static func mon(t: String) -> Array:
 	var b: String = MonVar.BASE.get(t, t)
 	var gh := GH.has(b)
-	var sc: float = float(SIZE.get(b, 1.0))
+	var sc: float = float(SIZE.get(t, SIZE.get(b, 1.0)))
 	if MonVar.V.has(t):
 		var v: Array = MonVar.V[t]
 		gh = String(v[0]) == "ghost"

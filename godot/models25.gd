@@ -571,6 +571,8 @@ static func villager(id: int) -> Dictionary:
 
 ## モンスター
 static func monster(t: String) -> Dictionary:
+	if t.begins_with("x_"):
+		t = MonVar.BASE.get(t, t)
 	if MonVar.V.has(t):
 		var vv: Array = MonVar.V[t]
 		match String(vv[0]):

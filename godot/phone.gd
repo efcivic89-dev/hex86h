@@ -367,7 +367,7 @@ func _s_pause() -> void:
 		["ペット・自動設定", _go.bind("acfg"), DARK], ["切符を使う（%d枚）" % main.tickets, func(): main.pause_open = false; main.use_ticket(), DARK],
 		["ログイン・クラウド", open_cloud, Color(0.14, 0.24, 0.42)], ["設定", func(): main.set_open = true, DARK],
 		["みんなで遊ぶ" + ("（%d人）" % main.net.members().size() if main.net != null and main.net.rid != "" else ""), open_net, Color(0.14, 0.32, 0.18)],
-		["操作方法", func(): main.help_open = true, DARK], ["セーブしてタイトルへ", _to_title, Color(0.3, 0.12, 0.08)]]
+		["操作方法", func(): main.help_open = true, DARK], ["物語を見返す", func(): main.pause_open = false; main.story.open_book(), Color(0.30, 0.20, 0.08)], ["セーブしてタイトルへ", _to_title, Color(0.3, 0.12, 0.08)]]
 	if main.ura:
 		it.append(["裏技メニュー", func(): main.pause_open = false; main.ura_open = true, Color(0.34, 0.07, 0.2)])
 	var cols := 3
@@ -738,6 +738,7 @@ func _s_quest() -> void:
 	B("全部受ける", 14, H - 82.0, hw, 70, func(): main.quest_accept_all(), Color(0.16, 0.32, 0.12), 27, not st["acc"])
 	B("全部受け取る", 26.0 + hw, H - 82.0, hw, 70, func(): main.quest_claim_all(), Color(0.36, 0.23, 0.08), 27)
 	head("村長エルダの依頼")
+	T("「%s」" % main.story.elder(), 320, TOP * 0.5, W - 620.0, 19, Color(0.92, 0.84, 0.66))
 
 func _s_wp() -> void:
 	var A = main.Areas

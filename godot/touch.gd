@@ -141,7 +141,7 @@ func _down(id: int, p: Vector2) -> void:
 			return
 	# 2本目の指が地面に触れたら、拡大縮小と回転
 	for o in fg:
-		if o != id and (fg[o]["role"] in ["world", "look"] or (fg[o]["role"] == "wait" and not main.tp_on())) and not (main.tp_on() and p.x < vs().x * 0.42):
+		if o != id and (fg[o]["role"] in ["world", "look"] or (fg[o]["role"] == "wait" and not main.tp_on())) and not (main.tp_on() and p.x < vs().x * 0.34 and p.y > vs().y * 0.42):
 			fg[o]["role"] = "pinch"
 			f["role"] = "pinch"
 			var d: Vector2 = p - Vector2(fg[o]["p"])
@@ -155,7 +155,7 @@ func _down(id: int, p: Vector2) -> void:
 			main.nav.clear()
 			return
 	var v := vs()
-	if p.x < v.x * 0.42 and main.stick_id == -1:
+	if main.stick_id == -1 and (p.x < v.x * 0.42 if not main.tp_on() else (p.x < v.x * 0.34 and p.y > v.y * 0.42)):
 		f["role"] = "wait"      # なぞればスティック、すぐ離せばタップ
 		return
 	if main.tp_on():
@@ -470,7 +470,7 @@ func draw(h: Control, v: Vector2, font: Font) -> void:
 		_btn(h, ctx_rect(), String(cx["t"]), true, font, 25)
 	if hint_t > 0.0 and not main.title_open:
 		var al := minf(1.0, hint_t)
-		for l in [["左側をなぞる：移動", Vector2(20 + main.ph.inl, v.y - 236.0), 260.0], ["右側をなぞる：見回す" if main.tp_on() else "地面や敵をタップ：歩く・攻撃", Vector2(v.x * 0.5 - 200.0, v.y - 262.0), 400.0], ["技ボタンは引っぱると狙える", Vector2(v.x - 420.0, v.y - 440.0), 400.0]]:
+		for l in [["左側をなぞる：移動", Vector2(20 + main.ph.inl, v.y - 236.0), 260.0], ["ほかの場所をなぞる：向きを変える" if main.tp_on() else "地面や敵をタップ：歩く・攻撃", Vector2(v.x * 0.5 - 200.0, v.y - 262.0), 400.0], ["技ボタンは引っぱると狙える", Vector2(v.x - 420.0, v.y - 440.0), 400.0]]:
 			h.draw_string_outline(font, l[1], l[0], HORIZONTAL_ALIGNMENT_CENTER, l[2], 21, 6, Color(0, 0, 0, 0.85 * al))
 			h.draw_string(font, l[1], l[0], HORIZONTAL_ALIGNMENT_CENTER, l[2], 21, Color(1.0, 0.9, 0.62, al))
 

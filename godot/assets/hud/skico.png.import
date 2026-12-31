@@ -15,9 +15,9 @@ dest_files=["res://.godot/imported/skico.png-ce134da32d10eba66b63b3fe6c84c4d5.ct
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.88
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0

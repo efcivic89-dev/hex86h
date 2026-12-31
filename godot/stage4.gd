@@ -6,6 +6,8 @@ const A4 = preload("res://art4.gd")
 const Gear = preload("res://gear.gd")
 const G4 = preload("res://ground4.gd")
 const E3 = preload("res://ev3d.gd")
+const Terror = preload("res://terror.gd")
+var ter
 var e3
 var g4
 const CH := 16                 # 地形のまとまり（この単位で画面外を描かない）
@@ -30,6 +32,7 @@ func setup(vw, r: Node3D) -> void:
 	v = vw
 	main = v.main
 	root = r
+	ter = Terror.new(self)
 
 # ================================================= 地形
 func _h(x: int, y: int) -> float:
@@ -170,6 +173,7 @@ func build(geo: Node3D) -> void:
 	_scatter(geo, near, out, cave, village_only)
 	g4.liquids(geo)
 	g4.props(geo, near, out, cave)
+	ter.build(geo)
 	_fences()
 	# この階に出る敵の素材を裏で読み始める
 	var want: Array = ["ev_shadow", "ev_girl", "ev_onryo", "ev_mimic", "ev_cultist", "ev_stalker", "well", "maw", "pram", "forge", "ev_lantern", "ev_wander", "ev_ancestor", "ev_horse", "ev_headless", "chest0", "chest1", "shrine", "coffin", "hand", "portal", "stairs", "spikes", "trapF", "trapS", "trapG", "station", "track", "loco", "coach", "hero_" + String(main.cls)]
@@ -400,7 +404,7 @@ func _sync_objs() -> void:
 	lights.clear()
 	var tt: float = main.t_total
 	for k in objs:
-		if String(k).begins_with("f") or String(k).begins_with("V"):
+		if String(k).begins_with("f") or String(k).begins_with("V") or String(k).begins_with("Z"):       # Z＝terror.gd が自分で片づける
 			seen[k] = true
 	# 村の建物など
 	if main.mode == "":
@@ -836,6 +840,7 @@ func sync(dt: float) -> void:
 			zi += 1
 	_npcs(dt)
 	_events(dt)
+	ter.sync(dt)
 	fx3.sync(dt)
 	# 使わなくなったもの：倒れた敵は、倒れる動きを見せてから溶けて消える
 	for k in rigs.keys():
@@ -887,8 +892,8 @@ func _npcs(dt: float) -> void:
 		var cp: Vector2 = o["cur"]
 		if cp.distance_to(main.ppos) > 24.0:
 			continue
-		var fd: Vector2 = o["fd"]
-		_put(_take("n%d" % int(o["i"]), "vil_%d" % int(o["i"]), 1.05, false, false), cp, atan2(fd.x, fd.y), 0.0, bool(o["walk"]), 0.0, dt)
+		var fd: Vector2 = o["fd"] if ter.stare <= 0.0 else main.ppos - cp      # 停電のあと、村人がいっせいにこちらを見る
+		_put(_take("n%d" % int(o["i"]), "vil_%d" % int(o["i"]), 1.05, false, false), cp, atan2(fd.x, fd.y), 0.0, bool(o["walk"]) and ter.stare <= 0.0, 0.0, dt)
 	if main.npcs.size() > 4 and Vector2(main.npcs[4]["p"]).distance_to(main.ppos) < 24.0:
 		var se := _take("sm", "vil_smith", 1.08, false, false)
 		var tp2: Vector2 = main.ppos - Vector2(main.npcs[4]["p"])

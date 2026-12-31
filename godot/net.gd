@@ -2,8 +2,8 @@ extends Node
 ## みんなで遊ぶ（ロビー・部屋・同期）。Firebase Realtime Database を REST とイベント配信だけで使う。
 ## 部屋を作った人（ホスト）の世界に、ほかの人が入る。敵を動かすのはホストだけで、参加者は写しを見る。
 ## 部屋の形はブラウザ版と同じ（lobby/部屋, rooms/部屋/{meta,members,requests,chat,pl,dmg,ms,dd}）。
-const TAG := "【G2】"          # ブラウザ版の部屋と混ざらないための印（通信の形を変えたら数字を上げる）
-const TAGU := "【U2】"         # 裏の冒険どうし
+const TAG := "【G3】"          # ブラウザ版の部屋と混ざらないための印（通信の形を変えたら数字を上げる）
+const TAGU := "【U3】"         # 裏の冒険どうし
 const STALE := 75.0            # これ以上知らせがない部屋は、一覧に出さない
 const LOST := 25.0             # これ以上知らせがない人は、いなくなったとみなす
 const EB := 9999               # 主の番号

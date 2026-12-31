@@ -434,12 +434,11 @@ func _input(ev: InputEvent) -> void:
 		return
 	if tp:
 		if ev is InputEventMouseMotion and ev.device != InputEvent.DEVICE_ID_EMULATION:
-			if t3.cap:
-				t3.turn(ev.relative, 0.0034)
-			elif rot_drag:
-				t3.turn(ev.relative, 0.006)
-		elif ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_MIDDLE:
-			rot_drag = ev.pressed
+			if t3.rot:
+				t3.rot_mv += ev.relative.length()
+				if t3.rot_mv > 5.0 or Time.get_ticks_msec() - t3.rot_ms > 260:
+					t3.mouse(true)
+				t3.turn(ev.relative, 0.0042)
 		return
 	if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_MIDDLE:
 		rot_drag = ev.pressed
@@ -827,9 +826,9 @@ func _light4(dt: float) -> void:
 	if main._in_village() and main.mode == "":
 		sun.light_color = Color(0.50, 0.62, 1.0)
 		sun.light_color = Color(0.58, 0.66, 0.92)
-		sun.light_energy = 1.35
+		sun.light_energy = 0.86        # 街灯の明かりが主役になる暗さ
 		env.ambient_light_color = Color(0.27, 0.30, 0.38)
-		env.ambient_light_energy = 1.0
+		env.ambient_light_energy = 0.74
 	elif out:
 		var night := Color(1.0, 0.25, 0.18) if main.tod_blood and nf > 0.4 else Color(0.48, 0.60, 1.0)
 		sun.light_color = Color(0.95, 0.90, 0.80).lerp(night, nf).lerp(Color(1.0, 0.45, 0.22), clampf(dusk, 0.0, 1.0) * 0.6)
@@ -882,11 +881,13 @@ func _light4(dt: float) -> void:
 	pl.omni_attenuation = 1.0
 	var cand: Array = stage.lights
 	if main.mode == "":
-		for vl in main.vil_lights:
+		for li in main.vil_lights.size():
+			var vl: Array = main.vil_lights[li]
 			var vp: Vector2 = vl[0]
-			if vp.distance_squared_to(main.ppos) < 420.0:
+			var lf: float = stage.ter.lamp_f(li)
+			if lf > 0.03 and vp.distance_squared_to(main.ppos) < 420.0:
 				var vc: Color = vl[2]
-				cand.append([vp, Color(vc.r, vc.g, vc.b), 4.2, 9.0, 2.1])
+				cand.append([vp, Color(vc.r, vc.g, vc.b), 9.0 * lf, 7.5, 2.3])
 	var mp: Vector2 = main.ppos
 	cand.sort_custom(func(a, b): return Vector2(a[0]).distance_squared_to(mp) < Vector2(b[0]).distance_squared_to(mp))
 	for i in range(1, lamps.size()):
@@ -897,7 +898,7 @@ func _light4(dt: float) -> void:
 			o.visible = true
 			o.position = Vector3(pp.x, float(c[4]) + main.terr.ground(pp), pp.y)
 			o.light_color = c[1]
-			o.light_energy = float(c[2]) * bo * (0.84 + 0.10 * sin(main.t_total * 11.0 + pp.x * 3.0) + 0.06 * sin(main.t_total * 27.0 + pp.y * 5.0))
+			o.light_energy = float(c[2]) * bo * stage.ter.dimf * (0.84 + 0.10 * sin(main.t_total * 11.0 + pp.x * 3.0) + 0.06 * sin(main.t_total * 27.0 + pp.y * 5.0))
 			o.omni_range = float(c[3])
 		else:
 			o.visible = false
