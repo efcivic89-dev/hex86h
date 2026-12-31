@@ -106,6 +106,56 @@ func ao(near: PackedByteArray, out: bool) -> ImageTexture:
 	aotex = ImageTexture.create_from_image(im)
 	return aotex
 
+## 高低差の読みやすさ：R=崖の影、G=縁の明るい線、B=坂道
+func hgt() -> ImageTexture:
+	if not T.any or not T.hills or main.mode != "":
+		return null
+	var near := PackedByteArray()
+	near.resize(MW * MH)
+	for y in range(4, MH - 4):
+		for x in range(4, MW - 4):
+			var i0 := _i(x, y)
+			if T.tt[i0] == CLIFF or T.tt[i0] == STAIR or T.hc[i0] > 0.2:
+				for oy in range(-3, 4):
+					for ox in range(-3, 4):
+						near[i0 + oy * MW + ox] = 1
+	var W := MW * 2
+	var b := PackedByteArray()
+	b.resize(W * MH * 2 * 4)
+	for y in MH * 2:
+		for x in W:
+			if near[_i(x >> 1, y >> 1)] == 0:
+				continue
+			var i := _i(x >> 1, y >> 1)
+			var t: int = T.tt[i]
+			var p := Vector2(float(x) * 0.5 + 0.25, float(y) * 0.5 + 0.25)
+			var o := (y * W + x) * 4
+			b[o + 3] = 255
+			if t == CLIFF and T.sq[i] == 0:
+				continue
+			var h: float = _hat(p.x, p.y)
+			# 影：画面の左上から光が来るとして、右下へ落とす。崖の足もとは四方とも少し暗く
+			var sh := 0.0
+			for k in [0.5, 1.0, 1.6, 2.3, 3.0]:
+				var hh: float = _hat(p.x - k, p.y - k * 0.25) - h
+				if hh > k * 0.62:
+					sh = maxf(sh, clampf((hh - k * 0.62) * 1.6, 0.0, 1.0))
+			var rim := 0.0
+			for d in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1), Vector2(0.7, 0.7), Vector2(-0.7, -0.7), Vector2(0.7, -0.7), Vector2(-0.7, 0.7)]:
+				var h1: float = _hat(p.x + d.x * 0.75, p.y + d.y * 0.75) - h
+				if h1 > 0.35:
+					sh = maxf(sh, clampf(h1 * 0.8, 0.0, 0.7))
+				elif h1 < -0.32:
+					rim = maxf(rim, clampf(-h1 * 1.6, 0.0, 1.0))
+			b[o] = int(sh * 255.0)
+			b[o + 1] = int(rim * 255.0)
+			if t == N:
+				var g: float = Vector2(_hat(p.x + 0.5, p.y) - _hat(p.x - 0.5, p.y), _hat(p.x, p.y + 0.5) - _hat(p.x, p.y - 0.5)).length()
+				if T.hc[i] > 0.02 and T.hc[i] < 2.66 and g > 0.05 and g < 0.75:
+					b[o + 2] = 255
+	var im := Image.create_from_data(W, MH * 2, false, Image.FORMAT_RGBA8, b)
+	return ImageTexture.create_from_image(im)
+
 func flat(i: int) -> bool:
 	if not T.any:
 		return true
@@ -336,7 +386,7 @@ func props(geo: Node3D, near: PackedByteArray, out: bool, cave: bool) -> void:
 					var dh := hi - lo
 					if dh < 0.45 or (x + y * 2) % 3 == 0:
 						continue
-					_add("cliff%d" % (int(h * 2.99)), Vector3(x + 0.5 + dn.x * 0.10, lo - 0.05, y + 0.5 + dn.y * 0.10), atan2(dn.x, dn.y) + (h2 - 0.5) * 0.7, Vector3(0.78 + 0.25 * h2, (dh + 0.12 + 0.22 * h) / 1.62, 0.80 + 0.3 * h))
+					_add("cliff%d" % (int(h * 2.99)), Vector3(x + 0.5 + dn.x * 0.34, lo - 0.05, y + 0.5 + dn.y * 0.34), atan2(dn.x, dn.y) + (h2 - 0.5) * 0.5, Vector3(0.80 + 0.25 * h2, (dh * (0.94 + 0.08 * h) if dn.x + dn.y > -0.3 else dh * 0.86) / 1.62, 0.80 + 0.25 * h))
 				elif t == CLIFF and T.sq[i] == 1:
 					for o in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 						var j := _i(x + o.x, y + o.y)

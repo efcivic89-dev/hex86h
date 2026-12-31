@@ -84,10 +84,14 @@ func build(geo: Node3D) -> void:
 	var vm: ShaderMaterial = A4.floor_mat(f, true, false, v.noise_tex, v.expl_tex) if main.mode == "" else null
 	wallm = A4.wall_mat(f, cave, v.expl_tex)
 	var aot = g4.ao(near, out)
+	var hg = g4.hgt()
 	for mt in [fm, vm]:
 		if mt != null:
 			mt.set_shader_parameter("aot", aot)
 			mt.set_shader_parameter("useao", 1.0)
+			if hg != null:
+				mt.set_shader_parameter("hgt", hg)
+				mt.set_shader_parameter("useh", 1.0)
 	var tm: ShaderMaterial = A4.ter_mat(fm, main.terr.liquid, g4.rock_tint())
 	var vr: Rect2 = Rect2(main.vrect).grow(0.0)
 	var H := 2.35

@@ -538,6 +538,14 @@ const Terrain = preload("res://terrain.gd")
 const EvCard = preload("res://evcard.gd")
 const Eyes = preload("res://eyes.gd")
 const Dread = preload("res://dread.gd")
+const Nav = preload("res://nav.gd")
+var nv
+const Net = preload("res://net.gd")
+var net = null             # みんなで遊ぶ
+func is_guest() -> bool:
+	return net != null and net.live_on and net.role == "guest"
+func inv_ang(f: float) -> float:
+	return (inv_iso(iso(ppos) + Vector2.from_angle(f) * 40.0) - ppos).angle()
 var evc
 var terr
 var hor
@@ -776,6 +784,7 @@ func walkable(x: float, y: float) -> bool:
 
 func _ready() -> void:
 	terr = Terrain.new(self)
+	nv = Nav.new(self)
 	evc = EvCard.new(self)
 	call_deferred("_gs_load")
 	rng.seed = 20261213
@@ -935,6 +944,10 @@ func _ready() -> void:
 		cloud = Cloud.new()
 		cloud.main = self
 		add_child(cloud)
+		net = Net.new()
+		net.main = self
+		net.cl = cloud
+		add_child(net)
 	set_class(cls)
 	if not sv.is_empty():
 		eq = sv.get("eq", {})
@@ -973,6 +986,10 @@ func _ready() -> void:
 		php = pmaxhp
 		pmp = pmaxmp
 		_merc_spawn_all()
+		_heal_save()
+		recalc()
+		backup(false)
+	backup(true)
 	if sv.is_empty():
 		bag[0] = Items.make_scroll()
 		bag[0]["cnt"] = 2
@@ -1139,6 +1156,10 @@ func _pack_near(n: int) -> void:
 
 # ---------- 階層の切り替え ----------
 func enter_floor(f: int) -> void:
+	if is_guest() and not net.allow:
+		msg_text = "階を移るのは、ホスト（世界の持ち主）だけです"
+		msg_t = 3.0
+		return
 	specials.clear()
 	if hor != null:
 		hor.reset()
@@ -1201,6 +1222,8 @@ func enter_floor(f: int) -> void:
 	atk_target = -1
 	banner_t = 4.0
 	_merc_spawn_all()
+	if net != null:
+		net.on_floor()
 	save_game()
 	if cam:
 		cam.position = iso(ppos)
@@ -1581,6 +1604,11 @@ func boss_special(force: String = "") -> void:
 
 func boss_hurt(d: float) -> void:
 	if boss.is_empty() or not boss["alive"]:
+		return
+	if is_guest() and not net.mirror:
+		var gd: float = float(boss["max"]) if cheat("one") else d * dmg_mult
+		net.hit(Net.EB, gd)
+		boss["hp"] = maxf(1.0, float(boss["hp"]) - gd)
 		return
 	boss["hp"] -= d * dmg_mult + (1.0e9 if cheat("one") else 0.0)
 	if boss["hp"] <= 0.0 and boss.get("rew", false):
@@ -2862,6 +2890,21 @@ func _update_events(dt: float) -> void:
 			flash = maxf(flash, 0.05)
 
 func _update_boss(dt: float) -> void:
+	if is_guest():
+		pass
+	elif net != null and net.hosting() and not boss.is_empty():
+		var who: String = net.own(boss["p"])
+		if who == "":
+			_boss_ai(dt)
+		else:
+			net.as_remote(who, _boss_ai.bind(dt))
+	else:
+		_boss_ai(dt)
+	_boss_rest(dt)
+	if net != null:
+		net.scan()
+
+func _boss_ai(dt: float) -> void:
 	if not boss.is_empty() and boss["alive"]:
 		var d: Vector2 = ppos - boss["p"]
 		var l := d.length()
@@ -2920,7 +2963,7 @@ func _update_boss(dt: float) -> void:
 			elif l > 1.9:
 				var bu := d / l
 				if not _los(bp, ppos):
-					var bw: Vector2 = tac.way(bp)
+					var bw: Vector2 = nv.way(bp)
 					if bw != Vector2.ZERO:
 						bu = bw.normalized()
 				var np: Vector2 = bp + bu * float(boss["spd"]) * dt
@@ -2937,7 +2980,9 @@ func _update_boss(dt: float) -> void:
 					hurt_player(float(boss["dmg"]) * rng.randf_range(0.7, 1.3), "phys")
 				else:
 					ftext(ppos, "ブロック" if r == "block" else "回避", Color(0.67, 0.67, 0.67), 12)
-	# 敵の範囲攻撃：予告の輪 → 着弾
+
+## 敵の範囲攻撃：予告の輪 → 着弾。階段・癒し手
+func _boss_rest(dt: float) -> void:
 	var mi := maoes.size() - 1
 	while mi >= 0:
 		var ma: Dictionary = maoes[mi]
@@ -2967,7 +3012,11 @@ func _update_boss(dt: float) -> void:
 		pmp = minf(pmaxmp, pmp + pmaxmp * 0.25 * dt)
 	# 階段
 	if stairs_on and ppos.distance_to(boss_c) < 1.4:
-		if mode != "":
+		if is_guest():
+			if msg_t <= 0.0:
+				msg_text = "ホストが進むのを待っています"
+				msg_t = 2.0
+		elif mode != "":
 			leave_special()
 		elif floor_no >= Areas.FLOORS:
 			diff = mini(2, diff + 1)
@@ -2982,6 +3031,7 @@ func _update_boss(dt: float) -> void:
 func recalc() -> void:
 	Items.cur_cls = cls
 	var t: Dictionary = Items.totals(eq)
+	all_sk = int(t.get("allSk", 0.0))
 	_skill_mods(t)
 	var rh := php / maxf(pmaxhp, 1.0)
 	var C: Dictionary = CLS.get(cls, CLS["warrior"])
@@ -3020,6 +3070,8 @@ func recalc() -> void:
 	pst["xpP"] = g.call("xpP")
 	pst["dmgRed"] = g.call("dmgRed")
 	pst["dodge"] = g.call("dodge")
+	for xk in ["fireP", "coldP", "lightP", "healP", "thorns"]:
+		pst[xk] = g.call(xk)
 	pst["res"] = [g.call("fres") + g.call("allres"), g.call("cres") + g.call("allres"), g.call("lres") + g.call("allres")]
 	dmg_mult = 1.0
 	def_k = 1.0
@@ -3065,12 +3117,12 @@ func _test_setup() -> void:
 
 # ---------- セーブ（端末内: user://save.dat）----------
 func save_game(force_cloud: bool = false) -> void:
-	if not booted or testing or mode != "":
+	if not booted or testing or (mode != "" and not is_guest()):
 		return
 	if title_open and (title_ur if ura else title_sv).is_empty():
 		return      # まだ始めていないのに、空のセーブを作らない
 	var t := int(Time.get_unix_time_from_system())
-	var d := {"floor": floor_no, "diff": diff, "cls": cls, "sex": sex, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills, "tk": tickets, "lvl": plvl, "xp": pxp, "gold": gold, "pots": pots, "bv": bonus_vit, "be": bonus_ene, "bs": bonus_str, "bd": bonus_dex, "skl": sk_lv, "wps": wps, "sp": stat_pts, "kp": skill_pts, "alt": alt, "sw": sw, "chn": chests_n, "evi": evi, "mc": merc_on, "ac": acfg, "stash": stash, "sold": sold, "t": t}
+	var d := {"floor": int(net.home.get("floor", 1)) if is_guest() else floor_no, "diff": int(net.home.get("diff", 0)) if is_guest() else diff, "cls": cls, "sex": sex, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills, "tk": tickets, "lvl": plvl, "xp": pxp, "gold": gold, "pots": pots, "bv": bonus_vit, "be": bonus_ene, "bs": bonus_str, "bd": bonus_dex, "skl": sk_lv, "wps": wps, "sp": stat_pts, "kp": skill_pts, "alt": alt, "sw": sw, "chn": chests_n, "evi": evi, "mc": merc_on, "ac": acfg, "stash": stash, "sold": sold, "t": t}
 	if ura:
 		d["gm"] = gm
 	var txt := var_to_str(d)
@@ -3082,9 +3134,105 @@ func save_game(force_cloud: bool = false) -> void:
 			cloud.push_now()
 
 func _write_save(txt: String, u: bool) -> void:
-	var f := FileAccess.open(URA_PATH if u else SAVE_PATH, FileAccess.WRITE)
+	# いったん別の名前で書いてから入れ替える（書いている途中で落ちても、前のセーブが残る）
+	var p := URA_PATH if u else SAVE_PATH
+	var f := FileAccess.open(p + ".tmp", FileAccess.WRITE)
 	if f:
 		f.store_string(txt)
+		f.close()
+		if DirAccess.rename_absolute(p + ".tmp", p) != OK:
+			f = FileAccess.open(p, FileAccess.WRITE)
+			if f:
+				f.store_string(txt)
+
+const BAK_N := 6
+## 今のセーブの控えを残す（起動したときと、クラウドのセーブで置きかえる前）
+func backup(u: bool) -> void:
+	var sv := _read_save(u)
+	if sv.is_empty() or testing:
+		return
+	var l := backups(u)
+	for b in l:
+		if int(b["sv"].get("t", 0)) == int(sv.get("t", 0)):
+			return
+	var k := -1
+	var old := 0
+	for i in BAK_N:
+		var p := "user://bak_%s_%d.dat" % ["u" if u else "d", i]
+		if not FileAccess.file_exists(p):
+			k = i
+			break
+		var mt := int(FileAccess.get_modified_time(p))
+		if k < 0 or mt < old:
+			old = mt
+			k = i
+	var f := FileAccess.open("user://bak_%s_%d.dat" % ["u" if u else "d", k], FileAccess.WRITE)
+	if f:
+		f.store_string(var_to_str(sv))
+
+func backups(u: bool) -> Array:
+	var o: Array = []
+	for i in BAK_N:
+		var p := "user://bak_%s_%d.dat" % ["u" if u else "d", i]
+		if FileAccess.file_exists(p):
+			var v = str_to_var(FileAccess.get_file_as_string(p))
+			if v is Dictionary:
+				o.append({"i": i, "sv": v})
+	o.sort_custom(func(a, b): return int(a["sv"].get("t", 0)) > int(b["sv"].get("t", 0)))
+	return o
+
+func restore(sv: Dictionary, u: bool) -> void:
+	if mode != "":
+		leave_special()
+	if u == ura and not title_open:
+		save_game()
+	backup(u)
+	var s2 := sv.duplicate(true)
+	s2["t"] = int(Time.get_unix_time_from_system())
+	take_save(s2, u)
+	push_file(u)
+
+## 0.9までの不具合（職業の違うセーブを読むと、装備と技が消える）で失った分を埋め合わせる
+func _heal_save() -> void:
+	var have := skill_pts - 1
+	for id in sk_lv:
+		have += int(sk_lv[id])
+	if have < plvl - 1:
+		skill_pts += plvl - 1 - have
+	if plvl < 8:
+		return
+	for sl in EQ_ALL:
+		if eq.has(sl) and String(eq[sl].get("rar", "normal")) != "normal":
+			return
+	if ura:
+		for sl in EQ_ALL:
+			var b = _best_elite("ring" if sl == "ring2" else sl)
+			if b != null:
+				eq[sl] = b
+	else:
+		for sl in EQ_ALL:
+			var it := Items.make(rng, plvl, "rare", "ring" if sl == "ring2" else sl)
+			it["reqStr"] = 0
+			it["reqLv"] = mini(int(it["reqLv"]), plvl)
+			eq[sl] = it
+	say("失われた装備の代わりを身につけた", 6.0)
+
+## その部位でいちばん強い、この職業に合う最強装備
+func _best_elite(sl: String, avoid: String = ""):
+	var pref: Array = Items.D.CLS[cls]["pref"] if Items.D.CLS.has(cls) else []
+	var best = null
+	var bs := -1.0
+	for k in 60:
+		var it := Items.make(rng, 60, "elite", sl)
+		if avoid != "" and String(it["name"]) == avoid:
+			continue
+		it["reqStr"] = 0
+		it["reqLv"] = mini(int(it["reqLv"]), plvl)
+		var sc := it_score(it) * (4.0 if (sl == "weapon" or sl == "shield") and pref.has(it["t"]) else 1.0)
+		if sc > bs:
+			bs = sc
+			best = it
+	return best
 
 func _sum(sv: Dictionary) -> Dictionary:
 	return {} if sv.is_empty() else {"cls": String(sv.get("cls", "warrior")), "lvl": int(sv.get("lvl", 1)), "floor": int(sv.get("floor", 1))}
@@ -3100,6 +3248,7 @@ func local_save_time(u: bool = false) -> int:
 
 ## クラウドのセーブを受け取る。遊んでいるほうの世界なら、すぐ反映する
 func take_save(sv: Dictionary, u: bool) -> void:
+	backup(u)      # 置きかえる前の控え
 	_write_save(var_to_str(sv), u)
 	if u == ura:
 		apply_save(sv)
@@ -3184,12 +3333,15 @@ func ura_give(k: String) -> void:
 			_class_skills()
 			msg_text = "レベル%dになり、技をすべて覚えた" % LVMAX
 		"eq":
-			for sl in Items.SLOTS:
+			for sl in EQ_ALL:
 				# 今までの装備は、空きがあれば持ち物へしまう
 				var bk := bag.find(null)
 				if eq.get(sl) != null and bk >= 0 and String(eq[sl].get("rar", "")) != "elite":
 					bag[bk] = eq[sl]
-				eq[sl] = Items.make(rng, 60, "elite", sl)
+				# 指輪は2つ。2つ目は1つ目と違うものにする
+				var bi = _best_elite("ring", String(eq["ring"]["name"]) if eq.has("ring") else "") if sl == "ring2" else _best_elite(sl)
+				if bi != null:
+					eq[sl] = bi
 			msg_text = "最強の装備を身につけた"
 		"item":
 			gold = maxi(gold, 9999999)
@@ -3212,6 +3364,8 @@ func ura_give(k: String) -> void:
 ## クラウドから読み込んだセーブを今のゲームに反映する
 func apply_save(sv: Dictionary) -> void:
 	diff = int(sv.get("diff", 0))
+	if net != null and net.live_on:
+		net.leave()
 	cls = String(sv.get("cls", cls))
 	sex = String(sv.get("sex", ""))
 	eq = sv.get("eq", {})
@@ -3247,7 +3401,9 @@ func apply_save(sv: Dictionary) -> void:
 	bonus_ene = int(sv.get("be", 0))
 	stat_pts = int(sv.get("sp", 0))
 	skill_pts = int(sv.get("kp", 0))
+	eq_cls = cls      # 読み込んだ装備はこの職業のもの。職業が変わったと見なして消してはいけない
 	set_class(cls)
+	_heal_save()
 	recalc()
 	php = pmaxhp
 	pmp = pmaxmp
@@ -4566,7 +4722,17 @@ func _build_minimap_tex() -> void:
 				if nx < 0 or ny < 0 or nx >= MW or ny >= MH or map[ny * MW + nx] != 1:
 					edge = true
 					break
-			img.set_pixel(x, y, Color(0.95, 0.85, 0.6, 0.9) if edge else Color(0.7, 0.6, 0.42, 0.28))
+			var mc := Color(0.95, 0.85, 0.6, 0.9) if edge else Color(0.7, 0.6, 0.42, 0.28)
+			if terr.any and mode == "" and (terr.hc[y * MW + x] > 0.15 or terr.tt[y * MW + x] == 6):
+				# 高い所は明るい色、坂・石段は緑
+				var hh: float = terr.hc[y * MW + x]
+				var ramp := false
+				for d2 in [1, -1, MW, -MW]:
+					var nj: int = y * MW + x + int(d2)
+					if map[nj] == 1 and absf(terr.hc[nj] - hh) > 0.06:
+						ramp = true
+				mc = Color(0.45, 0.85, 0.45, 0.85) if ramp else Color(1.0, 0.93, 0.70, 0.35 + 0.2 * hh)
+			img.set_pixel(x, y, mc)
 	mm_tex = ImageTexture.create_from_image(img)
 
 const OUT_FLOORS := [1, 2, 4, 7, 8, 10, 11, 13, 16]
@@ -4995,9 +5161,18 @@ func _roll_vi(ml: int) -> int:
 	return 0
 
 ## 敵を1体その場に出す（分裂・眷属召喚）。空きが無ければ倒れた敵の枠を使う。出せなければ -1
-func spawn_enemy(tname: String, at: Vector2, hp_m: float, tr = null, src: int = -1) -> int:
+func spawn_enemy(tname: String, at: Vector2, hp_m: float, tr = null, src: int = -1, force: int = -1) -> int:
 	var idx := -1
-	if e_count < e_alive.size():
+	if is_guest() and not net.allow:
+		return -1      # 参加者の世界では、敵を出すのはホストだけ
+	if force >= 0:
+		if force >= e_alive.size():
+			return -1
+		for z in range(e_count, force):
+			e_alive[z] = 0
+		idx = force
+		e_count = maxi(e_count, force + 1)
+	elif e_count < e_alive.size():
 		idx = e_count
 		e_count += 1
 	else:
@@ -5038,6 +5213,8 @@ func spawn_enemy(tname: String, at: Vector2, hp_m: float, tr = null, src: int = 
 	e_mv[idx] = 0
 	e_alive[idx] = 1
 	e_name.erase(idx)
+	if net != null and net.live_on:
+		net.on_spawn(idx)
 	sparks(at, Color(0.75, 0.47, 1.0), 10, 4.0)
 	return idx
 
@@ -5220,6 +5397,13 @@ func _enemy_ai(i: int, kind: int, sdt: float, pd: float, tm = null) -> bool:
 			return true
 		var a := t_total * 2.7 + float(st["ph"])
 		var rr := 0.0 if d > 5.0 else 2.2
+		if d > 2.0 and not tac.see(i, p, tp):
+			# 壁や崖の向こうなら、道なりに回り込む
+			var fw: Vector2 = nv.way(p)
+			if fw != Vector2.ZERO:
+				e_face[i] = fw.angle()
+				_e_walk(i, p + fw, e_spd[i] * (0.5 if e_slow[i] > 0.0 else 1.0), sdt)
+			return true
 		_e_walk(i, tp + Vector2.from_angle(a) * rr, e_spd[i] * (0.5 if e_slow[i] > 0.0 else 1.0), sdt)
 		return true
 	if kind == 3:
@@ -5308,6 +5492,10 @@ func eff_res(el: String) -> float:
 	var k := ["fire", "cold", "light"].find(el)
 	return clampf((float(rs[k]) if k >= 0 else 0.0) + float(DRESP[diff]), -100.0, 75.0)
 
+## 回復の技の倍率（装備の「回復強化」）
+func heal_k() -> float:
+	return 1.0 + float(pst.get("healP", 0.0)) / 100.0
+
 ## 属性ダメージの倍率（属性強化の技・装備・同じ属性のオーラ）
 func el_mul(el: String) -> float:
 	var k := 1.0 + 0.07 * float(sk_level("elem")) + float(pst.get({"fire": "fireP", "cold": "coldP", "light": "lightP"}.get(el, "_"), 0.0)) / 100.0
@@ -5317,6 +5505,9 @@ func el_mul(el: String) -> float:
 
 ## 自分が受けるダメージ（ブラウザ版 hurtPlayer）：属性は耐性で、物理は軽減で減る。マナシールド・棘の反撃も同じ
 func hurt_player(a: float, el: String = "phys") -> void:
+	if net != null and net.rem_uid != "":
+		net.ev_hit(net.rem_uid, -1, a, el)
+		return
 	if _in_village() or php <= 0.0 or cheat("god") or p_inv > 0.0:
 		return
 	var d := a * float(gs["dmgin"])
@@ -5523,6 +5714,12 @@ func query(c: Vector2, r: float) -> PackedInt32Array:
 func hurt(i: int, dmg: float) -> void:
 	if e_alive[i] == 0:
 		return
+	if is_guest() and not net.mirror:
+		# 参加者：ホストへ知らせ、見た目だけ先に減らす（倒したかどうかはホストが決める）
+		var gd: float = e_max[i] if cheat("one") else dmg * dmg_mult * (1.27 if (e_curse.size() > i and e_curse[i] > 0.0) else 1.0)
+		net.hit(i, gd)
+		e_hp[i] = maxf(1.0, e_hp[i] - gd)
+		return
 	if cheat("one"):
 		e_hp[i] = 0.0
 	e_hp[i] -= dmg * dmg_mult * (1.27 if (e_curse.size() > i and e_curse[i] > 0.0) else 1.0)
@@ -5606,6 +5803,8 @@ func hit_circle(c: Vector2, r: float, dmg: float, slow: float = 0.0, pull: float
 	return n
 
 func add_ring(c: Vector2, r: float, dur: float, col: Color, ang: float = 0.0, arc: float = 0.0) -> void:
+	if net != null and net.live_on and net.role == "host":
+		net.ev_ring(c, r, dur, col)
 	rings.append({"p": c, "r": r, "t": 0.0, "dur": dur, "col": col, "ang": ang, "arc": arc})
 	if arc <= 0.0 or arc >= 6.0:
 		sparks(c, col.lerp(Color(1, 1, 1), 0.4), int(clampf(r * 5.0, 4.0, 14.0)), 3.0 + r)
@@ -6042,43 +6241,9 @@ func _nav_step() -> void:
 	ptarget = wp
 	nav_pt = wp
 
-## 幅優先探索（最大4000マス）。届かないときは、いちばん近づける所まで
+## 道さがし。届かないときは、いちばん近づける所まで
 func _nav_path(from: Vector2, goal: Vector2) -> PackedVector2Array:
-	var out := PackedVector2Array()
-	var st := int(floor(from.y)) * MW + int(floor(from.x))
-	var gl := int(floor(goal.y)) * MW + int(floor(goal.x))
-	var gx := int(floor(goal.x))
-	var gy := int(floor(goal.y))
-	var prev := {st: -1}
-	var q := PackedInt32Array([st])
-	var head := 0
-	var best := st
-	var bd := 1 << 30
-	while head < q.size() and head < 4000:
-		var c := q[head]
-		head += 1
-		var dd := absi(c % MW - gx) + absi(c / MW - gy)
-		if dd < bd:
-			bd = dd
-			best = c
-			if c == gl:
-				break
-		for o in [1, -1, MW, -MW]:
-			var ni: int = c + o
-			if ni < 0 or ni >= map.size() or map[ni] != 1 or prev.has(ni) or blk.has(ni):
-				continue
-			prev[ni] = c
-			q.append(ni)
-	if best == st:
-		return out
-	var k := best
-	while k != st:
-		out.append(Vector2(float(k % MW) + 0.5, float(k / MW) + 0.5))
-		k = prev[k]
-	out.reverse()
-	if best == gl:
-		out.append(goal)
-	return out
+	return nv.path(from, goal, true)
 
 ## マウスの押しっぱなし・クリックでの移動と攻撃（毎フレーム）
 func _update_mouse(dt: float, kb: bool) -> void:
@@ -6237,7 +6402,10 @@ func _title_click(p: Vector2) -> void:
 		title_go(false)
 	elif title_btn(2).has_point(p):
 		help_open = true
-	elif title_btn(3).has_point(p) and not title_ur.is_empty():
+	elif title_btn(3).has_point(p):
+		if cloud != null:
+			cloud.open_net()
+	elif title_btn(4).has_point(p) and not title_ur.is_empty():
 		title_go(true)
 
 func pause_btn(k: int) -> Rect2:
@@ -6327,7 +6495,7 @@ func _process(dt: float) -> void:
 		minimap.offset_right = -14.0 - (ph.inr if tab_on() else 0.0)
 	if shared_ui() and minimap != null:
 		minimap.visible = false
-	if pause_open or help_open or title_open or ura_open or smith_open:
+	if title_open or ((pause_open or help_open or ura_open or smith_open) and not (net != null and net.live_on)):
 		hover_pos = Vector2(-999, -999) if touch_mode else get_viewport().get_mouse_position()
 		hud.queue_redraw()
 		if testing:
@@ -6885,57 +7053,223 @@ func swap_weapons() -> void:
 	sfx("equip")
 	add_ring(ppos, 1.2, 0.25, Color(1.0, 0.92, 0.75))
 
-## 最強装備：装備中・持ち物・倉庫から、点数のいちばん高い組み合わせに着替える
+## 組み合わせ全体の強さ [総合, 攻め, 守り]。実際の戦いと同じ式（命中・会心・速さ・軽減・耐性・セット効果）で比べる
+const CASTW := {"mage": 0.92, "healer": 0.8, "necromancer": 0.92, "warlock": 0.92, "onmyoji": 0.92, "ninja": 0.35, "assassin": 0.1}
+func build_power(e: Dictionary) -> Array:
+	var t: Dictionary = Items.totals(e)
+	_skill_mods(t)
+	var C: Dictionary = CLS.get(cls, CLS["warrior"])
+	var g := func(k: String) -> float: return float(t.get(k, 0.0))
+	var s_str: float = float(int(C["st"][0]) + bonus_str) + g.call("str")
+	var s_dex: float = float(int(C["st"][1]) + bonus_dex) + g.call("dex")
+	var s_vit: float = float(int(C["st"][2]) + bonus_vit) + g.call("vit")
+	var s_ene: float = float(int(C["st"][3]) + bonus_ene) + g.call("ene")
+	var wt: String = t["wt"]
+	var rg: bool = wt == "bow" or wt == "xbow"
+	var lv := float(plvl)
+	var sk: float = 1.0 + 0.055 * g.call("allSk")
+	# 攻め：通常攻撃・武器の技
+	var ed: float = g.call("ed") + (s_dex if rg else s_str) * 0.5 + (g.call("bowP") if rg else g.call("meleeP"))
+	var av: float = (float(t["wMin"]) + float(t["wMax"])) * 0.5 + g.call("addDmg")
+	var ar: float = s_dex * 4.0 + lv * 4.0 + g.call("ar")
+	var hit := clampf(1.2 * ar / (ar + 20.0 * (1.0 + lv * 0.07)), 0.05, 0.95)
+	var cr: float = clampf(g.call("crit"), 0.0, 100.0) / 100.0
+	var spd: float = 1.0 + g.call("aspd") / 100.0
+	var ph: float = (av * (1.0 + ed / 100.0) * (1.0 + cr * (1.0 + g.call("critDmg") / 100.0)) * hit + g.call("fireDmg")) * spd * sk
+	# 攻め：魔法の技
+	var el: float = (g.call("fireP") + g.call("coldP") + g.call("lightP")) / 3.0
+	var ms: float = (1.0 + (g.call("spellP") + s_ene * 0.3) / 100.0) * (1.0 + el / 100.0) * (1.0 + 0.7 * g.call("fcr") / 100.0) * sk * (1.0 + 0.002 * g.call("mp") + 0.02 * g.call("mregen"))
+	if cls == "healer":
+		ms *= 1.0 + 0.3 * g.call("healP") / 100.0
+	var cw: float = CASTW.get(cls, 0.0)
+	var off: float = (1.0 - cw) * log(maxf(ph, 1.0)) + cw * log(maxf(ms, 0.1) * 40.0)
+	# 守り
+	var hp: float = float(C["hp0"]) + s_vit * float(C["hpV"]) + (lv - 1.0) * float(C["hpL"]) + g.call("hp")
+	var df: float = (s_dex * 0.25 + float(t["armor"]) + g.call("def")) * (1.0 + g.call("defP") / 100.0)
+	var ea: float = 45.0 * (1.0 + lv * 0.06)
+	var tk := clampf(1.2 * ea / (ea + df), 0.05, 0.95)
+	var blk: float = minf(75.0, float(t["blk"]) + g.call("block")) if float(t["blk"]) + g.call("block") > 0.0 else 0.0
+	tk *= (1.0 - blk / 100.0) * (1.0 - minf(60.0, g.call("dodge")) / 100.0) * (1.0 - minf(60.0, g.call("dmgRed")) / 100.0)
+	var rs := 0.0
+	for k in ["fres", "cres", "lres"]:
+		rs += 1.0 - clampf(g.call(k) + g.call("allres") + float(DRESP[diff]), -100.0, 75.0) / 100.0
+	var dfn: float = log(hp / (0.6 * tk + 0.4 * rs / 3.0) * (1.0 + 0.025 * g.call("ls") * (1.0 - cw) + 0.012 * g.call("regen") + 0.001 * g.call("thorns")))
+	var ut: float = 0.10 * minf(g.call("mspd"), 60.0) / 100.0 + 0.02 * g.call("mf") / 100.0 + 0.02 * g.call("xpP") / 100.0
+	return [0.58 * off + 0.42 * dfn + ut, off, dfn]
+
+func _hi_rar(it) -> bool:
+	return it is Dictionary and ["elite", "unique", "set", "class"].has(String(it.get("rar", "")))
+
+## これに替えると、どれだけ強くなるか [総合, 攻め, 守り]（割合。0.1＝1割）
+func swap_gain(it: Dictionary, slot: String = "") -> Array:
+	var sls: Array = [slot] if slot != "" else (["ring", "ring2"] if String(it["slot"]) == "ring" else [String(it["slot"])])
+	var b0 := build_power(eq)
+	var best := [-9.0, 0.0, 0.0]
+	for sl in sls:
+		var e := eq.duplicate()
+		e[sl] = it
+		var b := build_power(e)
+		if b[0] - b0[0] > best[0]:
+			best = [b[0] - b0[0], b[1] - b0[1], b[2] - b0[2]]
+	return [exp(best[0]) - 1.0, exp(best[1]) - 1.0, exp(best[2]) - 1.0]
+
+var ab_key := 0
+var gain_c := {}
+## 説明文に出す一行（同じ品なら計算を使い回す）
+func gain_text(it: Dictionary) -> String:
+	if not Items.SLOTS.has(String(it.get("slot", ""))) or not can_equip(it):
+		return ""
+	for sl in eq:
+		if is_same(eq[sl], it):
+			return ""
+	var key := hash([it.get("id", 0), it["name"], it["mods"], plvl, bonus_str, bonus_dex, eq.values().map(func(x): return [x["name"], x["mods"]])])
+	if int(gain_c.get("k", 0)) != key:
+		var g := swap_gain(it)
+		gain_c = {"k": key, "t": "替えると　攻め %+d%%　守り %+d%%　総合 %+d%%" % [int(round(g[1] * 100.0)), int(round(g[2] * 100.0)), int(round(g[0] * 100.0))]}
+	return gain_c["t"]
+
+## 最強装備：装備中・持ち物・倉庫から、組み合わせ全体がいちばん強くなるように着替える。
+## ユニークやセットは、それより下の品がはっきり強い（12%以上）ときだけ替える
 func auto_best(quiet: bool = false) -> void:
 	var pref: Array = Items.D.CLS[cls]["pref"] if Items.D.CLS.has(cls) else []
-	var cand: Array = []
-	for sl in EQ_ALL:
-		if eq.has(sl):
-			cand.append(eq[sl])
+	var by := {}
+	var ids: Array = [plvl, cls, bonus_str, bonus_dex, bonus_vit, bonus_ene]
+	var worn: Array = eq.values()
+	var addc := func(it, w: bool) -> void:
+		if it == null or it.get("tp", false) or not Items.SLOTS.has(String(it.get("slot", ""))):
+			return
+		ids.append([it.get("id", 0), it["name"], Items.broken(it)])
+		if not (can_equip(it) or (w and not Items.broken(it))):
+			return
+		var sl := String(it["slot"])
+		if not by.has(sl):
+			by[sl] = []
+		by[sl].append(it)
+	for it in worn:
+		addc.call(it, true)
 	for it in bag:
-		if it != null and not it.get("tp", false):
-			cand.append(it)
+		addc.call(it, false)
 	for it in stash:
-		if it != null:
-			cand.append(it)
-	var worn: Array = []
-	for sl in EQ_ALL:
-		if eq.has(sl):
-			worn.append(eq[sl])
-	var pick := func(slot: String, n: int, want: String) -> Array:
-		var arr: Array = []
-		for it in cand:
-			if String(it["slot"]) != slot or not (can_equip(it) or (worn.has(it) and not Items.broken(it))):
-				continue
-			if want != "" and String(it.get("t", "")) != want:
-				continue
-			var v := it_score(it)
-			if (slot == "weapon" or slot == "shield") and pref.size() > 0 and not pref.has(String(it.get("t", ""))):
-				v *= 0.3
-			arr.append([v, it])
-		arr.sort_custom(func(a, b): return a[0] > b[0])
-		var out: Array = []
-		for q in mini(n, arr.size()):
-			out.append(arr[q][1])
-		return out
+		addc.call(it, false)
+	var key := hash(ids)
+	if quiet and key == ab_key:
+		return
+	# 職に合う武器があれば、それだけから選ぶ
+	if pref.size() > 0 and by.has("weapon"):
+		var pw: Array = by["weapon"].filter(func(x): return pref.has(String(x.get("t", ""))))
+		if pw.size() > 0:
+			by["weapon"] = pw
+	# 候補を絞る：ユニーク以上は全部、ほかは点数の高い10個
+	for sl in by:
+		var arr: Array = by[sl]
+		if arr.size() > 12:
+			var hi: Array = arr.filter(func(x): return _hi_rar(x) or worn.has(x))
+			var lo: Array = arr.filter(func(x): return not (_hi_rar(x) or worn.has(x)))
+			lo.sort_custom(func(a, b): return it_score(a) > it_score(b))
+			if hi.size() > 30:
+				hi.sort_custom(func(a, b): return (worn.has(a) and not worn.has(b)) or (worn.has(a) == worn.has(b) and it_score(a) > it_score(b)))
+				hi = hi.slice(0, 30)
+			by[sl] = hi + lo.slice(0, 10)
+	var starts: Array = [eq.duplicate()]
+	if not quiet:
+		# セットがそろうなら、その形からも試す
+		var sc := {}
+		for sl in by:
+			for it in by[sl]:
+				var sid := String(it.get("set", ""))
+				if sid != "":
+					if not sc.has(sid):
+						sc[sid] = {}
+					if not sc[sid].has(sl):
+						sc[sid][sl] = it
+		for sid in sc:
+			if sc[sid].size() >= 2:
+				var e := eq.duplicate()
+				for sl in sc[sid]:
+					e[sl] = sc[sid][sl]
+				starts.append(e)
+		starts.append({})
 	var tgt := {}
-	var bw: Array = pick.call("weapon", 1, "")
-	tgt["weapon"] = bw[0] if bw.size() > 0 else null
-	var wt := String(tgt["weapon"].get("t", "")) if tgt["weapon"] != null else ""
-	var want := "quiver" if Items.D.RANGED_T.has(wt) else ("orb" if Items.D.MAGIC_T.has(wt) else "shield")
-	for pw in pref:
-		if pw in ["shuri", "charm"]:
-			want = pw         # 忍者の手裏剣、陰陽師の呪符など
-	var bs: Array = pick.call("shield", 1, want)
-	if bs.is_empty():
-		bs = pick.call("shield", 1, "")
-	tgt["shield"] = bs[0] if bs.size() > 0 else null
-	for sl in ["helm", "armor", "gloves", "belt", "boots", "amulet"]:
-		var b1: Array = pick.call(sl, 1, "")
-		tgt[sl] = b1[0] if b1.size() > 0 else null
-	var rg: Array = pick.call("ring", 2, "")
-	tgt["ring"] = rg[0] if rg.size() > 0 else null
-	tgt["ring2"] = rg[1] if rg.size() > 1 else null
+	var bestp := -1.0e9
+	for st in starts:
+		var e: Dictionary = st
+		var p: float = build_power(e)[0]
+		for pass_n in 4:
+			var ch := false
+			for sl in EQ_ALL:
+				var cur = e.get(sl, null)
+				var cp := p
+				var nb = cur
+				for it in by.get("ring" if sl == "ring2" else sl, []):
+					if is_same(it, cur) or (sl == "ring" and is_same(e.get("ring2"), it)) or (sl == "ring2" and is_same(e.get("ring"), it)):
+						continue
+					if sl == "shield" and not _off_ok(e.get("weapon"), it, pref):
+						continue
+					var keep = e.get(sl, null)
+					e[sl] = it
+					var q: float = build_power(e)[0]
+					if keep == null:
+						e.erase(sl)
+					else:
+						e[sl] = keep
+					# 装備中のユニーク・セットを、格下に替えるときは、はっきり強いときだけ
+					var need := 0.0005
+					if _hi_rar(cur) and not _hi_rar(it):
+						need = 0.113
+					if _hi_rar(it) and cur != null and not _hi_rar(cur):
+						need = -0.113 if is_same(nb, cur) else 0.0005
+					if q > cp + need:
+						cp = q
+						nb = it
+				if nb != null and not is_same(nb, cur):
+					e[sl] = nb
+					p = build_power(e)[0]
+					ch = true
+			if not ch:
+				break
+		# 副手が武器に合わなくなっていたら外す
+		if e.has("shield") and not _off_ok(e.get("weapon"), e["shield"], pref):
+			e.erase("shield")
+			p = build_power(e)[0]
+		var hn := 0
+		for sl in e:
+			hn += 1 if _hi_rar(e[sl]) else 0
+		if p + 0.04 * float(hn) > bestp + 0.0005:
+			bestp = p + 0.04 * float(hn)
+			tgt = e.duplicate()
+	for sl in EQ_ALL:
+		if not tgt.has(sl):
+			tgt[sl] = null
+	var pow0 := build_power(eq)
+	var prev := eq.duplicate()
+	var n := _wear(tgt)
+	if quiet and n == 0:
+		return
+	if n > 0 and not quiet:
+		ab_prev = prev
+		ab_t = t_total
+	recalc()
+	_class_skills()
+	sfx("equip")
+	var ks: Array = [plvl, cls, bonus_str, bonus_dex, bonus_vit, bonus_ene]
+	for it in eq.values() + bag + stash:
+		if it != null and not it.get("tp", false) and Items.SLOTS.has(String(it.get("slot", ""))):
+			ks.append([it.get("id", 0), it["name"], Items.broken(it)])
+	ab_key = hash(ks)
+	if quiet and n == 0:
+		return
+	var pow1 := build_power(eq)
+	msg_text = "最強装備に変更した（%dか所）　攻め %+d%%　守り %+d%%" % [n, int(round((exp(pow1[1] - pow0[1]) - 1.0) * 100.0)), int(round((exp(pow1[2] - pow0[2]) - 1.0) * 100.0))] if n > 0 else "今の装備が、いちばん強い組み合わせです"
+	msg_t = 4.0
+
+var ab_t := -99.0
+## 着替えてから30秒は、同じボタンで元に戻せる
+func can_undo() -> bool:
+	return not ab_prev.is_empty() and t_total - ab_t < 30.0
+
+var ab_prev := {}          # 「最強装備」を押す前の装備
+## 指定の組み合わせに着替える。外した品は持ち物・倉庫へ
+func _wear(tgt: Dictionary) -> int:
 	var limbo: Array = []
 	var n := 0
 	for sl in EQ_ALL:
@@ -6966,8 +7300,6 @@ func auto_best(quiet: bool = false) -> void:
 					break
 		eq[sl] = nw
 		n += 1
-	if quiet and n == 0 and limbo.is_empty():
-		return
 	for it in limbo:
 		var k := bag.find(null)
 		if k >= 0:
@@ -6976,13 +7308,42 @@ func auto_best(quiet: bool = false) -> void:
 			stash[stash.find(null)] = it
 		else:
 			ground.append({"p": ppos, "item": it})
+	return n
+
+## 「最強装備」を押す前の装備に戻す
+func undo_best() -> void:
+	if ab_prev.is_empty():
+		return
+	var tgt := {}
+	var have: Array = eq.values() + bag + stash
+	for sl in EQ_ALL:
+		tgt[sl] = eq.get(sl, null)
+		for it in have:
+			if it != null and ab_prev.has(sl) and is_same(it, ab_prev[sl]):
+				tgt[sl] = it
+	# 同じ品が2か所に入らないようにする
+	for sl in EQ_ALL:
+		for s2 in EQ_ALL:
+			if sl != s2 and tgt[sl] != null and is_same(tgt[sl], tgt[s2]):
+				if ab_prev.get(sl) != null and is_same(ab_prev[sl], tgt[sl]):
+					tgt[s2] = null
+				else:
+					tgt[sl] = null
+	ab_prev = {}
+	_wear(tgt)
 	recalc()
 	_class_skills()
 	sfx("equip")
-	if quiet and n == 0:
-		return
-	msg_text = ("最強装備に変更した（%dか所）" % n) if n > 0 else "すでに最強の組み合わせです"
-	msg_t = 2.5
+	say("前の装備に戻した", 3.0)
+
+## 副手が武器と合うか（弓には矢筒、杖には宝珠、忍者は手裏剣など）
+func _off_ok(w, it: Dictionary, pref: Array) -> bool:
+	var ot := String(it.get("t", ""))
+	for pw in pref:
+		if pw in ["shuri", "charm"] and ot == pw:
+			return true
+	var wt := String(w.get("t", "")) if w is Dictionary else ""
+	return ot == ("quiver" if Items.D.RANGED_T.has(wt) else ("orb" if Items.D.MAGIC_T.has(wt) else "shield"))
 
 ## 整理：レア度の高い順（同じなら点数順）に詰める
 func bag_sort(arr: Array) -> void:
@@ -7155,7 +7516,10 @@ func _inv_mouse(ev: InputEventMouseButton) -> bool:
 				return true
 	else:
 		if best_btn().has_point(p):
-			auto_best()
+			if can_undo():
+				undo_best()
+			else:
+				auto_best()
 			return true
 		if tidy_btn().has_point(p):
 			bag_tidy(false)
@@ -7408,11 +7772,31 @@ func _e_sep(i: int, p: Vector2) -> Vector2:
 
 func _update_enemies(dt: float) -> void:
 	_ff_update(dt)
+	if not _in_village():
+		nv.tick()
 	tac.tick(dt)
+	if is_guest():
+		pass
+	elif net != null and net.hosting():
+		_enemies_ai(dt)
+		for u in net.rem.keys():
+			if not net.rem[u]["dead"]:
+				net.as_remote(u, _enemies_ai.bind(dt))
+		slice = (slice + 1) % ENEMY_SLICES
+	else:
+		_enemies_ai(dt)
+		slice = (slice + 1) % ENEMY_SLICES
+	_enemies_rest(dt)
+
+func _enemies_ai(dt: float) -> void:
 	var sdt := dt * ENEMY_SLICES
+	var mp: bool = net != null and net.hosting()
 	var i := slice
 	var a2 := AGGRO * AGGRO
 	while i < e_count:
+		if mp and e_alive[i] == 1 and net.own(e_pos[i]) != net.rem_uid:
+			i += ENEMY_SLICES
+			continue
 		if e_alive[i] == 1:
 			var p := e_pos[i]
 			var d := ppos - p
@@ -7443,7 +7827,9 @@ func _update_enemies(dt: float) -> void:
 				d = Vector2(tm["p"]) - p
 				l2 = d.length_squared()
 			var sees := true
-			if l2 < a2 and not _in_village():
+			# 一度気づいた敵は、回り道で少し離れても追うのをやめない（道のりが長すぎる敵は、はじめから動かない）
+			var a3: float = tac.chase(i, p, l2, a2)
+			if l2 < a3 and not _in_village():
 				sees = tac.see(i, p, p + d)
 				if sees and tac.foe_move(i, p, d, sqrt(l2), sp, sdt):
 					i += ENEMY_SLICES
@@ -7458,21 +7844,28 @@ func _update_enemies(dt: float) -> void:
 					# 動いている主人公には、少し先を狙って撃つ
 					var ld: Vector2 = d if tm != null else d + tac.pvel * minf(sqrt(l2) / 10.0, 0.8) * 0.5
 					_enemy_shoot(i, ld, ld.length())
-			elif l2 < a2 and l2 > E_REACH2:
+			elif l2 < a3 and l2 > E_REACH2:
 				var l := sqrt(l2)
 				var u := d / l
 				if not sees:
 					# 壁の向こうにいる相手へは、角を回って近づく
-					var wy: Vector2 = tac.way(p)
-					if wy != Vector2.ZERO:
-						u = wy.normalized()
+					var wy: Vector2 = nv.way(p)
+					if wy == Vector2.ZERO:
+						# 道がない・遠すぎる：壁に向かって足踏みせず、その場で待つ
+						i += ENEMY_SLICES
+						continue
+					u = wy.normalized()
+					e_face[i] = lerp_angle(e_face[i], u.angle(), 0.4)
 				elif er <= 0.0 and l < 4.5 and l > 1.6 and int(tac.crowd[tac.f_tg[i] + 1]) >= 3:
 					u = u.rotated(0.55 if i % 2 == 0 else -0.55)     # 混んでいたら横へ回り込んで囲む
 				# 味方どうしの押し合い：前がふさがっていたら左右に回り込んで囲む
 				var sep := _e_sep(i, p)
 				if sep != Vector2.ZERO:
-					u = (u + sep * 1.15)
-					u = u.normalized() if u.length() > 0.05 else d.orthogonal() / l
+					# 細い坂や橋では、押し合いを弱めて、道からはみ出さないようにする
+					var us := u + sep * (1.15 if sees else 0.4)
+					us = us.normalized() if us.length() > 0.05 else d.orthogonal() / l
+					if sees or walkable(p.x + us.x * 0.35, p.y + us.y * 0.35):
+						u = us
 				var p0 := p
 				var nx := p.x + u.x * sp * sdt
 				var ny := p.y + u.y * sp * sdt
@@ -7481,7 +7874,8 @@ func _update_enemies(dt: float) -> void:
 				if walkable(p.x, ny) and not in_vr(Vector2(p.x, ny)):
 					p.y = ny
 				e_pos[i] = p
-				e_face[i] = lerp_angle(e_face[i], d.angle(), 0.5)
+				if sees:
+					e_face[i] = lerp_angle(e_face[i], d.angle(), 0.5)
 				e_mv[i] = 1 if p.distance_squared_to(p0) > 0.000001 else 0
 			elif l2 <= E_REACH2:
 				# 殴れる距離でも、重なっている分は少しずつ離れる
@@ -7508,17 +7902,18 @@ func _update_enemies(dt: float) -> void:
 						if e_mod[i] == 3 and php < hp0:
 							e_hp[i] = minf(e_max[i], e_hp[i] + (hp0 - php) * 0.5)
 		i += ENEMY_SLICES
-	slice = (slice + 1) % ENEMY_SLICES
+
+func _enemies_rest(dt: float) -> void:
 	# 敵の弾
 	var pi := eprojs.size() - 1
 	while pi >= 0:
 		var pr: Dictionary = eprojs[pi]
 		pr["p"] += pr["v"] * dt
 		pr["life"] -= dt
-		var gone: bool = pr["life"] <= 0.0 or not walkable(pr["p"].x, pr["p"].y)
+		var gone: bool = pr["life"] <= 0.0 or not flyable(pr["p"].x, pr["p"].y)
 		if not gone and pr["p"].distance_to(ppos) >= 0.55:
 			for mm_a in mact:
-				if not mm_a["dead"] and Vector2(mm_a["p"]).distance_to(pr["p"]) < 0.6:
+				if not mm_a["dead"] and not mm_a.has("remote") and Vector2(mm_a["p"]).distance_to(pr["p"]) < 0.6:
 					_merc_hurt(mm_a, float(pr["dmg"]))
 					gone = true
 					break
@@ -7902,6 +8297,10 @@ func _gen_cave() -> void:
 	cave_armed = false
 
 func enter_special(kind: String) -> void:
+	if is_guest():
+		msg_text = "そこへ入れるのは、ホスト（世界の持ち主）だけです"
+		msg_t = 2.0
+		return
 	ret_floor = floor_no
 	ret_pos = ppos
 	mode = kind
@@ -7915,6 +8314,8 @@ func enter_special(kind: String) -> void:
 	msg_t = 4.0
 
 func leave_special() -> void:
+	if is_guest():
+		return
 	var f := ret_floor
 	var rp := ret_pos
 	cave_lock = mode == "cave"
@@ -8312,7 +8713,7 @@ func _player_die() -> void:
 	var lost := int(floor(float(gold) * 0.1))
 	gold -= lost
 	Smith.on_death(self)
-	if mode != "":
+	if mode != "" and not is_guest():
 		leave_special()
 	php = pmaxhp
 	pmp = pmaxmp
@@ -8700,10 +9101,12 @@ func sk_cast_ids() -> Array:
 			out.append(id)
 	return out
 
+var all_sk := 0
 func sk_level(id: String) -> int:
 	if id == "attack":
 		return 1
-	return int(sk_lv.get(id, 0))
+	var sb := int(sk_lv.get(id, 0))
+	return sb + all_sk if sb > 0 else 0      # 「全スキル+」は、覚えた技だけに効く
 
 ## その職の最初の技を1レベルで持つ（ブラウザ版 newPlayer）
 func _init_skills() -> void:
@@ -8742,7 +9145,7 @@ func add_skill(id: String) -> void:
 		msg_t = 2.0
 		return
 	for pq in SkData.PRE.get(id, []):
-		if sk_level(String(pq[0])) < int(pq[1]) and SkData.SK.has(pq[0]):
+		if int(sk_lv.get(String(pq[0]), 0)) < int(pq[1]) and SkData.SK.has(pq[0]):
 			msg_text = "先に %s を Lv%d にする必要がある" % [SkData.SK[pq[0]]["n"], int(pq[1])]
 			msg_t = 2.5
 			return
@@ -9158,16 +9561,16 @@ func _cast(sk: Dictionary, target: Vector2, dir: Vector2, ang: float) -> void:
 					strike(nb, 1.3 + 0.12 * float(l), 1.5)
 		"heal":
 			fx_ev("heal", ppos, 1.7, "light", Color(0.6, 1.0, 0.65))
-			php = minf(pmaxhp, php + 20.0 + 9.0 * float(l) + pmaxhp * 0.08 + float(p_ene) * 0.6)
+			php = minf(pmaxhp, php + (20.0 + 9.0 * float(l) + pmaxhp * 0.08 + float(p_ene) * 0.6) * heal_k())
 			add_ring(ppos, 1.4, 0.6, Color(0.55, 1.0, 0.69))
 		"smite":
 			var sm := smult()
 			aoes.append({"p": clamp_target(ppos, target, 9.0), "t": 0.25, "r": 2.3, "lo": (14.0 + 9.0 * float(l)) * sm, "hi": (24.0 + 12.0 * float(l)) * sm, "el": "light", "col": col, "stun": 0.0})
-			php = minf(pmaxhp, php + pmaxhp * (0.04 + 0.004 * float(l)))
+			php = minf(pmaxhp, php + pmaxhp * (0.04 + 0.004 * float(l)) * heal_k())
 		"divine":
 			var a7 := _dm(id, l)
 			_area(ppos, 5.0, a7[0], a7[1], "light", col, 0.5)
-			php = minf(pmaxhp, php + pmaxhp * (0.3 + 0.01 * float(l)))
+			php = minf(pmaxhp, php + pmaxhp * (0.3 + 0.01 * float(l)) * heal_k())
 		"zone":
 			var zc := clamp_target(ppos, target, 9.0)
 			if id == "sanctuary":
@@ -9391,7 +9794,7 @@ func _cast(sk: Dictionary, target: Vector2, dir: Vector2, ang: float) -> void:
 					fields.append({"p": fc, "r": float(g["r"]), "t": float(g["dur"]), "tick": 0.0, "every": 0.5, "lo": gd[0] * 0.5, "hi": gd[1] * 0.5, "el": el, "col": col, "heal": float(g.get("healf", 0.0)) * 0.5, "wm": 0.0, "id": id, "chill": float(g.get("ft", 0.0)) if g.get("fx", "") == "chill" else 0.0})
 				"heal":
 					fx_ev("heal", ppos, 2.2, "light", Color(0.7, 1.0, 0.6))
-					php = minf(pmaxhp, php + pmaxhp * (float(g["pc"][0]) + float(g["pc"][1]) * float(l)) / 100.0)
+					php = minf(pmaxhp, php + pmaxhp * (float(g["pc"][0]) + float(g["pc"][1]) * float(l)) / 100.0 * heal_k())
 					if g.has("mp"):
 						pmp = minf(pmaxmp, pmp + pmaxmp * float(g["mp"]))
 					add_ring(ppos, 2.0, 0.6, Color(0.55, 1.0, 0.69))
@@ -9593,7 +9996,7 @@ func _update_fields(dt: float) -> void:
 				if e_alive[e] == 1 and float(f["chill"]) > 0.0:
 					e_slow[e] = maxf(e_slow[e], float(f["chill"]))
 			if float(f["heal"]) > 0.0 and ppos.distance_to(f["p"]) <= float(f["r"]):
-				php = minf(pmaxhp, php + pmaxhp * float(f["heal"]))
+				php = minf(pmaxhp, php + pmaxhp * float(f["heal"]) * heal_k())
 		if f["t"] <= 0.0:
 			fields.remove_at(i)
 		i -= 1
@@ -9810,7 +10213,7 @@ func tidy_weak(it: Dictionary) -> bool:
 	if other_cls:
 		return true
 	var sc := it_score(it)
-	if sc >= cur:
+	if sc >= cur or (can_equip(it) and swap_gain(it)[0] > 0.002):
 		return false
 	if int(it.get("ilvl", 1)) < maxi(plvl, area_lvl) - int(acfg["sellLv"]):
 		return true
@@ -9871,7 +10274,7 @@ func _skill_can(id: String) -> bool:
 	if int(sk_lv.get(id, 0)) >= int(SkData.MAXLV.get(cls, {}).get(id, 20)):
 		return false
 	for pq in SkData.PRE.get(id, []):
-		if sk_level(String(pq[0])) < int(pq[1]) and SkData.SK.has(pq[0]):
+		if int(sk_lv.get(String(pq[0]), 0)) < int(pq[1]) and SkData.SK.has(pq[0]):
 			return false
 	return true
 
@@ -9946,6 +10349,8 @@ func _merc_make(c: String, idx: int) -> Dictionary:
 
 func _merc_spawn_all() -> void:
 	mact.clear()
+	if is_guest():
+		return      # ほかの人の世界では、自分の傭兵は休み
 	for k in mini(merc_on.size(), MERC_MAX):
 		mact.append(_merc_make(String(merc_on[k]), k))
 
@@ -9998,7 +10403,7 @@ func _auto_cycle() -> void:
 	msg_t = 2.0
 
 func _merc_hurt(a: Dictionary, din: float) -> void:
-	if a["dead"] or din <= 0.0:
+	if a.has("remote") or a["dead"] or din <= 0.0:
 		return
 	a["hp"] = float(a["hp"]) - din
 	a["hit"] = 0.25
@@ -10057,7 +10462,7 @@ func _ff_update(dt: float) -> void:
 	# 護衛のいるマスまで届いたら（少し余分に広げて）打ち切る
 	var need := {}
 	for m in mact:
-		if not m["dead"]:
+		if not m["dead"] and not m.has("remote"):
 			var mp: Vector2 = m["p"]
 			need[int(floor(mp.y)) * MW + int(floor(mp.x))] = true
 	var st := pc.y * MW + pc.x
@@ -10353,9 +10758,11 @@ func _update_mercs(dt: float) -> void:
 		mg_t = 4.0
 		_merc_auto_gear()
 		for mm0 in mact:
-			if not mm0["dead"]:
+			if not mm0["dead"] and not mm0.has("remote"):
 				_merc_levelup(mm0)
 	for a in mact:
+		if a.has("remote"):
+			continue
 		var ct: Array = MERC_CT[a["cls"]]
 		if a["dead"]:
 			a["rev"] = float(a["rev"]) - dt
@@ -10457,11 +10864,11 @@ func _update_mercs(dt: float) -> void:
 	# 傭兵どうしが重ならないよう押し合う
 	for i1 in mact.size():
 		var m1: Dictionary = mact[i1]
-		if m1["dead"]:
+		if m1["dead"] or m1.has("remote"):
 			continue
 		for i2 in range(i1 + 1, mact.size()):
 			var m2: Dictionary = mact[i2]
-			if m2["dead"]:
+			if m2["dead"] or m2.has("remote"):
 				continue
 			var dv2: Vector2 = Vector2(m2["p"]) - Vector2(m1["p"])
 			var dd2 := dv2.length()
@@ -10728,47 +11135,7 @@ var au_side := 0.0         # 引っかかったとき、横へずれる残り時
 
 ## 全体の地図で道を探す。goal が木や箱でふさがっていれば、その隣まで
 func _auto_path(from: Vector2, goal: Vector2) -> PackedVector2Array:
-	var out := PackedVector2Array()
-	var st := clampi(int(floor(from.y)), 0, MH - 1) * MW + clampi(int(floor(from.x)), 0, MW - 1)
-	var gl := clampi(int(floor(goal.y)), 0, MH - 1) * MW + clampi(int(floor(goal.x)), 0, MW - 1)
-	var ends := {}
-	if map[gl] == 1 and not blk.has(gl):
-		ends[gl] = true
-	else:
-		for o in [1, -1, MW, -MW, MW + 1, MW - 1, -MW + 1, -MW - 1]:
-			var e: int = gl + o
-			if e >= 0 and e < map.size() and map[e] == 1 and not blk.has(e):
-				ends[e] = true
-	if ends.is_empty():
-		return out
-	var prev := PackedInt32Array()
-	prev.resize(MW * MH)
-	prev.fill(-1)
-	prev[st] = st
-	var q := PackedInt32Array([st])
-	var head := 0
-	var found := -1
-	while head < q.size():
-		var c := q[head]
-		head += 1
-		if ends.has(c):
-			found = c
-			break
-		for o2 in [1, -1, MW, -MW]:
-			var ni: int = c + o2
-			if ni < 0 or ni >= prev.size() or prev[ni] != -1 or map[ni] != 1 or blk.has(ni):
-				continue
-			prev[ni] = c
-			q.append(ni)
-	if found < 0:
-		return out
-	var k := found
-	while k != st:
-		out.append(Vector2(float(k % MW) + 0.5, float(k / MW) + 0.5))
-		k = prev[k]
-	out.reverse()
-	out.append(goal)
-	return out
+	return nv.path(from, goal, false)
 
 ## goal へ歩く。道がなければ false
 func _auto_goto(goal: Vector2, _direct_ok: bool) -> bool:
@@ -10885,12 +11252,12 @@ func _update_auto(dt: float) -> void:
 		var bl = null
 		for g in ground:
 			var gd: float = Vector2(g["p"]).distance_to(ppos)
-			if gd < bd and pk_ok(g["item"]) and _auto_ok(g) and bag_room(g["item"]):
+			if gd < bd and pk_ok(g["item"]) and _auto_ok(g) and bag_room(g["item"]) and _road(g["p"]) < 30:
 				bd = gd
 				bl = g
 		for l in loot:
 			var ld: float = Vector2(l["p"]).distance_to(ppos)
-			if ld < bd and pk_ok_loot(l) and _auto_ok(l):
+			if ld < bd and pk_ok_loot(l) and _auto_ok(l) and _road(l["p"]) < 30:
 				bd = ld
 				bl = l
 		if bl != null:
@@ -10917,13 +11284,18 @@ func _update_auto(dt: float) -> void:
 		if not alive or not _auto_goto(boss_c, false):
 			_auto_wander()
 
+## 歩く道のり（わからないときは、まっすぐの距離に遠回りぶんを足す）
+func _road(p: Vector2) -> int:
+	var st: int = nv.steps(p)
+	return st if st >= 0 else int(p.distance_to(ppos)) + 24
+
 ## 宝箱・祠・まだ見ていない場所を回る。行く所がなくなったら false
 func _auto_explore() -> bool:
 	var wb = null
 	var wd := 45.0
 	for o in wobjs:
 		if ((o["kind"] == "chest" and not o["open"]) or (o["kind"] == "shrine" and not o["used"])) and _auto_ok(o):
-			var d2: float = Vector2(o["p"]).distance_to(ppos)
+			var d2: float = float(_road(o["p"]))
 			if d2 < wd:
 				wd = d2
 				wb = o
@@ -10980,8 +11352,12 @@ func _auto_fight(dt: float, am: int) -> bool:
 			continue
 		# 壁の向こうの敵は、すぐそばまで来たものだけ相手にする
 		if not _los(ppos, e_pos[e]):
-			d += 3.0
-			if d > 6.5 or d >= bs:
+			# 見えない敵は、実際に歩く道のりで考える（崖の上など、遠回りになる相手は後回し）
+			var stp: int = nv.steps(e_pos[e])
+			if stp < 0 or stp > (26 if am == 3 else 12):
+				continue
+			d = 2.0 + 0.85 * float(stp) - (3.0 if e == au_tid else 0.0)
+			if d >= bs:
 				continue
 		elif e == au_tid:
 			d -= 1.0
@@ -11123,6 +11499,9 @@ func mon_roll(ar: float, lvl: int) -> String:
 	return "hit"
 
 func _enemy_hit(i_type: int, dmg: float) -> void:
+	if net != null and net.rem_uid != "":
+		net.ev_hit(net.rem_uid, i_type, dmg, "phys")
+		return
 	var ex: Array = MonData.EXT.get(mon_types[i_type], [10.0, 30.0, 1.0])
 	var r := mon_roll(float(ex[1]) * (1.0 + float(area_lvl) * 0.06), area_lvl)
 	if r == "miss":
@@ -11801,6 +12180,9 @@ class Hud extends Control:
 		draw_rect(Rect2(x - 6.0, y - up, w + 12.0, bh if not keys.is_empty() else sh), Color(0.03, 0.02, 0.016, 0.78))
 		draw_rect(Rect2(x - 6.0, y - up, w + 12.0, bh if not keys.is_empty() else sh), Color(0.75, 0.25, 0.19) if el else Color(0.35, 0.27, 0.16), false, 1.5)
 		var nm: String = main._enemy_name(ti)
+		var dh: float = (main.terr.ground(main.e_pos[ti]) - main.terr.ground(main.ppos)) if main.mode == "" else 0.0
+		if absf(dh) > 0.7:
+			nm += "　▲上にいる" if dh > 0.0 else "　▼下にいる"
 		draw_string_outline(font, Vector2(x, y - 5.0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, f1, 3, Color(0, 0, 0, 0.9))
 		draw_string(font, Vector2(x, y - 5.0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, f1, Color(1.0, 0.82, 0.4) if el else Color(0.95, 0.9, 0.82))
 		var ht := "%d / %d" % [maxi(0, int(ceil(minf(main.e_hp[ti], main.e_max[ti])))), int(ceil(main.e_max[ti]))]
@@ -11972,7 +12354,7 @@ class Hud extends Control:
 		var cb: Rect2 = main.cloud_button()
 		var on: bool = main.cloud != null and main.cloud.logged_in()
 		_stone(cb, Color(0.12, 0.09, 0.07, 0.95), Color(0.3, 0.55, 0.8) if on else Color(0.42, 0.32, 0.18), 2.0)
-		draw_string(font, cb.position + mo, "クラウド", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.8, 0.9, 1.0) if on else Color(0.95, 0.88, 0.7))
+		draw_string(font, cb.position + mo, "クラウド・みんなで", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.8, 0.9, 1.0) if on else Color(0.95, 0.88, 0.7))
 		var ub: Rect2 = main.ura_btn()
 		_stone(ub, Color(0.3, 0.06, 0.18, 0.95), Color(0.75, 0.3, 0.5), 2.0)
 		draw_string(font, ub.position + mo, "裏技 (U)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.85, 0.92))
@@ -12346,10 +12728,10 @@ class Hud extends Control:
 		draw_string(font, Vector2(cx - 520.0, 400), "地下墓所の底で、堕天の魔王が目を覚ました。", HORIZONTAL_ALIGNMENT_CENTER, 520, 15, Color(0.8, 0.74, 0.62))
 		draw_string(font, Vector2(cx - 520.0, 424), "魔物を斬り、伝説の装備を手にせよ。", HORIZONTAL_ALIGNMENT_CENTER, 520, 15, Color(0.8, 0.74, 0.62))
 		var sv: Dictionary = main.title_sv
-		var names := ["新しい冒険をはじめる", "続きから" if sv.is_empty() else "続きから（%s Lv%d・第%d層）" % [String(Heroes.CLASSES[sv["cls"]]["name"]), int(sv["lvl"]), int(sv["floor"])], "操作方法", "裏の冒険（%s Lv%d・第%d層）" % [String(Heroes.CLASSES[main.title_ur["cls"]]["name"]), int(main.title_ur["lvl"]), int(main.title_ur["floor"])] if not main.title_ur.is_empty() else ""]
+		var names := ["新しい冒険をはじめる", "続きから" if sv.is_empty() else "続きから（%s Lv%d・第%d層）" % [String(Heroes.CLASSES[sv["cls"]]["name"]), int(sv["lvl"]), int(sv["floor"])], "操作方法", "みんなで遊ぶ（ロビー）", "裏の冒険（%s Lv%d・第%d層）" % [String(Heroes.CLASSES[main.title_ur["cls"]]["name"]), int(main.title_ur["lvl"]), int(main.title_ur["floor"])] if not main.title_ur.is_empty() else ""]
 		if main.ura_n >= 3:
 			draw_string(font, Vector2(cx - 520.0, 470), "あと%d回…" % (7 - main.ura_n), HORIZONTAL_ALIGNMENT_CENTER, 520, 17, Color(0.85, 0.25, 0.2))
-		for k in (3 if main.title_ur.is_empty() else 4):
+		for k in (4 if main.title_ur.is_empty() else 5):
 			var b: Rect2 = main.title_btn(k)
 			var off: bool = k == 1 and sv.is_empty()
 			var hov2: bool = b.has_point(main.hover_pos) and not off
@@ -12464,7 +12846,7 @@ class Hud extends Control:
 			draw_string(font, o + Vector2(16, 34), "装備", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.9, 0.78, 0.5))
 			var bb: Rect2 = main.best_btn()
 			_stone(bb, Color(0.3, 0.2, 0.08), Color(0.95, 0.78, 0.4), 1.5)
-			draw_string(font, bb.position + Vector2(0, 18), "最強装備", HORIZONTAL_ALIGNMENT_CENTER, bb.size.x, 13, Color(1.0, 0.9, 0.6))
+			draw_string(font, bb.position + Vector2(0, 18), "元に戻す" if main.can_undo() else "最強装備", HORIZONTAL_ALIGNMENT_CENTER, bb.size.x, 13, Color(1.0, 0.9, 0.6))
 			var tb: Rect2 = main.tidy_btn()
 			_stone(tb, Color(0.14, 0.12, 0.06), Color(0.8, 0.65, 0.3), 1.5)
 			draw_string(font, tb.position + Vector2(0, 18), "売却・倉庫へ整理", HORIZONTAL_ALIGNMENT_CENTER, tb.size.x, 12, Color(1.0, 0.9, 0.6))
@@ -12535,7 +12917,10 @@ class Hud extends Control:
 			_tip(font, tip)
 	func _tip(font: Font, it: Dictionary) -> void:
 		var ls: Array = Items.lines(it)
-		var w := 230.0
+		var gt: String = main.gain_text(it)
+		if gt != "":
+			ls.append(gt)
+		var w := 300.0 if gt != "" else 230.0
 		var h := 48.0 + float(ls.size()) * 20.0
 		var p: Vector2 = main.hover_pos + Vector2(16, 16)
 		var vs := get_viewport_rect().size
@@ -12549,6 +12934,8 @@ class Hud extends Control:
 			var col := Color(0.7, 0.72, 1.0) if q > 0 else Color(0.7, 0.65, 0.55)
 			if String(ls[q]).begins_with("耐久力"):
 				col = dur_col(it)
+			elif String(ls[q]).begins_with("替えると"):
+				col = Color(0.55, 1.0, 0.6) if not ls[q].contains("総合 -") else Color(1.0, 0.55, 0.45)
 			draw_string(font, p + Vector2(10, 62 + q * 20), ls[q], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
 	func _orb(c: Vector2, r: float, ratio: float, col: Color) -> void:
 		draw_circle(c, r + 5.0, Color(0.42, 0.32, 0.18))

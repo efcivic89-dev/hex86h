@@ -23,6 +23,7 @@ var f_bk := PackedByteArray()     # 近くに仲間がいるか
 var stat := {"heal": 0, "imm": 0, "kite": 0, "dodge": 0, "ret": 0, "fkite": 0, "fback": 0, "flee": 0, "fmerc": 0, "waste": 0}   # 点検用
 
 func reset(n: int) -> void:
+	f_ch.clear()
 	f_tg.resize(n)
 	f_tg.fill(-1)
 	for a in [f_tt, f_st, f_kt, f_fl]:
@@ -35,6 +36,7 @@ func reset(n: int) -> void:
 	claim.clear()
 
 func born(i: int) -> void:
+	f_ch.erase(i)
 	if i < f_tg.size():
 		f_tg[i] = -1
 		f_tt[i] = 0.0
@@ -286,7 +288,7 @@ func heal(a: Dictionary) -> void:
 	if not m._in_village() and m.php > 0.0:
 		L.append([m.php / maxf(1.0, m.pmaxhp) - 0.08, null])      # 主人公を少し優先
 	for b in m.mact:
-		if not b["dead"]:
+		if not b["dead"] and not b.has("remote"):
 			L.append([_frac(b), b])
 	if L.is_empty():
 		return
@@ -332,7 +334,7 @@ func _mend(b, k: float, col: Color) -> void:
 
 func healer_up(but: Dictionary) -> Variant:
 	for b in m.mact:
-		if b["cls"] == "healer" and not b["dead"] and not is_same(b, but):
+		if b["cls"] == "healer" and not b.has("remote") and not b["dead"] and not is_same(b, but):
 			return b
 	return null
 
@@ -419,6 +421,8 @@ func foe_target(i: int, p: Vector2, a2: float) -> Variant:
 		bs -= 0.6
 	for q in mini(3, m.mact.size()):
 		var b: Dictionary = m.mact[q]
+		if b.has("remote"):
+			continue
 		if b["dead"]:
 			continue
 		var d2: float = Vector2(b["p"]).distance_squared_to(p)
@@ -457,17 +461,18 @@ func see(i: int, p: Vector2, tp: Vector2) -> bool:
 			f_bk[i] = 1 if m.query(p, 7.0).size() >= 3 else 0
 	return f_see[i] == 1
 
-## 壁の向こうの相手へは、道なりに回り込む向きを返す（道がなければ ZERO）
-func way(p: Vector2) -> Vector2:
-	var r: int = m._ff_at(p)
-	if r <= 1 or r > 14:
-		return Vector2.ZERO
-	var c: int = int(floor(p.y)) * m.MW + int(floor(p.x))
-	for o in [1, -1, m.MW, -m.MW]:
-		var n: int = c + o
-		if n >= 0 and n < m.ff.size() and m.ff[n] == r - 1:
-			return Vector2(float(n % m.MW) + 0.5, float(n / m.MW) + 0.5) - p
-	return Vector2.ZERO
+## 追いかける範囲（距離の2乗）。気づいたら10秒は、道なりに遠回りしても追い続ける
+var f_ch := {}
+func chase(i: int, p: Vector2, l2: float, a2: float) -> float:
+	if l2 < a2:
+		if f_ch.get(i, 0.0) < m.t_total + 9.0:
+			var st: int = m.nv.steps(p)
+			if (st >= 0 and st <= 48) or see(i, p, m.ppos):
+				f_ch[i] = m.t_total + 10.0
+			elif not f_ch.has(i) or f_ch[i] < m.t_total:
+				return 0.0
+		return a2
+	return 26.0 * 26.0 if l2 < 26.0 * 26.0 and f_ch.get(i, 0.0) > m.t_total else a2
 
 ## 立ち位置の工夫。動いて行動を終えたら true
 func foe_move(i: int, p: Vector2, d: Vector2, l: float, sp: float, sdt: float) -> bool:
@@ -558,7 +563,7 @@ func boss_foe(l: float) -> Variant:
 	var best = null
 	var bd := 2.5
 	for b in m.mact:
-		if not b["dead"]:
+		if not b["dead"] and not b.has("remote"):
 			var d: float = Vector2(b["p"]).distance_to(m.boss["p"])
 			if d < bd:
 				bd = d

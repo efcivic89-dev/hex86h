@@ -376,8 +376,10 @@ func close_ui() -> void:
 
 ## Androidの「戻る」やEscで1つ戻る
 func back() -> void:
-	if page == "mail":
+	if page in ["mail", "bak", "lobby"]:
 		open_page("main")
+	elif page == "mkroom":
+		open_page("lobby")
 	else:
 		close_ui()
 
@@ -410,11 +412,11 @@ func _build() -> void:
 	hd.offset_top = 10.0 * S
 	hd.offset_bottom = 74.0 * S
 	panel.add_child(hd)
-	var tl := _label("ログイン・クラウドセーブ", 30, Color(0.95, 0.8, 0.5))
+	var tl := _label("みんなで遊ぶ" if page in ["lobby", "mkroom", "room"] else "ログイン・クラウドセーブ", 30, Color(0.95, 0.8, 0.5))
 	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tl.autowrap_mode = TextServer.AUTOWRAP_OFF
 	hd.add_child(tl)
-	var cb := _button("もどる" if page == "mail" else "閉じる", back, 24, Color(0.42, 0.1, 0.07))
+	var cb := _button("もどる" if page in ["mail", "bak", "lobby", "mkroom"] else "閉じる", back, 24, Color(0.42, 0.1, 0.07))
 	cb.custom_minimum_size = Vector2(150, 60) * S
 	cb.size_flags_horizontal = Control.SIZE_SHRINK_END
 	hd.add_child(cb)
@@ -446,6 +448,14 @@ func _build() -> void:
 			_row([["もう一度ブラウザを開く", func(): OS.shell_open(gl.url()) if gl != null else null, Color(0.16, 0.26, 0.42)], ["やめる", func(): _gl_close(); _set_status("ログインをやめました"); open_page("main"), Color(0.2, 0.13, 0.08)]])
 		"choice":
 			_page_choice()
+		"bak":
+			_page_bak()
+		"lobby":
+			_page_lobby()
+		"mkroom":
+			_page_mkroom()
+		"room":
+			_page_room()
 		_:
 			_page_main()
 
@@ -455,12 +465,14 @@ func _page_main() -> void:
 		body.add_child(lb_status)
 		body.add_child(_label("遊んでいる間、自動でクラウドにも保存します。PCとスマホで続きから遊べます。", 21))
 		_row([["今すぐ保存", func(): main.save_game(true), Color(0.14, 0.26, 0.1)], ["クラウドから読み込む", func(): _manual_pull(), Color(0.16, 0.26, 0.42)]])
+		_row([["みんなで遊ぶ（ほかの人の世界に入る）", open_net, Color(0.14, 0.32, 0.18)]], 78)
 		_row([["ログアウト", func(): sign_out(); _build(), Color(0.3, 0.12, 0.08)]])
 	else:
 		body.add_child(_label("ログインすると、セーブをクラウドに残せます。機種を変えても続きから遊べます。ログインしなくても遊べます。", 22))
 		_row([["Googleでログイン", google_login, Color(0.16, 0.3, 0.55)]], 78)
 		_row([["メールアドレスでログイン", func(): open_page("mail"), Color(0.2, 0.14, 0.08)]])
 		body.add_child(lb_status)
+	_row([["前のセーブに戻す（控えから）", func(): open_page("bak"), Color(0.2, 0.14, 0.08)]])
 	le_code = _edit("コード（持っている人だけ）", false)
 	le_code.text_submitted.connect(func(t: String): _code(t))
 	var r := HBoxContainer.new()
@@ -483,6 +495,168 @@ func _page_mail() -> void:
 	body.add_child(le_pw)
 	_row([["ログイン", func(): sign_in(le_mail.text.strip_edges(), le_pw.text, false), Color(0.16, 0.3, 0.55)], ["新しく登録", func(): sign_in(le_mail.text.strip_edges(), le_pw.text, true), Color(0.2, 0.14, 0.08)]])
 	body.add_child(lb_status)
+
+func _page_bak() -> void:
+	var l: Array = main.backups(main.ura)
+	body.add_child(_label("前のセーブに戻す" + ("（裏の冒険）" if main.ura else ""), 27, Color(1.0, 0.88, 0.55)))
+	body.add_child(_label("ゲームを起動したときと、クラウドから読み込む前に、この端末へ控えを残しています（新しい順に6つまで）。戻す前の状態も控えに残ります。", 20))
+	if l.is_empty():
+		body.add_child(_label("まだ控えがありません。", 23))
+	for b in l:
+		var sv: Dictionary = b["sv"]
+		var ne := 0
+		for k in sv.get("eq", {}):
+			if String(sv["eq"][k].get("rar", "normal")) != "normal":
+				ne += 1
+		var nb := 0
+		for it in sv.get("bag", []):
+			if it != null:
+				nb += 1
+		_row([[sum_text(sv, int(sv.get("t", 0))).replace("\n", "　") + "\n良い装備 %d個　持ち物 %d個" % [ne, nb], func(): main.restore(sv, main.ura); page = "main"; _set_status("控えのセーブに戻しました"); _build(), Color(0.16, 0.2, 0.14)]], 88)
+
+# ---------- みんなで遊ぶ ----------
+var nbox: VBoxContainer
+var le_say: LineEdit
+var le_pn: LineEdit
+var le_rn: LineEdit
+var mk_max := 4
+var mk_ask := false
+
+func open_net() -> void:
+	if not logged_in():
+		_set_status("みんなで遊ぶには、先にログインしてください")
+		open_page("main" if gl == null else "wait")
+	else:
+		main.net.t_list = 0.0
+		open_page("room" if main.net.rid != "" else "lobby")
+
+func net_status(t: String) -> void:
+	if is_open() and page in ["lobby", "mkroom", "room"]:
+		if lb_status != null and is_instance_valid(lb_status):
+			lb_status.text = t
+
+## "room" などは中身だけ書き直す（入力中の文字を消さないため）。"*room" はそのページへ移る
+func net_refresh(p: String) -> void:
+	if not is_open():
+		return
+	if p.begins_with("*"):
+		if page in ["lobby", "mkroom", "room"]:
+			open_page(p.substr(1))
+	elif page == p and nbox != null and is_instance_valid(nbox):
+		for c in nbox.get_children():
+			nbox.remove_child(c)
+			c.queue_free()
+		if p == "lobby":
+			_fill_lobby()
+		else:
+			_fill_room()
+
+func _nbox() -> void:
+	nbox = VBoxContainer.new()
+	nbox.add_theme_constant_override("separation", int(10.0 * S))
+	body.add_child(nbox)
+
+func _add_row(to: Control, bs: Array, h: float = 66.0) -> void:
+	_row(bs, h)
+	var r := body.get_child(body.get_child_count() - 1)
+	body.remove_child(r)
+	to.add_child(r)
+
+func _page_lobby() -> void:
+	var r := HBoxContainer.new()
+	r.add_theme_constant_override("separation", int(10.0 * S))
+	r.add_child(_nowrap(_label("あなたの名前", 22)))
+	le_pn = _edit("名前（16文字まで）", false)
+	le_pn.text = main.net.pn
+	le_pn.max_length = 16
+	le_pn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	le_pn.text_changed.connect(func(t: String): main.net.set_name_(t))
+	r.add_child(le_pn)
+	body.add_child(r)
+	_row([["自分の世界に人を呼ぶ（部屋を作る）", func(): open_page("mkroom"), Color(0.14, 0.32, 0.18)]], 76)
+	lb_status.text = main.net.status
+	body.add_child(lb_status)
+	body.add_child(_label("入れる世界" + ("（裏の冒険どうし）" if main.ura else ""), 26, Color(1.0, 0.88, 0.55)))
+	_nbox()
+	_fill_lobby()
+
+func _nowrap(l: Label) -> Label:
+	l.autowrap_mode = TextServer.AUTOWRAP_OFF
+	return l
+
+func _fill_lobby() -> void:
+	if main.net.rooms.is_empty():
+		nbox.add_child(_label("いまは部屋がありません。だれかが部屋を作ると、ここに出ます（6秒ごとに自動で更新）。", 21))
+	for r in main.net.rooms:
+		var full: bool = int(r.get("n", 1)) >= int(r.get("max", 4))
+		var ask: bool = String(r.get("mode", "open")) != "open"
+		var t := "%s　%d/%d人　%s\nホスト：%s　%s" % [String(r["name"]).substr(4), int(r.get("n", 1)), int(r.get("max", 4)), "冒険中（途中から入れます）" if r.get("state", "") == "playing" else "待っています", r.get("hostName", "？"), "満員" if full else ("ホストの許可がいります" if ask else "すぐ入れます")]
+		_add_row(nbox, [[t, (func(): pass) if full else main.net.join.bind(r), Color(0.12, 0.1, 0.09) if full else Color(0.16, 0.26, 0.42)]], 92)
+
+func _page_mkroom() -> void:
+	body.add_child(_label("あなたの世界（いまの階・難しさ）に、ほかの人が入って一緒に戦えます。敵はあなたの端末が動かします。", 21))
+	le_rn = _edit(main.net.pn + "の世界", false)
+	le_rn.max_length = 20
+	body.add_child(le_rn)
+	_row([["人数：%d人まで" % mk_max, func(): var t := le_rn.text; mk_max = 2 + (mk_max - 1) % 3; _build(); le_rn.text = t, Color(0.2, 0.14, 0.08)],
+		["入り方：%s" % ("許可した人だけ" if mk_ask else "だれでも"), func(): var t := le_rn.text; mk_ask = not mk_ask; _build(); le_rn.text = t, Color(0.2, 0.14, 0.08)]])
+	_row([["部屋を作る", func(): main.net.create(le_rn.text, mk_max, mk_ask), Color(0.14, 0.32, 0.18)]], 78)
+	lb_status.text = main.net.status
+	body.add_child(lb_status)
+
+func _page_room() -> void:
+	lb_status.text = main.net.status
+	body.add_child(lb_status)
+	_nbox()
+	_fill_room()
+	var r := HBoxContainer.new()
+	r.add_theme_constant_override("separation", int(10.0 * S))
+	le_say = _edit("ひとこと送る", false)
+	le_say.max_length = 100
+	le_say.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var send := func(): main.net.say(le_say.text); le_say.text = ""
+	le_say.text_submitted.connect(func(_t: String): send.call())
+	r.add_child(le_say)
+	var b := _button("送る", send, 24, Color(0.16, 0.26, 0.42))
+	b.custom_minimum_size.x = 130.0 * S
+	b.size_flags_horizontal = Control.SIZE_SHRINK_END
+	r.add_child(b)
+	body.add_child(r)
+	_row([["部屋を閉じる" if main.net.role == "host" else "部屋を出る（自分の世界に戻る）", func(): main.net.leave(), Color(0.3, 0.12, 0.08)]])
+
+func _fill_room() -> void:
+	var n = main.net
+	var mt: Dictionary = n.meta()
+	if n.waiting:
+		nbox.add_child(_label("ホストの許可を待っています…", 25, Color(1.0, 0.88, 0.55)))
+		return
+	if mt.is_empty():
+		nbox.add_child(_label("つないでいます…", 25))
+		return
+	var mb: Dictionary = n.members()
+	nbox.add_child(_label("%s　%d/%d人" % [String(mt.get("name", "")).substr(4), mb.size(), int(mt.get("max", 4))], 27, Color(1.0, 0.88, 0.55)))
+	for u in mb:
+		var v: Dictionary = mb[u]
+		var hc: Dictionary = main.Heroes.CLASSES.get(String(v.get("cls", "")), {"name": "？"})
+		var t := "%s%s　%s Lv%d" % ["★ " if u == mt.get("host", "") else "・ ", v.get("name", ""), hc["name"], int(v.get("lvl", 1))]
+		if n.role == "host" and u != uid:
+			_add_row(nbox, [[t, func(): pass, Color(0.1, 0.09, 0.08)], ["出てもらう", n.kick.bind(u), Color(0.3, 0.12, 0.08)]], 56)
+		else:
+			nbox.add_child(_label(t, 24))
+	if n.role == "host":
+		for u in n.requests():
+			var v: Dictionary = n.requests()[u]
+			nbox.add_child(_label("%s（Lv%d）が入りたがっています" % [v.get("name", ""), int(v.get("lvl", 1))], 24, Color(0.65, 1.0, 0.65)))
+			_add_row(nbox, [["入れる", n.accept.bind(u, true), Color(0.14, 0.32, 0.18)], ["ことわる", n.accept.bind(u, false), Color(0.3, 0.12, 0.08)]], 60)
+	if not n.live_on:
+		if n.role == "host":
+			_add_row(nbox, [["冒険をはじめる", n.start, Color(0.36, 0.23, 0.08)]], 82)
+			nbox.add_child(_label("はじめたあとでも、ほかの人は途中から入れます。", 20))
+		else:
+			nbox.add_child(_label("ホストが冒険をはじめるのを待っています…", 23, Color(0.75, 0.9, 1.0)))
+	var c0 := maxi(0, n.chat.size() - 6)
+	for k in range(c0, n.chat.size()):
+		nbox.add_child(_label("%s：%s" % [n.chat[k].get("n", "？"), n.chat[k].get("t", "")], 21, Color(0.86, 0.86, 0.95)))
 
 func _page_choice() -> void:
 	body.add_child(_label("セーブが2つあります。どちらで遊びますか？", 27, Color(1.0, 0.88, 0.55)))

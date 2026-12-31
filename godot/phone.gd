@@ -277,7 +277,7 @@ func _s_title() -> void:
 	if main.ura_n >= 3:
 		T("あと%d回…" % (7 - main.ura_n), 0, H * 0.34 + 180.0, tw, 24, Color(0.9, 0.3, 0.25), 1)
 	var ur: Dictionary = main.title_ur
-	var nb := 5.0 if ur.is_empty() else 6.0
+	var nb := 6.0 if ur.is_empty() else 7.0
 	var bh := minf(84.0, (H - 40.0) / nb - 12.0)
 	var y := (H - (bh + 12.0) * nb) * 0.5
 	var has: bool = not sv.is_empty()
@@ -285,10 +285,15 @@ func _s_title() -> void:
 	B("新しい冒険をはじめる", x, y + (bh + 12.0), bw, bh, func(): main.title_pick = true; main.ura_new = false, Color(0.2, 0.14, 0.08) if has else Color(0.36, 0.23, 0.08), 27)
 	var lg: bool = main.cloud != null and main.cloud.logged_in()
 	B("ログイン中（クラウド保存）" if lg else "Googleでログイン（続きを受け取る）", x, y + (bh + 12.0) * 2.0, bw, bh, open_cloud, Color(0.12, 0.26, 0.14) if lg else Color(0.14, 0.24, 0.42), 26, main.cloud != null)
-	B("設定", x, y + (bh + 12.0) * 3.0, bw, bh, func(): main.set_open = true, Color(0.16, 0.12, 0.08), 27)
-	B("操作方法", x, y + (bh + 12.0) * 4.0, bw, bh, func(): main.help_open = true, Color(0.16, 0.12, 0.08), 27)
+	B("みんなで遊ぶ（ほかの人の世界に入る）", x, y + (bh + 12.0) * 3.0, bw, bh, open_net, Color(0.14, 0.32, 0.18), 27)
+	B("設定", x, y + (bh + 12.0) * 4.0, bw, bh, func(): main.set_open = true, Color(0.16, 0.12, 0.08), 27)
+	B("操作方法", x, y + (bh + 12.0) * 5.0, bw, bh, func(): main.help_open = true, Color(0.16, 0.12, 0.08), 27)
 	if not ur.is_empty():
-		B("裏の冒険　%s Lv%d・第%d層" % [String(main.Heroes.CLASSES[ur["cls"]]["name"]), int(ur["lvl"]), int(ur["floor"])], x, y + (bh + 12.0) * 5.0, bw, bh, func(): main.title_go(true), Color(0.34, 0.07, 0.2), 27)
+		B("裏の冒険　%s Lv%d・第%d層" % [String(main.Heroes.CLASSES[ur["cls"]]["name"]), int(ur["lvl"]), int(ur["floor"])], x, y + (bh + 12.0) * 6.0, bw, bh, func(): main.title_go(true), Color(0.34, 0.07, 0.2), 27)
+
+func open_net() -> void:
+	if main.cloud != null:
+		main.cloud.open_net()
 
 func open_cloud() -> void:
 	if main.cloud != null:
@@ -361,6 +366,7 @@ func _s_pause() -> void:
 		["傭兵　%d/%d人" % [main.merc_on.size(), main.MERC_MAX], _go.bind("merc"), DARK], ["オート：%s" % main.AUTO_N[main.auto_mode], func(): main._auto_cycle(), Color(0.3, 0.16, 0.06) if main.auto_mode > 0 else DARK],
 		["ペット・自動設定", _go.bind("acfg"), DARK], ["切符を使う（%d枚）" % main.tickets, func(): main.pause_open = false; main.use_ticket(), DARK],
 		["ログイン・クラウド", open_cloud, Color(0.14, 0.24, 0.42)], ["設定", func(): main.set_open = true, DARK],
+		["みんなで遊ぶ" + ("（%d人）" % main.net.members().size() if main.net != null and main.net.rid != "" else ""), open_net, Color(0.14, 0.32, 0.18)],
 		["操作方法", func(): main.help_open = true, DARK], ["セーブしてタイトルへ", _to_title, Color(0.3, 0.12, 0.08)]]
 	if main.ura:
 		it.append(["裏技メニュー", func(): main.pause_open = false; main.ura_open = true, Color(0.34, 0.07, 0.2)])
@@ -370,7 +376,7 @@ func _s_pause() -> void:
 	var bh := minf(120.0, (H - TOP - 30.0) / float(rows))
 	for i in it.size():
 		B(it[i][0], 20.0 + float(i % cols) * bw, TOP + 16.0 + float(i / cols) * bh, bw - 12.0, bh - 12.0, it[i][1], it[i][2], 26, not (i == 7 and main.cloud == null))
-	head("メニュー　（ゲームは止まっています）")
+	head("メニュー" + ("　（みんなで冒険中：止まりません）" if main.net != null and main.net.live_on else "　（ゲームは止まっています）"))
 
 func _go(k: String) -> void:
 	main.pause_open = false
@@ -467,6 +473,9 @@ func detail(it, acts: Array, note: String) -> void:
 		return
 	var bot := H - 16.0 - float(acts.size()) * 72.0
 	var ls: Array = main.Items.lines(it)
+	var gt: String = main.gain_text(it) if String(pick.get("k", "")) != "eq" else ""
+	if gt != "":
+		ls.push_front(gt)
 	var cur = null
 	var sl := String(it.get("slot", ""))
 	if String(pick.get("k", "")) != "eq" and sl != "" and main.eq.get(sl) != null:
@@ -477,7 +486,7 @@ func detail(it, acts: Array, note: String) -> void:
 	var ic: Color = main.Items.color_of(it)
 	var ln := [[it["name"], 27.0, ic, 38.0], [main.Items.RAR[it["rar"]]["name"], 22.0, ic.darkened(0.12), 32.0]]
 	for q in ls.size():
-		ln.append([ls[q], 22.0, h.dur_col(it) if String(ls[q]).begins_with("耐久力") else (Color(0.76, 0.8, 1.0) if q > 0 else TXT), 31.0])
+		ln.append([ls[q], 22.0, h.dur_col(it) if String(ls[q]).begins_with("耐久力") else (((Color(0.55, 1.0, 0.6) if not String(ls[q]).contains("総合 -") else Color(1.0, 0.55, 0.45)) if String(ls[q]).begins_with("替えると") else (Color(0.76, 0.8, 1.0) if q > 0 else TXT))), 31.0])
 	if cur != null:
 		ln.append(["― 今の装備：" + String(cur["name"]), 21.0, main.Items.color_of(cur), 46.0])
 		for q in cl:
@@ -556,7 +565,10 @@ func _s_inv() -> void:
 			if it != null:
 				hit(x, y, s, s, _pick.bind("eq", sl))
 		var by := y0 + 4.0 * (s + 40.0) + 6.0
-		B("最強装備に着替える", 14.0 + ox, by, gw - 6.0, 66, func(): main.auto_best(), Color(0.36, 0.23, 0.08), 24)
+		if main.can_undo():
+			B("さっきの装備に戻す", 14.0 + ox, by, gw - 6.0, 66, func(): main.undo_best(), Color(0.16, 0.26, 0.42), 24)
+		else:
+			B("最強装備に着替える", 14.0 + ox, by, gw - 6.0, 66, func(): main.auto_best(), Color(0.36, 0.23, 0.08), 24)
 		B("予備の武器と持ちかえる", 14.0 + ox, by + 74.0, gw - 6.0, 66, func(): main.swap_weapons(), DARK, 24)
 		var it2 = main.eq_get(pick["i"]) if pick.get("k") == "eq" else null
 		detail(it2, [["外す", _do.bind(func(): main.unequip(pick["i"])), Color(0.3, 0.14, 0.08)]], "装備をタップすると、説明が出ます。")

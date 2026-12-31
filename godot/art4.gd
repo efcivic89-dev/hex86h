@@ -290,6 +290,8 @@ uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
 uniform sampler2D expl : filter_linear, repeat_disable;
 uniform sampler2D aot : filter_linear, repeat_disable, hint_default_white;
 uniform float useao = 0.0;
+uniform sampler2D hgt : filter_linear, repeat_disable, hint_default_black;
+uniform float useh = 0.0;
 //TER_U
 uniform vec3 tint : source_color = vec3(1.0);
 uniform vec2 msz = vec2(120.0);
@@ -310,6 +312,14 @@ void fragment() {
 	if (useao > 0.0) { vec2 ao = texture(aot, wp.xz / msz).rg; a *= 0.34 + 0.66 * smoothstep(0.42, 0.98, ao.r); float wet = smoothstep(0.02, 0.45, ao.g); a *= 1.0 - 0.50 * wet; p.g = mix(p.g, 0.30, wet * 0.8); }
 	NORMAL_MAP = texture(tn, u).rgb; NORMAL_MAP_DEPTH = 1.1 * (1.0 - 0.5 * k);
 	//TER_F
+	if (useh > 0.0) {
+		// 高低差を読みやすく：低い所は暗く青く、高い所は明るく。崖の下には影、縁には明るい線、坂には段を付ける
+		vec4 hg = texture(hgt, wp.xz / msz); float k2 = clamp(wp.y / 2.7, 0.0, 1.0);
+		a *= mix(vec3(0.80, 0.86, 0.96), vec3(1.62, 1.50, 1.30), smoothstep(0.0, 1.0, k2));
+		//TER_S
+		a *= 1.0 - 0.72 * hg.r;
+		a += (a * 0.45 + vec3(0.022, 0.019, 0.013)) * hg.g;
+	}
 	ALBEDO = a * vis * (1.0 - p.r * 0.8); ROUGHNESS = clamp(p.g, 0.22, 1.0); SPECULAR = 0.28;
 	EMISSION = a * p.r * em * vis * (0.75 + 0.25 * sin(TIME * 1.3 + wp.x + wp.z));
 }
@@ -395,10 +405,11 @@ const TER_F := "
 	if (sl > 0.0) { vec2 ru = (abs(nn.x) > abs(nn.z) ? vec2(wp.z, -wp.y) : vec2(wp.x, -wp.y)) * vec2(0.33, 0.30); vec3 r = texture(ra, ru).rgb * rt * (0.62 + 0.75 * n2); a = mix(a, r, sl); p = mix(p, vec3(0.0, 0.9, 0.0), sl); NORMAL_MAP = mix(NORMAL_MAP, texture(rn, ru).rgb, sl); NORMAL_MAP_DEPTH = 1.5; }
 	if (wp.y < -0.02) { a *= mix(1.0, 0.25, smoothstep(0.0, dkh, -wp.y)); p.g = mix(p.g, 0.35, 0.6); }
 	EMISSION_GLOW"
+const TER_S := "if (hg.b > 0.02 && sl < 0.6) { float sp2 = length(nn.xz) / max(nn.y, 0.05); float st = 0.16; float fh = fract(wp.y / st); float w1 = sp2 / st; float jag = (n2 - 0.5) * 0.25; float dn = smoothstep(0.20 * w1, 0.0, fh + jag * w1 * 0.3); float up = smoothstep(1.0 - 0.26 * w1, 1.0, fh); a = mix(a, a * 1.18 + vec3(0.020, 0.016, 0.010), hg.b); a *= 1.0 - 0.70 * dn * hg.b; a += (a * 0.9 + vec3(0.03, 0.026, 0.018)) * up * hg.b; }"
 static func ter_mat(base: ShaderMaterial, kind: int, rock: Color, brick: bool = false) -> ShaderMaterial:
 	var m: ShaderMaterial = base.duplicate()
 	var s := Shader.new()
-	s.code = FLOOR_SH.replace("//TER_U", TER_U).replace("//TER_F", TER_F.replace("EMISSION_GLOW", "")).replace("void vertex() {", "void vertex() { wn = NORMAL;").replace("EMISSION = a", "EMISSION = vec3(1.0, 0.22, 0.03) * glow * vis * smoothstep(0.5, -0.30, wp.y) * smoothstep(0.97, 0.75, wn.y) * (0.5 + n2) + a")
+	s.code = FLOOR_SH.replace("//TER_U", TER_U).replace("//TER_F", TER_F.replace("EMISSION_GLOW", "")).replace("void vertex() {", "void vertex() { wn = NORMAL;").replace("//TER_S", TER_S).replace("EMISSION = a", "EMISSION = vec3(1.0, 0.22, 0.03) * glow * vis * smoothstep(0.5, -0.30, wp.y) * smoothstep(0.97, 0.75, wn.y) * (0.5 + n2) + a")
 	m.shader = s
 	var b := "brick" if brick else "rock"
 	m.set_shader_parameter("ra", _t(b + "_a"))
