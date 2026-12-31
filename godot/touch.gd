@@ -141,7 +141,7 @@ func _down(id: int, p: Vector2) -> void:
 			return
 	# 2本目の指が地面に触れたら、拡大縮小と回転
 	for o in fg:
-		if o != id and (fg[o]["role"] == "world" or fg[o]["role"] == "wait"):
+		if o != id and (fg[o]["role"] in ["world", "look"] or (fg[o]["role"] == "wait" and not main.tp_on())) and not (main.tp_on() and p.x < vs().x * 0.42):
 			fg[o]["role"] = "pinch"
 			f["role"] = "pinch"
 			var d: Vector2 = p - Vector2(fg[o]["p"])
@@ -157,6 +157,9 @@ func _down(id: int, p: Vector2) -> void:
 	var v := vs()
 	if p.x < v.x * 0.42 and main.stick_id == -1:
 		f["role"] = "wait"      # なぞればスティック、すぐ離せばタップ
+		return
+	if main.tp_on():
+		f["role"] = "look"       # なぞると見回す、すぐ離せばタップ
 		return
 	f["role"] = "world"
 	ptr = p
@@ -184,6 +187,11 @@ func _drag(id: int, p: Vector2) -> void:
 			if d.length() > STICK_R:
 				main.stick_o = p - d.normalized() * STICK_R
 			main.stick_p = p
+		"look":
+			if f.has("mv") or p.distance_to(f["o"]) > 12.0:
+				var lp: Vector2 = f.get("mv", p)
+				f["mv"] = p
+				main.v25.t3.turn(p - lp, 0.0052)
 		"world":
 			ptr = p
 		"pinch":
@@ -194,13 +202,16 @@ func _drag(id: int, p: Vector2) -> void:
 			if a.size() >= 2:
 				var dv: Vector2 = Vector2(a[1]) - Vector2(a[0])
 				var nd := maxf(20.0, dv.length())
-				main.zoom_to = clampf(main.zoom_to * nd / pin_d, 0.95, 2.1)
+				if main.tp_on():
+					main.v25.t3.zoom(pin_d / nd)
+				else:
+					main.zoom_to = clampf(main.zoom_to * nd / pin_d, 0.95, 2.1)
 				pin_d = nd
 				var da := angle_difference(pin_a, dv.angle())
 				# 指番号の並びが変わっても、半回転とは数えない
 				if absf(da) < 1.0:
 					pin_rot += da
-					if absf(pin_rot) > 0.2 and main.v25 != null and main.v25.hq:
+					if absf(pin_rot) > 0.2 and main.v25 != null and main.v25.hq and not main.tp_on():
 						main.v25.cyaw += da
 				pin_a = dv.angle()
 
@@ -214,8 +225,8 @@ func _up(id: int, p: Vector2, canceled: bool) -> void:
 			main.stick_id = -1
 			main.moving = false
 			main.ptarget = main.ppos
-		"wait":
-			if not canceled and float(f["t"]) < 0.4:
+		"wait", "look":
+			if not canceled and float(f["t"]) < 0.35 and not f.has("mv"):
 				ptr = p
 				main._left_press(world(p))
 				main.hold_l = false
@@ -280,7 +291,7 @@ func has_target(r: float) -> bool:
 func aim_at(f: Dictionary) -> Vector2:
 	var d: Vector2 = Vector2(f["p"]) - Vector2(f["o"])
 	var far := clampf((d.length() - AIM_MIN) / 90.0, 0.0, 1.0)
-	var g: Vector2 = main.inv_iso(main.iso(main.ppos) + d.normalized() * 60.0) - main.ppos
+	var g: Vector2 = main.scr_dir(d)
 	return main.ppos + g.normalized() * lerpf(2.0, 9.0, far)
 
 func cast(id: String, at: Vector2) -> void:
@@ -323,7 +334,7 @@ func update(dt: float) -> void:
 	if main.stick_id != -1:
 		var d: Vector2 = main.stick_p - main.stick_o
 		if d.length() > 10.0:
-			var g: Vector2 = main.inv_iso(main.iso(main.ppos) + d.normalized() * 60.0) - main.ppos
+			var g: Vector2 = main.scr_dir(d)
 			main.last_dir = g.normalized()
 			main.ptarget = main.ppos + main.last_dir * 2.2
 			main.nav.clear()
@@ -459,7 +470,7 @@ func draw(h: Control, v: Vector2, font: Font) -> void:
 		_btn(h, ctx_rect(), String(cx["t"]), true, font, 25)
 	if hint_t > 0.0 and not main.title_open:
 		var al := minf(1.0, hint_t)
-		for l in [["左側をなぞる：移動", Vector2(20 + main.ph.inl, v.y - 236.0), 260.0], ["地面や敵をタップ：歩く・攻撃", Vector2(v.x * 0.5 - 200.0, v.y - 262.0), 400.0], ["技ボタンは引っぱると狙える", Vector2(v.x - 420.0, v.y - 440.0), 400.0]]:
+		for l in [["左側をなぞる：移動", Vector2(20 + main.ph.inl, v.y - 236.0), 260.0], ["右側をなぞる：見回す" if main.tp_on() else "地面や敵をタップ：歩く・攻撃", Vector2(v.x * 0.5 - 200.0, v.y - 262.0), 400.0], ["技ボタンは引っぱると狙える", Vector2(v.x - 420.0, v.y - 440.0), 400.0]]:
 			h.draw_string_outline(font, l[1], l[0], HORIZONTAL_ALIGNMENT_CENTER, l[2], 21, 6, Color(0, 0, 0, 0.85 * al))
 			h.draw_string(font, l[1], l[0], HORIZONTAL_ALIGNMENT_CENTER, l[2], 21, Color(1.0, 0.9, 0.62, al))
 

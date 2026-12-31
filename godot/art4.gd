@@ -25,7 +25,8 @@ void vertex() { mt = fract(sin(dot(floor(VERTEX * 26.0), vec3(12.99, 78.23, 37.7
 void fragment() {
 	vec4 a = texture(ta, UV); vec3 p = texture(tp, UV).rgb; p.r = smoothstep(0.20, 0.55, p.r);
 	if (melt > 0.0 && mt < melt) { discard; }
-	if (see > 0.0) { vec3 q = (VIEW_MATRIX * vec4(pme.xyz, 1.0)).xyz; float hide = smoothstep(0.7, 1.5, VERTEX.z - q.z) * smoothstep(3.0, 1.5, length(VERTEX.xy - q.xy));
+	if (pme.w > 0.5) { float hide = smoothstep(1.25, 0.55, -VERTEX.z); if (see > 0.0) { vec3 q = (VIEW_MATRIX * vec4(pme.xyz, 1.0)).xyz; hide = max(hide, smoothstep(0.5, 1.1, VERTEX.z - q.z) * smoothstep(1.35, 0.7, length(VERTEX.xy - q.xy * (VERTEX.z / q.z))) * 0.85); } if (hide > 0.0) { vec2 g = floor(mod(FRAGCOORD.xy, 4.0)); float b = fract((g.x * 5.0 + g.y * 7.0 + mod(g.x * g.y, 3.0) * 3.0) / 16.0); if (b < hide) { discard; } } }
+	else if (see > 0.0) { vec3 q = (VIEW_MATRIX * vec4(pme.xyz, 1.0)).xyz; float hide = smoothstep(0.7, 1.5, VERTEX.z - q.z) * smoothstep(3.0, 1.5, length(VERTEX.xy - q.xy));
 		if (hide > 0.0) { vec2 g = floor(mod(FRAGCOORD.xy, 4.0)); float b = fract((g.x * 5.0 + g.y * 7.0 + mod(g.x * g.y, 3.0) * 3.0) / 16.0); if (b < hide * 0.9) { discard; } } }
 	NORMAL_MAP = texture(tn, UV).rgb; NORMAL_MAP_DEPTH = 1.15;
 	float fl = 0.86 + 0.14 * sin(TIME * 7.0 + a.r * 9.0);
@@ -345,7 +346,7 @@ void fragment() {
 	if (hide > 0.0) { vec2 g = floor(mod(FRAGCOORD.xy, 4.0)); float b = fract((g.x * 5.0 + g.y * 7.0 + mod(g.x * g.y, 3.0) * 3.0) / 16.0); if (b < hide * 0.86) { discard; } }
 	vec2 u = vec2((abs(wn.z) > 0.5 ? wp.x : wp.z) * 0.25, -wp.y * 0.25);
 	vec3 a = top ? texture(tr, wp.xz * 0.25).rgb * 0.42 : texture(ta, u).rgb;
-	if (!top) { NORMAL_MAP = texture(tn, u).rgb; NORMAL_MAP_DEPTH = 1.3; a *= 0.50 + 0.55 * smoothstep(0.0, 1.3, wp.y) - 0.25 * smoothstep(1.7, 2.4, wp.y); }
+	if (!top) { NORMAL_MAP = texture(tn, u).rgb; NORMAL_MAP_DEPTH = mix(0.45, 1.3, smoothstep(2.0, 9.0, -VERTEX.z)); a *= 0.50 + 0.55 * smoothstep(0.0, 1.3, wp.y) - 0.25 * smoothstep(1.7, 2.4, wp.y); }
 	float vis = texture(expl, (wp.xz + wn.xz * 0.25) / msz).r;
 	ALBEDO = a * tint * vis; ROUGHNESS = 0.86; SPECULAR = 0.35;
 }
@@ -399,7 +400,7 @@ static func floor_mat(f: int, village: bool, cave: bool, noise: Texture2D, expl:
 ## 坂・崖・水底の地面：急な所は岩肌にする
 const TER_U := "uniform sampler2D ra : source_color, filter_linear_mipmap, repeat_enable; uniform sampler2D rn : hint_normal, filter_linear_mipmap, repeat_enable; uniform vec3 rt = vec3(1.0); uniform float glow = 0.0; uniform float dkh = 1.0; global uniform vec4 pme; varying vec3 wn;"
 const TER_F := "
-	vec3 q = (VIEW_MATRIX * vec4(pme.xyz, 1.0)).xyz; float hide = smoothstep(0.7, 1.5, VERTEX.z - q.z) * smoothstep(2.6, 1.2, length(VERTEX.xy - q.xy)) * smoothstep(0.5, 0.9, wp.y - pme.y + 1.0);
+	vec3 q = (VIEW_MATRIX * vec4(pme.xyz, 1.0)).xyz; float hide = smoothstep(0.7, 1.5, VERTEX.z - q.z) * smoothstep(2.6, 1.2, length(VERTEX.xy - q.xy)) * smoothstep(0.5, 0.9, wp.y - pme.y + 1.0) * (1.0 - pme.w);
 	if (hide > 0.0) { vec2 g = floor(mod(FRAGCOORD.xy, 4.0)); float b = fract((g.x * 5.0 + g.y * 7.0 + mod(g.x * g.y, 3.0) * 3.0) / 16.0); if (b < hide * 0.8) { discard; } }
 	vec3 nn = normalize(wn); float sl = smoothstep(0.93, 0.80, nn.y + (n2 - 0.5) * 0.10);
 	if (sl > 0.0) { vec2 ru = (abs(nn.x) > abs(nn.z) ? vec2(wp.z, -wp.y) : vec2(wp.x, -wp.y)) * vec2(0.33, 0.30); vec3 r = texture(ra, ru).rgb * rt * (0.62 + 0.75 * n2); a = mix(a, r, sl); p = mix(p, vec3(0.0, 0.9, 0.0), sl); NORMAL_MAP = mix(NORMAL_MAP, texture(rn, ru).rgb, sl); NORMAL_MAP_DEPTH = 1.5; }

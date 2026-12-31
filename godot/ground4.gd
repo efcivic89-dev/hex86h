@@ -542,7 +542,7 @@ void fragment() {
 "
 const SHAFT_SH := "
 shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, shadows_disabled, cull_disabled;
+render_mode unshaded, blend_add, depth_draw_never, shadows_disabled, cull_disabled, fog_disabled;
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
 uniform vec3 col : source_color = vec3(0.4, 0.5, 0.7);
 void fragment() {

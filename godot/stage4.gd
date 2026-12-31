@@ -59,7 +59,7 @@ func build(geo: Node3D) -> void:
 			near[i] = 1
 			q.append(i)
 	var head := 0
-	var reach := 7 if out else 2
+	var reach := (13 if v.tp else 7) if out else 2
 	while head < q.size():
 		var c := q[head]
 		head += 1
@@ -95,6 +95,11 @@ func build(geo: Node3D) -> void:
 	var tm: ShaderMaterial = A4.ter_mat(fm, main.terr.liquid, g4.rock_tint())
 	var vr: Rect2 = Rect2(main.vrect).grow(0.0)
 	var H := 2.35
+	var tpv: bool = v.tp
+	v.ceil_h = 0.0
+	if tpv and not out:
+		H = 7.4 if main.terr.any and main.terr.hills and main.mode == "" else 4.6
+		v.ceil_h = H
 	for cy in range(0, MH, CH):
 		for cx in range(0, MW, CH):
 			var st := SurfaceTool.new()
@@ -105,7 +110,22 @@ func build(geo: Node3D) -> void:
 			ws.begin(Mesh.PRIMITIVE_TRIANGLES)
 			var tr := SurfaceTool.new()
 			tr.begin(Mesh.PRIMITIVE_TRIANGLES)
+			var cs := SurfaceTool.new()
+			cs.begin(Mesh.PRIMITIVE_TRIANGLES)
+			var ncs := 0
 			var ntr := 0
+			if tpv and not out:
+				# 天井
+				for y in range(cy, mini(MH, cy + CH)):
+					var x0 := -1
+					for x in range(cx, mini(MW, cx + CH) + 1):
+						var inn: bool = x < mini(MW, cx + CH) and near[y * MW + x] != 0
+						if inn and x0 < 0:
+							x0 = x
+						elif not inn and x0 >= 0:
+							v._quad3(cs, Vector3(x0, H, y + 1), Vector3(x, H, y + 1), Vector3(x, H, y), Vector3(x0, H, y), Vector3.DOWN, Color.WHITE)
+							x0 = -1
+							ncs += 1
 			var nf := 0
 			var nv := 0
 			var nw := 0
@@ -139,13 +159,13 @@ func build(geo: Node3D) -> void:
 					else:
 						nf += 1
 					x = x2
-			for it in [[nf, st, fm, false], [nv, sv, vm, false], [nw, ws, wallm, true], [ntr, tr, tm, true]]:
+			for it in [[nf, st, fm, false], [nv, sv, vm, false], [nw, ws, wallm, true], [ntr, tr, tm, true], [ncs, cs, wallm, false]]:
 				if int(it[0]) == 0:
 					continue
 				var mi := MeshInstance3D.new()
 				mi.mesh = it[1].commit()
 				mi.material_override = it[2]
-				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if it[3] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if it[3] and not (tpv and not out) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				geo.add_child(mi)
 	_scatter(geo, near, out, cave, village_only)
 	g4.liquids(geo)
@@ -197,7 +217,7 @@ func _scatter(geo: Node3D, near: PackedByteArray, out: bool, cave: bool, _vo: bo
 			var jit := 0.35
 			if out:
 				if nr >= 2:
-					var dn := 0.40 if nr <= 3 else 0.24
+					var dn := (0.40 if not v.tp or nr == 3 else 0.24) if nr <= 3 else (0.24 if nr <= 7 else 0.17)
 					if h < dn:
 						if f == 4:
 							nm = ["boulder", "ribs", "tree4", "bones", "boulder", "stump"][int(h2 * 5.99)] if h < 0.16 else ""
@@ -238,7 +258,7 @@ func _scatter(geo: Node3D, near: PackedByteArray, out: bool, cave: bool, _vo: bo
 				pos = Vector3(x + 0.5 + jit, 0.0, y + 0.5 + jit)
 			pos.y = main.terr.ground(Vector2(pos.x, pos.z))
 			var rot := h3 * TAU if not nm.begins_with("grave") else (h3 - 0.5) * 0.5
-			var key := "%s|%d|%d" % [nm, x / 9, y / 9]
+			var key := "%s|%d|%d|%d" % [nm, x / 9, y / 9, 1 if v.tp and out and nr > 4 else 0]
 			if not sets.has(key):
 				sets[key] = []
 			sets[key].append(Transform3D(Basis(Vector3.UP, rot).scaled(Vector3.ONE * sc), pos))
@@ -264,12 +284,14 @@ func _scatter(geo: Node3D, near: PackedByteArray, out: bool, cave: bool, _vo: bo
 		if snowy and (nm2.begins_with("tree") or nm2 == "stump" or nm2 == "boulder"):
 			m = m.duplicate()
 			m.set_shader_parameter("rimc", Color(0.7, 0.8, 1.0))
-			m.set_shader_parameter("rim", 1.6)
+			m.set_shader_parameter("rim", 0.5 if v.tp else 1.6)
 			m.set_shader_parameter("gain", 1.25)
 		m.set_shader_parameter("see", 1.0)
 		mi.material_override = m
 		mi.lod_bias = 32.0
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if not (nm2 in ["bones", "candles", "rubble"]) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if v.tp:
+			mi.visibility_range_end = 48.0
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if not (nm2 in ["bones", "candles", "rubble"]) and not String(key).ends_with("|1") else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		geo.add_child(mi)
 
 func _fences() -> void:
@@ -289,6 +311,11 @@ func _fences() -> void:
 			return
 		n.position = Vector3(c.x + 0.5, 0, c.y + 0.5)
 		n.rotation.y = 0.0 if ax or by else PI * 0.5
+		if v.tp and not by:
+			var fm: Array = []
+			A4._meshes(n, fm)
+			for q in fm:
+				q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(n)
 		objs["f%d_%d" % [c.x, c.y]] = n
 		if by:
@@ -314,6 +341,8 @@ func _obj(key: String, nm: String, p: Vector2, y: float = 0.0, yaw: float = 0.0,
 	return n
 
 func _vis(p: Vector2, r: float = 22.0) -> bool:
+	if v.tp:
+		return p.distance_squared_to(main.ppos) < 1300.0
 	if p.distance_squared_to(main.ppos) > r * r:
 		return false
 	var i: int = int(floor(p.y)) * main.MW + int(floor(p.x))
@@ -325,7 +354,7 @@ func _spin(key: String, p: Vector2, y: float, sz: Vector2, col: Color, upright: 
 	if n == null or not is_instance_valid(n):
 		if spin_sh == null:
 			spin_sh = Shader.new()
-			spin_sh.code = "shader_type spatial; render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled; uniform vec3 col : source_color; uniform sampler2D noise : repeat_enable, filter_linear_mipmap;
+			spin_sh.code = "shader_type spatial; render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled; uniform vec3 col : source_color; uniform sampler2D noise : repeat_enable, filter_linear_mipmap;
 void fragment() { vec2 p = UV * 2.0 - 1.0; float r = length(p); float a = atan(p.y, p.x); float n = texture(noise, vec2(a * 0.3183 + r * 0.9 - TIME * 0.25, r * 0.6 - TIME * 0.35)).r; float n2 = texture(noise, vec2(-a * 0.159 + r * 1.4 + TIME * 0.12, r * 0.4 + TIME * 0.2)).r; float e = smoothstep(1.0, 0.72, r); ALBEDO = col * (pow(n, 2.0) * 3.0 + pow(n2, 3.0) * 3.0 + smoothstep(0.6, 0.95, r) * 0.8) * e; ALPHA = e; }"
 		n = MeshInstance3D.new()
 		var qm := QuadMesh.new()
@@ -565,7 +594,7 @@ func _fire(par: Node3D, r: float, h: float, at: Vector3 = Vector3(0, 0.35, 0)) -
 		flame_mesh = QuadMesh.new()
 		flame_mesh.size = Vector2(1, 1)
 		var sh := Shader.new()
-		sh.code = "shader_type spatial; render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled; uniform sampler2D noise : repeat_enable, filter_linear_mipmap;
+		sh.code = "shader_type spatial; render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled; uniform sampler2D noise : repeat_enable, filter_linear_mipmap;
 varying flat float ph;
 void vertex() { ph = fract(MODEL_MATRIX[3].x * 3.7 + MODEL_MATRIX[3].z * 1.9) * 31.0; vec3 s = vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), 1.0); MODELVIEW_MATRIX = VIEW_MATRIX * mat4(vec4(normalize(INV_VIEW_MATRIX[0].xyz) * s.x, 0.0), vec4(normalize(INV_VIEW_MATRIX[1].xyz * 0.55 + vec3(0.0, 0.6, 0.0)) * s.y, 0.0), vec4(INV_VIEW_MATRIX[2].xyz, 0.0), MODEL_MATRIX[3]); }
 uniform sampler2D fl : source_color, filter_linear_mipmap;
@@ -730,15 +759,17 @@ func sync(dt: float) -> void:
 	_sync_objs()
 	_blood()
 	v.sync_train(dt)
-	RenderingServer.global_shader_parameter_set("pme", Vector4(main.ppos.x, 1.0 + v.foc_h, main.ppos.y, 0.0))
+	RenderingServer.global_shader_parameter_set("pme", Vector4(main.ppos.x, 1.0 + v.foc_h, main.ppos.y, 1.0 if v.tp else 0.0))
 	if wallm != null:
-		wallm.set_shader_parameter("me", v.foc)
+		wallm.set_shader_parameter("me", v.foc if not v.tp else Vector2(-99, -99))
 		var az: float = deg_to_rad(45.0) + v.cyaw
 		wallm.set_shader_parameter("cd", Vector2(cos(az), sin(az)))
 	# 主人公
 	var pe := _hero()
 	var lift: float = (main.pz - main._ground_z(main.ppos) + (sin((1.0 - main.leap_t / 0.28) * PI) * 46.0 if main.leap_t > 0.0 else 0.0)) / 45.0
 	_put(pe, main.ppos, v._yaw_screen(main.face), lift, main.moving, main.swing_t / 0.25 if main.swing_t > 0.0 else 0.0, dt)
+	if v.tp and v.t3.fp() and not pe.is_empty():
+		pe["rig"]["root"].visible = false      # いちばん寄ったら一人称
 	# 護衛
 	for mi in main.mact.size():
 		var m: Dictionary = main.mact[mi]
@@ -749,7 +780,9 @@ func sync(dt: float) -> void:
 		_put(me, m["p"], v._yaw_screen(float(m["face"])), 0.0, int(m["mv"]) == 1, float(m["sw"]) / 0.25 if float(m["sw"]) > 0.0 else 0.0, dt)
 	# 敵
 	var ids: Array = []
-	for i in main.query(main.ppos, 17.5):
+	for i in main.query(main.ppos, v.t3.SEE if v.tp else 17.5):
+		if v.tp and not v.on_screen(Vector3(main.e_pos[i].x, main.terr.ground(main.e_pos[i]), main.e_pos[i].y), 2.0):
+			continue
 		ids.append(i)
 	if ids.size() > 70:
 		ids.sort_custom(func(a, b): return main.e_pos[a].distance_squared_to(main.ppos) < main.e_pos[b].distance_squared_to(main.ppos))
@@ -757,7 +790,7 @@ func sync(dt: float) -> void:
 	for i in ids:
 		var ep: Vector2 = main.e_pos[i]
 		var ei: int = int(floor(ep.y)) * main.MW + int(floor(ep.x))
-		if main.expl.size() == main.MW * main.MH and main.expl[ei] == 0:
+		if not v.tp and main.expl.size() == main.MW * main.MH and main.expl[ei] == 0:
 			continue
 		var tn: String = main.mon_types[main.e_type[i]]
 		var info := A4.mon(tn)

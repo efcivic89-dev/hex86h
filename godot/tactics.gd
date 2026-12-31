@@ -395,7 +395,7 @@ func _slip(a: Dictionary, v: Vector2, sp: float, dt: float) -> bool:
 		var w := u.rotated(o)
 		if m._merc_ok(ap + w * 0.5) and m._merc_ok(ap + w * 1.0):
 			m._merc_step(a, w, sp, dt)
-			a["face"] = (m.iso(ap + w) - m.iso(ap)).angle()
+			a["face"] = m.face_of(ap, w)
 			return true
 	return false
 

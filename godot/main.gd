@@ -248,12 +248,12 @@ var pause_open := false   # 一時停止（Esc）
 var help_open := false    # 操作方法（H）
 var chests_n := 0         # 開けた宝箱の数（クエスト用）
 const HELP_T := [["左側をなぞる", "移動（指を置いた所がスティックになる）"], ["地面をタップ", "そこまで歩く。押したままなら、指についていく"], ["敵をタップ", "近づいて、倒すまで攻撃"], ["右下の大きいボタン", "いちばん近い敵を攻撃。押したままで連続"],
-	["技のボタン", "タップ＝近い敵へ、押したまま＝連発、引っぱって離す＝狙った所へ"], ["2本の指", "広げる・せばめる＝拡大縮小、ひねる＝視点の回転"], ["村人・倉庫・ワープ", "近づくと画面の下に出るボタンを押す"],
+	["技のボタン", "タップ＝近い敵へ、押したまま＝連発、引っぱって離す＝狙った所へ"], ["2本の指", "広げる・せばめる＝拡大縮小、ひねる＝視点の回転"], ["完全3D", "設定の「画面」→「表示モード」で切替。右側をなぞると見回せる。2本の指で寄る・引く"], ["村人・倉庫・ワープ", "近づくと画面の下に出るボタンを押す"],
 	["持ち物・店", "品物をタップ＝説明。下のボタンで装備・売る・捨てる（もう一度タップでも可）"], ["能力・技", "技をタップして「ボタンに置く」と、1番目のボタンに入る"], ["閉じる", "右上の×、または画面の外をタップ"], ["メニュー", "傭兵・自動設定・切符・一時停止・設定"]]
 const HELP := [["左クリック", "移動（壁は自動でよける）／ 敵を攻撃 ／ 村人・倉庫を使う（長押しで続ける）"], ["右クリック ／ E", "技を使う（長押しで連発。敵の体のどこを指しても狙える）"], ["W A S D ／ 矢印", "移動。動きながら左クリックで攻撃（設定で矢印だけにもできる）"], ["Shift＋左クリック", "その場で攻撃"], ["ホイール ／ 中ボタン", "ホイールで拡大縮小、中ボタンを押しながら動かすと視点を回転（Homeで戻す）"],
 	["F1〜F7", "技を右ボタンに登録（能力・技の画面で行をクリックしても同じ）"], ["1〜4 ／ Q", "ベルトのポーション（1生命・2マナ・3活力・4大生命。Q=生命）"],
 	["I ／ C", "持ち物 ／ 能力・技"], ["X", "武器セットの切替（持ち物で Shift+クリックで予備に装備）"], ["T", "タウンポータルの巻物を使う"], ["5〜8", "精霊の品を使う（SLチケット・霊馬の手綱・妖精の粉・剣霊の護符）"], ["G", "切符を使う（牛の牧場）"],
-	["Esc", "画面を閉じる ／ 一時停止"], ["H", "この操作方法"], ["F9", "FPS などの表示"]]
+	["V", "見下ろし ⇔ 完全3D（マウスで見回す・WASDで歩く・左で攻撃）"], ["完全3Dのとき", "F＝話す・使う ／ ホイール＝寄る・引く ／ Z か Alt＝マウスを出す"], ["Esc", "画面を閉じる ／ 一時停止"], ["H", "この操作方法"], ["F9", "FPS などの表示"]]
 var cave_exit := Vector2.ZERO  # 洞窟の出口（入った場所）
 var cave_armed := false        # 出口から一度離れたら有効
 var cave_lock := false         # 洞窟から出た直後、入口から離れるまで再突入しない
@@ -360,6 +360,8 @@ func tw(pc: String, tb: String) -> String:
 func _ptr() -> Vector2:
 	if tab_on() and touch_mode:
 		return get_canvas_transform().affine_inverse() * tch.ptr
+	if tp_on() and v25.t3.cap:
+		return get_canvas_transform().affine_inverse() * (get_viewport().get_visible_rect().size * 0.5)
 	return get_global_mouse_position()
 
 ## Windowsは指で触れると、マウスのクリックも同時に送ってくる。二重に押されないよう捨てる
@@ -544,7 +546,23 @@ const Net = preload("res://net.gd")
 var net = null             # みんなで遊ぶ
 func is_guest() -> bool:
 	return net != null and net.live_on and net.role == "guest"
+## 完全3D（背中ごしの視点）か
+func tp_on() -> bool:
+	return v25_on and v25 != null and v25.tp
+## 世界の向き u を、絵の向き face に直す（完全3Dでは世界の角度をそのまま使う）
+func face_of(p: Vector2, u: Vector2) -> float:
+	return u.angle() if tp_on() else (iso(p + u) - iso(p)).angle()
+## 画面の上下左右を、世界の向きに直す
+func scr_dir(s: Vector2) -> Vector2:
+	if tp_on():
+		return v25.t3.dir(s.normalized())
+	return (inv_iso(iso(ppos) + s.normalized() * 60.0) - ppos).normalized()
+## p の高さ h のところが画面のどこか。見下ろしでは、これまでどおり足もとから px だけ上
+func top_of(p: Vector2, h: float, px: float) -> Vector2:
+	return v25.proj(p, h) if tp_on() else iso(p) + Vector2(0, -px)
 func inv_ang(f: float) -> float:
+	if tp_on():
+		return f
 	return (inv_iso(iso(ppos) + Vector2.from_angle(f) * 40.0) - ppos).angle()
 var evc
 var terr
@@ -616,12 +634,12 @@ var grade_mat: ShaderMaterial
 var set_open := false
 var set_tab := 0
 const SET_PATH := "user://settings.json"
-var gs := {"vmode": 2, "bright": 1.0, "dark": 1.0, "bloom": 1.0, "shadow": true, "res3d": 1.0, "autoq": true, "shake": 1.0, "fps": 0,
+var gs := {"vmode": 2, "look": 1.0, "looki": false, "bright": 1.0, "dark": 1.0, "bloom": 1.0, "shadow": true, "res3d": 1.0, "autoq": true, "shake": 1.0, "fps": 0,
 	"keymv": 1, "gsv": 2, "tab": 0, "uis": 1.0, "tsk": {}, "dmgin": 1.0, "ehp": 1.0, "xpm": 1.0, "tod": true, "ghost": true, "vol": 1.0, "musv": 1.0, "sfxv": 1.0, "scare": true, "mute": false}
 const SET_TABS := ["画面", "ゲーム", "音"]
 # [キー, 表示名, 種類(t=ON/OFF n=数値 c=選択), 最小, 最大, 刻み]
 const SET_R := [
-	[["vmode", "表示モード", "c", [0, 1, 2], ["通常（2D）", "2.5D（試験）", "最高画質（3D）"]], ["bright", "明るさ", "n", 0.6, 1.6, 0.1], ["dark", "闇の濃さ", "n", 0.4, 1.3, 0.1], ["bloom", "光のにじみ", "n", 0.0, 2.0, 0.25],
+	[["vmode", "表示モード", "c", [0, 1, 2, 3], ["通常（2D）", "2.5D（試験）", "見下ろし3D", "完全3D"]], ["look", "見回す速さ（完全3D）", "n", 0.3, 2.5, 0.1], ["looki", "見回しの上下を逆に", "t"], ["bright", "明るさ", "n", 0.6, 1.6, 0.1], ["dark", "闇の濃さ", "n", 0.4, 1.3, 0.1], ["bloom", "光のにじみ", "n", 0.0, 2.0, 0.25],
 	["shadow", "影", "t"], ["res3d", "描画の細かさ", "n", 0.5, 1.0, 0.25], ["autoq", "重いとき自動で軽くする", "t"], ["shake", "画面の揺れ", "n", 0.0, 1.5, 0.25], ["fps", "フレーム上限", "c", [0, 30, 60, 120, 144]], ["full", "全画面", "t"]],
 	[["tab", "タブレットモード", "c", [0, 1, 2], ["自動（指で触れたら）", "いつもON", "使わない"]], ["keymv", "キーでの移動", "c", [0, 1], ["矢印キーだけ", "WASD と 矢印"]], ["dmgin", "受けるダメージ", "n", 0.5, 2.0, 0.25], ["ehp", "敵の体力", "n", 0.5, 3.0, 0.25], ["xpm", "経験値", "n", 0.5, 3.0, 0.25], ["tod", "昼夜の変化", "t"], ["ghost", "夜の亡霊", "t"], ["scare", "びっくり演出（顔の大写し）", "t"]],
 	[["vol", "全体の音量", "n", 0.0, 1.0, 0.1], ["musv", "音楽の大きさ", "n", 0.0, 1.5, 0.1], ["sfxv", "効果音の大きさ", "n", 0.0, 1.5, 0.1], ["mute", "ミュート", "t"]]]
@@ -668,13 +686,13 @@ func set_tab_rect(i: int) -> Rect2:
 	return Rect2(p.position.x + 40.0 + float(i) * 200.0, p.position.y + 62.0, 190.0, 36.0)
 
 func set_row_y(i: int) -> float:
-	return set_panel().position.y + 114.0 + float(i) * 38.5
+	return set_panel().position.y + 112.0 + float(i) * (38.5 if set_rows().size() <= 10 else 33.0)
 
 func set_minus(i: int) -> Rect2:
-	return Rect2(set_panel().position.x + 400.0, set_row_y(i), 40.0, 34.0)
+	return Rect2(set_panel().position.x + 400.0, set_row_y(i), 40.0, 30.0)
 
 func set_plus(i: int) -> Rect2:
-	return Rect2(set_panel().position.x + 600.0, set_row_y(i), 40.0, 34.0)
+	return Rect2(set_panel().position.x + 600.0, set_row_y(i), 40.0, 30.0)
 
 func set_back() -> Rect2:
 	var p := set_panel()
@@ -727,7 +745,7 @@ func _set_click(p: Vector2) -> void:
 	for i in rows.size():
 		var r: Array = rows[i]
 		if String(r[2]) == "t":
-			if Rect2(set_panel().position.x + 400.0, set_row_y(i), 240.0, 34.0).has_point(p):
+			if Rect2(set_panel().position.x + 400.0, set_row_y(i), 240.0, 30.0).has_point(p):
 				_set_step(r, 1)
 				return
 		else:
@@ -1466,8 +1484,10 @@ func _draw_village(n: Node2D, behind: bool) -> void:
 				rot = 0.006 * sin(t_total * 0.8 + ph)
 			if ok == "npc" and hq_on:
 				# 最高画質：体は3Dモデル。頭上の名前の帯だけ絵から描く
+				if tp_on() and ppos.distance_to(o["cur"]) > 13.0:
+					continue
 				var cut2: float = float({215: 24, 216: 24, 217: 26, 218: 30, 219: 30}.get(int(o["i"]), 26))
-				n.draw_set_transform(iso(Vector2(o["cur"])), 0.0, Vector2.ONE)
+				n.draw_set_transform(iso(Vector2(o["cur"])) if not tp_on() else v25.proj(o["cur"], 1.95) + Vector2(0, float(o["ay"]) - 28.0 - cut2), 0.0, Vector2.ONE)
 				n.draw_texture_rect_region(tx, Rect2(-Vector2(o["ax"], o["ay"] - 28.0), Vector2(tx.get_width(), cut2)), Rect2(0, 0, tx.get_width(), cut2))
 				n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 				continue
@@ -4322,8 +4342,8 @@ func _draw_wobjs(n: Node2D, behind: bool) -> void:
 			if ctx2 != null and not a4():
 				n.draw_texture(ctx2, iso(wp) - Vector2(35, 70))
 			var cf := ThemeDB.fallback_font
-			n.draw_string_outline(cf, iso(wp) + Vector2(-40, -78), "洞窟", HORIZONTAL_ALIGNMENT_CENTER, 80, 12, 3, Color(0, 0, 0, 0.85))
-			n.draw_string(cf, iso(wp) + Vector2(-40, -78), "洞窟", HORIZONTAL_ALIGNMENT_CENTER, 80, 12, Color(0.7, 0.62, 1.0))
+			n.draw_string_outline(cf, top_of(wp, 2.6, 78.0) + Vector2(-40, 0), "洞窟", HORIZONTAL_ALIGNMENT_CENTER, 80, 12, 3, Color(0, 0, 0, 0.85))
+			n.draw_string(cf, top_of(wp, 2.6, 78.0) + Vector2(-40, 0), "洞窟", HORIZONTAL_ALIGNMENT_CENTER, 80, 12, Color(0.7, 0.62, 1.0))
 			continue
 		var key := ("chest1" if o["open"] else "chest0") if o["kind"] == "chest" else ("shrine_used" if o["used"] else "shrine_" + String(o["type"]))
 		if a4():
@@ -4338,8 +4358,10 @@ func _draw_wobjs(n: Node2D, behind: bool) -> void:
 				n.draw_texture(mtx, iso(npcs[1]["p"]) - OBJ_ANCH["merchant"])
 			var fnt := ThemeDB.fallback_font
 			var nw := fnt.get_string_size("行商人ハルド", HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-			n.draw_string_outline(fnt, iso(npcs[1]["p"]) + Vector2(-nw * 0.5, -76), "行商人ハルド", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 3, Color(0, 0, 0, 0.85))
-			n.draw_string(fnt, iso(npcs[1]["p"]) + Vector2(-nw * 0.5, -76), "行商人ハルド", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.5, 0.8, 1.0))
+			if tp_on() and ppos.distance_to(npcs[1]["p"]) > 13.0:
+				return
+			n.draw_string_outline(fnt, top_of(npcs[1]["p"], 2.1, 76.0) + Vector2(-nw * 0.5, 0), "行商人ハルド", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 3, Color(0, 0, 0, 0.85))
+			n.draw_string(fnt, top_of(npcs[1]["p"], 2.1, 76.0) + Vector2(-nw * 0.5, 0), "行商人ハルド", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.5, 0.8, 1.0))
 
 ## 売値（ブラウザ版 sellPrice）。買値はその4倍
 func sell_price(it: Dictionary) -> int:
@@ -5848,7 +5870,7 @@ func use_skill(slot: int, target: Vector2) -> void:
 		dir = Vector2(1, 0)
 	dir = dir.normalized()
 	var ang := dir.angle()
-	face = (iso(ppos + dir) - iso(ppos)).angle()
+	face = face_of(ppos, dir)
 	swing_t = 0.25
 	anim("")
 	var col: Color = sk["col"]
@@ -6046,23 +6068,39 @@ func _unhandled_input(ev: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if ev is InputEventMouseButton and ev.pressed:
-		if _inv_mouse(ev):
+		if not (tp_on() and v25.t3.cap) and _inv_mouse(ev):
 			ui_hold = true
 			get_viewport().set_input_as_handled()
 			return
-		var g := inv_iso(get_global_mouse_position())
+		var g := inv_iso(_ptr())
 		if ev.button_index == MOUSE_BUTTON_LEFT:
 			_left_press(g)
 		elif ev.button_index == MOUSE_BUTTON_RIGHT:
 			hold_r = true
 			use_skill(1, _aim())
 		elif ev.button_index == MOUSE_BUTTON_WHEEL_UP:
-			zoom_to = clampf(zoom_to * 1.08, 0.95, 2.1)
+			if tp_on():
+				v25.t3.zoom(0.88)
+			else:
+				zoom_to = clampf(zoom_to * 1.08, 0.95, 2.1)
 		elif ev.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			zoom_to = clampf(zoom_to / 1.08, 0.95, 2.1)
+			if tp_on():
+				v25.t3.zoom(1.14)
+			else:
+				zoom_to = clampf(zoom_to / 1.08, 0.95, 2.1)
 	elif ev is InputEventKey and ev.pressed and not ev.echo:
 		if ev.keycode == KEY_X:
 			swap_weapons()
+		elif ev.keycode == KEY_V:
+			view_toggle()
+		elif ev.keycode == KEY_F and tp_on():
+			var tcx: Dictionary = tch.context()
+			if not tcx.is_empty():
+				_npc_click(tcx["p"])
+		elif ev.keycode == KEY_Z and tp_on():
+			v25.t3.free = not v25.t3.free
+			msg_text = "マウスを離した（Zでもう一度見回す）" if v25.t3.free else "マウスで見回す"
+			msg_t = 2.0
 		elif ev.keycode == KEY_I:
 			inv_open = not inv_open
 			if inv_open:
@@ -6140,7 +6178,35 @@ func _unhandled_input(ev: InputEvent) -> void:
 			drink_pot("mp")
 
 ## 画面で指している敵を選ぶ。足元だけでなく体のどこを指しても当たる（主は -2、いなければ -1）
+## 完全3D：照準に近い敵（遠いほど小さく見えるので、体の大きさで測る）
+func _pick_tp(ms: Vector2) -> int:
+	var best := -1
+	var bd := 1.0
+	var c: Vector2 = Vector2(v25.t3.cpos.x, v25.t3.cpos.z)
+	for i in query(ppos, 18.0):
+		if e_alive[i] != 1:
+			continue
+		var f: Vector2 = v25.proj(e_pos[i], 0.1)
+		if f.x < -5000.0:
+			continue
+		var hd: Vector2 = v25.proj(e_pos[i], 1.75)
+		var h := f.distance_to(hd)
+		var d := ms.distance_to(Geometry2D.get_closest_point_to_segment(ms, f, hd)) / maxf(26.0, h * 0.42)
+		if d < 1.0:
+			d = d * 0.7 + c.distance_to(e_pos[i]) * 0.02
+			if d < bd and _los(ppos, e_pos[i]):
+				bd = d
+				best = i
+	if best < 0 and not boss.is_empty() and boss["alive"]:
+		var bf: Vector2 = v25.proj(boss["p"], 0.2)
+		var bh: Vector2 = v25.proj(boss["p"], 3.2)
+		if bf.x > -5000.0 and ms.distance_to(Geometry2D.get_closest_point_to_segment(ms, bf, bh)) < maxf(40.0, bf.distance_to(bh) * 0.4):
+			best = -2
+	return best
+
 func _pick_at(ms: Vector2) -> int:
+	if tp_on():
+		return _pick_tp(ms)
 	var g := inv_iso(ms)
 	var best := -1
 	var bd := 1.0
@@ -6262,7 +6328,7 @@ func _update_mouse(dt: float, kb: bool) -> void:
 	if leap_t > 0.0:
 		return
 	var held := hold_l and not ui_hold
-	if held and (Input.is_key_pressed(KEY_SHIFT) or kb):
+	if held and (Input.is_key_pressed(KEY_SHIFT) or kb or (tp_on() and v25.t3.cap)):
 		# Shift または キー移動中：足を止めずに、指した方向へ攻撃
 		if not kb:
 			moving = false
@@ -6487,8 +6553,17 @@ func _jump() -> void:
 	pz_air = true
 	sfx("hit")
 
+## 見下ろし ⇔ 完全3D
+func view_toggle() -> void:
+	gs["vmode"] = 2 if int(gs["vmode"]) == 3 else 3
+	_gs_save()
+	msg_text = "完全3D：マウスで見回す　Vで見下ろしに戻す" if int(gs["vmode"]) == 3 else "見下ろしの視点に戻した"
+	msg_t = 3.0
+
 func _process(dt: float) -> void:
 	_update_z(dt)
+	if v25 != null and v25.tp:
+		v25.t3.tick()
 	if minimap != null:
 		minimap.visible = not title_open and not (tab_on() and ph.active())
 		minimap.offset_left = -246.0 - (ph.inr if tab_on() else 0.0)
@@ -6556,7 +6631,7 @@ func _process(dt: float) -> void:
 			if Input.is_key_pressed(KEY_W): kd.y -= 1.0
 			if Input.is_key_pressed(KEY_S): kd.y += 1.0
 	if kd != Vector2.ZERO:
-		var wd := inv_iso(iso(ppos) + kd.normalized() * 80.0) - ppos
+		var wd := scr_dir(kd)
 		if wd.length() > 0.001:
 			ptarget = ppos + wd.normalized() * 2.2
 			moving = true
@@ -6570,7 +6645,9 @@ func _process(dt: float) -> void:
 		if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 			moving = false
 	_update_mouse(dt, kd != Vector2.ZERO)
-	if absf(zoom_to - cam.zoom.x) > 0.001:
+	if tp_on():
+		cam.zoom = Vector2(1.3, 1.3)
+	elif absf(zoom_to - cam.zoom.x) > 0.001:
 		var zz := lerpf(cam.zoom.x, zoom_to, 1.0 - exp(-10.0 * dt))
 		cam.zoom = Vector2(zz, zz)
 	_reveal()
@@ -6596,8 +6673,9 @@ func _process(dt: float) -> void:
 	if (vwant >= 1) != v25_on:
 		_set_v25(vwant >= 1)
 	if v25 != null:
-		v25.set_hq(vwant == 2)
-	hq_on = vwant == 2 and v25_on
+		v25.set_hq(vwant >= 2)
+		v25.set_tp(vwant == 3 and v25.stage != null)
+	hq_on = vwant >= 2 and v25_on
 	_update_ills(dt)
 	_update_ev5(dt)
 	_update_ev4(dt)
@@ -7628,7 +7706,7 @@ func _update_player(dt: float) -> void:
 			moving = false
 		return
 	last_dir = d / l
-	face = (iso(ppos + d / l) - iso(ppos)).angle()
+	face = face_of(ppos, d / l)
 	var step := minf(l, 5.5 * (1.0 + float(pst.get("mspd", 0.0)) / 100.0) * (0.5 if p_slow > 0.0 else 1.0) * (1.4 if float(ev3t["horse"]) > 0.0 else 1.0) * dt)
 	var p0 := ppos
 	var nx := ppos + d / l * step
@@ -8054,6 +8132,10 @@ func draw_actors(n: Node2D) -> void:
 		var gc: Vector2i = g
 		var gp := iso(Vector2(gc.x + 0.5, gc.y + 0.5))
 		var gpu := 0.5 + 0.5 * sin(t_total * 2.2 + float(gc.x + gc.y))
+		if tp_on():
+			if gp.x > -5000.0 and Vector2(gc).distance_to(ppos) < 11.0 and _los(ppos, Vector2(gc) + Vector2(0.5, 0.5)):
+				n.draw_polyline(_gpts(Vector2(gc.x + 0.5, gc.y + 0.5), 0.5, 20), Color(0.59, 0.43, 1.0, 0.25 + 0.15 * gpu), 2.0)
+			continue
 		n.draw_set_transform(gp, 0.0, Vector2(1.0, 0.5))
 		n.draw_arc(Vector2.ZERO, 22.0, 0.0, TAU, 28, Color(0.59, 0.43, 1.0, 0.25 + 0.15 * gpu), 2.0)
 		n.draw_circle(Vector2.ZERO, 30.0, Color(0.55, 0.39, 1.0, 0.05 + 0.03 * gpu))
@@ -8193,7 +8275,7 @@ func draw_actors(n: Node2D) -> void:
 		n.draw_polyline(pts, Color(1, 1, 1, 0.95), 2.0)
 	for tx2 in texts:
 		var u: float = 1.0 - float(tx2["life"]) / 1.1
-		var tp2: Vector2 = iso(tx2["p"]) + Vector2(0, -50.0 - 34.0 * u)
+		var tp2: Vector2 = top_of(tx2["p"], 1.5, 50.0) + Vector2(0, -34.0 * u)
 		var tcol: Color = tx2["c"]
 		tcol.a = clampf(float(tx2["life"]) * 2.0, 0.0, 1.0)
 		var tw := font.get_string_size(tx2["t"], HORIZONTAL_ALIGNMENT_LEFT, -1, tx2["s"]).x
@@ -8669,6 +8751,8 @@ func _update_dark(dt: float) -> void:
 		# 村は死に絶えた夜：暗く冷たい青緑の闇にする
 		a = minf(0.93, a + 0.1)
 		dark_mat.set_shader_parameter("amb", Vector3(0.03, 0.045, 0.075))
+	if tp_on():
+		a *= 0.0      # 暗さは霞と灯りで出す
 	dark_mat.set_shader_parameter("a", minf(0.97, a * dark_k * (0.5 if v25_on else 1.0) * float(gs["dark"])))
 	dark_mat.set_shader_parameter("n", n)
 	dark_mat.set_shader_parameter("lp", lp)
@@ -9747,7 +9831,7 @@ func _cast(sk: Dictionary, target: Vector2, dir: Vector2, ang: float) -> void:
 								ppos = to3
 								ptarget = to3
 							moving = false
-							face = (iso(ppos + bd) - iso(ppos)).angle()
+							face = face_of(ppos, bd)
 							beams.append({"a": fr, "b": ppos, "t": 0.22, "col": col, "k": "dash"})
 							slash(e_pos[ti], bd.angle(), 1.7, 2.8, col, "iai", q)
 							crit_add = float(g.get("critB", 0.0))
@@ -10837,7 +10921,7 @@ func _update_mercs(dt: float) -> void:
 						a["skip"] = {}
 					a["skip"][tgt] = t_total + 8.0
 					a["tgt_t"] = 0.0
-			a["face"] = (iso(ap + dv.normalized()) - iso(ap)).angle()
+			a["face"] = face_of(ap, dv.normalized())
 			if td > reach:
 				_merc_step(a, dv / maxf(td, 0.01), maxf(6.0, _pspd() * 1.1), dt)
 				ap = a["p"]
@@ -10944,7 +11028,7 @@ func _merc_follow(a: Dictionary, mi: int, dt: float) -> void:
 		var fd: Vector2 = Vector2(a.get("fd", mvv.normalized())).lerp(mvv.normalized(), 1.0 - exp(-14.0 * dt))
 		if fd.length() > 0.01:
 			a["fd"] = fd
-			a["face"] = (iso(np + fd.normalized()) - iso(np)).angle()
+			a["face"] = face_of(np, fd.normalized())
 	# 進めない時間を数え、2.5秒続いたら呼び寄せる
 	if mvv.length() < spd * dt * 0.25 and l > 0.3:
 		a["stk"] = float(a.get("stk", 0.0)) + dt
@@ -10960,8 +11044,11 @@ func _draw_mercs(n: Node2D) -> void:
 			continue
 		var ct: Array = MERC_CT[a["cls"]]
 		var c := iso(a["p"])
-		n.draw_set_transform(c + Vector2(0, -1), 0.0, Vector2(1.0, 0.47))
-		n.draw_arc(Vector2.ZERO, 16.0, 0.0, TAU, 20, Color(ct[4].r, ct[4].g, ct[4].b, 0.75), 1.5)
+		if tp_on():
+			c = top_of(a["p"], 2.05, 74.0) + Vector2(0, 66.0)
+		else:
+			n.draw_set_transform(c + Vector2(0, -1), 0.0, Vector2(1.0, 0.47))
+			n.draw_arc(Vector2.ZERO, 16.0, 0.0, TAU, 20, Color(ct[4].r, ct[4].g, ct[4].b, 0.75), 1.5)
 		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		if not hq_on:
 			Heroes.draw(n, a["cls"], c, float(a["face"]), t_total + float(a["ph"]), float(a["sw"]) / 0.25 if float(a["sw"]) > 0.0 else 0.0, int(a["mv"]) == 1)
@@ -11636,7 +11723,13 @@ func _draw_enemies(n: Node2D, behind: bool) -> void:
 			f = int(fposmod((t_total + e_ph[i]) * 2.6, 6.0))
 		var el: bool = e_el.size() > i and e_el[i] == 1
 		var sc := 0.77  # ブラウザ版と同じ画面上の大きさ
-		if el:
+		if tp_on():
+			if s.x < -5000.0 or (i != hover_e and i != atk_target and not _los(ppos, ep)):
+				continue
+			if el:
+				n.draw_polyline(_gpts(ep, 0.55, 20), AURC[e_mod[i]] if e_mod.size() > i else AURC[2], 2.0)
+			s = v25.proj(ep, 2.3 if el else 2.0) + Vector2(0, 62.0 * sc)
+		elif el:
 			# 精鋭の足元のオーラ（種類ごとの色の破線の輪）
 			var ac2: Color = AURC[e_mod[i]] if e_mod.size() > i else AURC[2]
 			n.draw_set_transform(s + Vector2(0, -1), 0.0, Vector2(1.0, 0.47))
@@ -11699,8 +11792,23 @@ func _draw_enemies(n: Node2D, behind: bool) -> void:
 			if trd != null and float(trd.get("_bar", 0.0)) > 0.0:
 				n.draw_arc(s + Vector2(0, -28.0 * sc), 26.0 * sc, 0.0, TAU, 24, Color(0.55, 0.82, 1.0, 0.7), 1.6)
 
+## 完全3Dで、絵の1単位が画面のどれだけに見えるか（遠いほど小さい）
+func pxk(p: Vector2) -> float:
+	return v25.proj(p, 0.0).distance_to(v25.proj(p, 1.0)) / 45.0 if tp_on() else 1.0
+
 func _draw_portal(n: Node2D, wp: Vector2, tint: Color = Color(0.45, 0.8, 1.0)) -> void:
 	var pc := iso(wp)
+	if tp_on():
+		var q := pxk(wp)
+		if pc.x < -5000.0 or q > 40.0:
+			return
+		for k in 4:
+			var r := (34.0 - float(k) * 7.0) * q
+			n.draw_set_transform(pc + Vector2(0, -42.0 * q), 0.0, Vector2(0.6, 1.0))
+			n.draw_arc(Vector2.ZERO, r, t_total * (2.0 + k) + k, t_total * (2.0 + k) + k + 4.8, 32, Color(tint.r + 0.1, tint.g + 0.05, tint.b + 0.05, 0.9 - k * 0.18), 3.0 * maxf(0.6, q))
+		n.draw_circle(Vector2.ZERO, 26.0 * q, Color(tint.r, tint.g, tint.b, 0.25 + 0.1 * sin(t_total * 5.0)))
+		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		return
 	n.draw_set_transform(pc, 0.0, Vector2(1.0, 0.45))
 	n.draw_circle(Vector2.ZERO, 30.0, Color(tint.r * 0.6, tint.g * 0.9, tint.b, 0.22))
 	n.draw_set_transform(pc + Vector2(0, -30), 0.0, Vector2(0.55, 1.0))
@@ -11736,7 +11844,35 @@ func _draw_stall(n: Node2D, wp: Vector2, col: Color) -> void:
 	n.draw_line(d + h2, c + h2, col.darkened(0.4), 2.0)
 
 ## 敵の範囲攻撃の予告：血だまり・回る五芒星・せり上がる牙
+## 地面に描いた円を、いまの視点で見た形の点列にする（カメラの後ろに回る所は除く）
+func _gpts(c: Vector2, r: float, seg: int, a0: float = 0.0) -> PackedVector2Array:
+	var o := PackedVector2Array()
+	for k in seg + 1:
+		var q := iso(c + Vector2.from_angle(a0 + TAU * float(k) / float(seg)) * r)
+		if q.x > -5000.0:
+			o.append(q)
+	return o
+
+func _dread_tp(n: Node2D, ma: Dictionary) -> void:
+	var c: Vector2 = ma["p"]
+	var mk: float = clampf(float(ma["t"]) / maxf(float(ma["d0"]), 0.01), 0.0, 1.0)
+	var mc: Color = EL_COL.get(ma["el"], Color(0.9, 0.75, 0.43)) if String(ma["el"]) != "phys" else Color(0.9, 0.3, 0.2)
+	var R: float = ma["r"]
+	var pu: float = 0.5 + 0.5 * sin(t_total * (10.0 + 18.0 * (1.0 - mk)))
+	var o := _gpts(c, R, 40)
+	if o.size() < 41:
+		return
+	n.draw_colored_polygon(o.slice(0, 40), Color(mc.r * 0.45, 0.0, 0.02, 0.30 + 0.25 * (1.0 - mk)))
+	n.draw_polyline(o, Color(mc.r, mc.g, mc.b, 0.55 + 0.4 * pu), 3.0)
+	n.draw_polyline(_gpts(c, maxf(0.05, R * mk), 32), Color(1.0, 0.92, 0.85, 0.85), 2.0)
+	var rot: float = t_total * 1.4
+	for k in 5:
+		n.draw_line(iso(c + Vector2.from_angle(rot + float(k) * TAU / 5.0) * R * 0.86), iso(c + Vector2.from_angle(rot + float(k + 2) * TAU / 5.0) * R * 0.86), Color(mc.r, mc.g, mc.b, 0.5 + 0.3 * pu), 1.8)
+
 func _draw_dread_circle(n: Node2D, ma: Dictionary) -> void:
+	if tp_on():
+		_dread_tp(n, ma)
+		return
 	var mk: float = clampf(float(ma["t"]) / maxf(float(ma["d0"]), 0.01), 0.0, 1.0)
 	var inv: float = 1.0 - mk
 	var mc: Color = EL_COL.get(ma["el"], Color(0.9, 0.75, 0.43)) if String(ma["el"]) != "phys" else Color(0.9, 0.3, 0.2)
@@ -11786,6 +11922,11 @@ func _draw_boss(n: Node2D, font: Font) -> void:
 	var bc := iso(boss["p"])
 	if a4():
 		bc.y += 128.0 if mode == "" or mode == "cave" else 45.0     # 3Dの背丈に合わせて名前を下げる
+		if tp_on():
+			if ppos.distance_to(boss["p"]) > 24.0 or not _los(ppos, boss["p"]):
+				bc = Vector2(-6000, -6000)
+			else:
+				bc = v25.proj(boss["p"], 3.7) + Vector2(0, 268.0 if mode == "" or mode == "cave" else 185.0)
 	for ma in maoes:
 		_draw_dread_circle(n, ma)
 	if false:
@@ -11894,6 +12035,14 @@ class Minimap extends Control:
 			mk.call(main.boss_c, Color(1.0, 0.9, 0.4), 4.5)
 		elif not main.boss.is_empty() and main.boss["alive"]:
 			mk.call(main.boss["p"], Color(1.0, 0.6, 0.2), 4.5)
+		if main.tp_on():
+			# 完全3D：いま見ている向き
+			var y3: float = main.v25.t3.yaw
+			var fan := PackedVector2Array([ctr])
+			for q in 7:
+				var fv := Vector2.from_angle(y3 - 0.55 + 1.1 * float(q) / 6.0) * 9.0
+				fan.append(ctr + Vector2((fv.x - fv.y) * k, (fv.x + fv.y) * k * 0.5))
+			draw_colored_polygon(fan, Color(1.0, 0.95, 0.7, 0.28))
 		draw_circle(ctr, 4.5, Color(1.0, 0.1, 0.05))
 		draw_arc(ctr, 4.5, 0.0, TAU, 16, Color(1, 1, 1), 1.5)
 
@@ -12120,6 +12269,23 @@ class Hud extends Control:
 		var tx: Texture2D = main.hud_tex("skico")
 		if tx != null:
 			draw_texture_rect_region(tx, r, main.ico_sk(id), mod)
+	## 完全3Dの照準と、話しかける案内
+	func _aim_mark(vs: Vector2, font: Font) -> void:
+		var c := vs * 0.5
+		if main.v25.t3.cap:
+			var on: bool = main.hover_e >= 0
+			var col := Color(1.0, 0.35, 0.25, 0.95) if on else Color(1.0, 0.95, 0.85, 0.65)
+			for d in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
+				var g := 5.0 if on else 8.0
+				draw_line(c + d * g, c + d * (g + 8.0), Color(0, 0, 0, 0.6), 4.0)
+				draw_line(c + d * g, c + d * (g + 8.0), col, 2.0)
+			draw_circle(c, 1.8, col)
+		if not main.touch_mode and not main.tab_on():
+			var cx: Dictionary = main.tch.context()
+			if not cx.is_empty():
+				var t := "F：" + String(cx["t"])
+				draw_string_outline(font, Vector2(c.x - 200.0, c.y + 128.0), t, HORIZONTAL_ALIGNMENT_CENTER, 400.0, 20, 5, Color(0, 0, 0, 0.9))
+				draw_string(font, Vector2(c.x - 200.0, c.y + 128.0), t, HORIZONTAL_ALIGNMENT_CENTER, 400.0, 20, Color(1.0, 0.9, 0.6))
 	func dur_col(it: Dictionary) -> Color:
 		var u := float(Items.dur(it)) / 100.0
 		return Color(1.0, 0.25, 0.2) if u <= 0.2 else (Color(1.0, 0.8, 0.3) if u <= 0.5 else Color(0.62, 0.86, 0.55))
@@ -12207,6 +12373,8 @@ class Hud extends Control:
 		var vs := get_viewport_rect().size
 		var font := ThemeDB.fallback_font
 		var tab: bool = main.tab_on()
+		if main.tp_on() and not main.title_open and not main._ui_blocks():
+			_aim_mark(vs, font)
 		if (tab and main.ph.active()) or main.shared_ui():
 			main.ph.draw(self, vs, font, get_process_delta_time())
 			return
@@ -12468,7 +12636,7 @@ class Hud extends Control:
 			draw_string(font, Vector2(pr.position.x + 40.0, y + 24.0), String(r[1]), HORIZONTAL_ALIGNMENT_LEFT, 340.0, 16, Color(0.9, 0.84, 0.68))
 			var vt: String = main.set_val_text(r)
 			if String(r[2]) == "t":
-				var br := Rect2(pr.position.x + 400.0, y, 240.0, 34.0)
+				var br := Rect2(pr.position.x + 400.0, y, 240.0, 30.0)
 				var onn: bool = vt == "ON"
 				_stone(br, Color(0.14, 0.26, 0.1) if onn else Color(0.2, 0.08, 0.07), Color(0.95, 0.78, 0.4) if br.has_point(main.hover_pos) else Color(0.5, 0.38, 0.2), 2.0)
 				draw_string(font, br.position + Vector2(0, 24), vt, HORIZONTAL_ALIGNMENT_CENTER, br.size.x, 16, Color(0.7, 1.0, 0.6) if onn else Color(1.0, 0.62, 0.55))

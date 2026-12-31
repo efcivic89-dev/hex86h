@@ -197,7 +197,25 @@ const Chars = preload("res://chars3d.gd")
 const P3D := {0: "house0", 1: "house1", 2: "house2", 3: "house3", 5: "house0", 6: "house1", 7: "house2", 8: "house3", 9: "house0", 10: "house1", 12: "house2", 13: "house3",
 	210: "tomb", 212: "tomb", 209: "house1", 211: "house2", 213: "house3", 16: "stall0", 17: "stall1", 19: "banner", 15: "bonfire", 14: "statue0", 230: "statue1", 221: "stash", 214: "waypoint", 220: "hearse", 224: "tree0", 225: "tree1", 226: "tree2", 227: "grave0", 228: "grave1", 229: "grave2", 20: "lamp", 18: "cart", 222: "church", 223: "tower"}
 var props := {}
+const TP := preload("res://tp3.gd")
+var tp := false            # 完全3D（背中ごしの視点）
+var t3                     # tp3.gd
+var ceil_h := 0.0          # 天井の高さ（0 = 天井なし）
 var cyaw := 0.0
+func set_tp(on: bool) -> void:
+	if on == tp:
+		return
+	if t3 == null:
+		t3 = TP.new(self)
+	tp = on
+	key = ""
+	expl_t = 0.0
+	if on:
+		t3.enter()
+	else:
+		t3.leave()
+		sun.directional_shadow_max_distance = 78.0 if hq else 42.0
+
 var cpitch := 52.0
 var rot_drag := false
 var tr_nodes: Array = []
@@ -414,6 +432,15 @@ func set_hq(on: bool) -> void:
 func _input(ev: InputEvent) -> void:
 	if not hq or not ready_ok:
 		return
+	if tp:
+		if ev is InputEventMouseMotion and ev.device != InputEvent.DEVICE_ID_EMULATION:
+			if t3.cap:
+				t3.turn(ev.relative, 0.0034)
+			elif rot_drag:
+				t3.turn(ev.relative, 0.006)
+		elif ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_MIDDLE:
+			rot_drag = ev.pressed
+		return
 	if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_MIDDLE:
 		rot_drag = ev.pressed
 	elif ev is InputEventMouseMotion and rot_drag:
@@ -430,6 +457,8 @@ func _input(ev: InputEvent) -> void:
 
 ## 画面上の向き（その時のカメラ越しに計算された角度）を、3Dの向きに直す
 func _yaw_screen(face: float) -> float:
+	if tp:
+		return _yaw_world(face)
 	var s0 := proj(main.ppos)
 	var w := unproj(s0 + Vector2.from_angle(face) * 40.0) - unproj(s0)
 	return atan2(w.x, w.y)
@@ -629,7 +658,7 @@ func update(dt: float) -> void:
 	var sc: float = maxf(0.5, win.x / maxf(1.0, vs.x))
 	sc *= float(main.gs["res3d"]) * float(AQ_RES[aq])
 	var want := Vector2i(int(vs.x * sc), int(vs.y * sc))
-	sun.shadow_enabled = bool(main.gs["shadow"]) and not OS.has_feature("mobile") and aq < 4
+	sun.shadow_enabled = bool(main.gs["shadow"]) and not OS.has_feature("mobile") and aq < (2 if tp else 4)
 	if sub.size != want:
 		sub.size = want
 	k = vs.x / float(want.x)
@@ -638,18 +667,12 @@ func update(dt: float) -> void:
 	if foc.distance_to(main.ppos) > 14.0:
 		foc = main.ppos
 	else:
-		foc = foc.lerp(main.ppos, 1.0 - exp(-9.0 * dt))
+		foc = foc.lerp(main.ppos, 1.0 - exp(-(16.0 if tp else 9.0) * dt))
 	foc_h = lerpf(foc_h, main.terr.ground(main.ppos) if hq and main.mode == "" else 0.0, 1.0 - exp(-6.0 * dt))
-	var f3 := Vector3(foc.x, foc_h, foc.y)
-	var pit: float = cpitch if hq else PITCH
-	var az: float = deg_to_rad(45.0) + (cyaw if hq else 0.0)
-	var hdist: float = L * cos(deg_to_rad(pit))
-	var hh: float = L * sin(deg_to_rad(pit))
-	cam3.look_at_from_position(f3 + Vector3(hdist * cos(az), hh, hdist * sin(az)) + Vector3(0, 0.6, 0), f3 + Vector3(0, 0.6, 0), Vector3.UP)
-	# 1マス=BASE_PX*zoom ピクセル（論理座標）になる縦画角
-	var ppu: float = BASE_PX * zoom
-	var tanh: float = vs.y / (2.0 * L * ppu)
-	cam3.fov = rad_to_deg(2.0 * atan(tanh))
+	if tp:
+		t3.update(dt)
+	else:
+		_cam_top(vs, zoom)
 	_ensure_geo()
 	if stage == null or not hq:
 		_update_light(dt)
@@ -660,14 +683,32 @@ func update(dt: float) -> void:
 			sync_entities(dt)
 	if stage != null and hq:
 		_light4(dt)
+		if tp:
+			t3.light()
 	expl_t -= dt
 	if expl_t <= 0.0:
 		expl_t = 0.35
 		_upload_expl()
 
-func proj(p: Vector2) -> Vector2:
+## 見下ろしのカメラ
+func _cam_top(vs: Vector2, zoom: float) -> void:
+	var f3 := Vector3(foc.x, foc_h, foc.y)
+	var pit: float = cpitch if hq else PITCH
+	var az: float = deg_to_rad(45.0) + (cyaw if hq else 0.0)
+	var hdist: float = L * cos(deg_to_rad(pit))
+	var hh: float = L * sin(deg_to_rad(pit))
+	cam3.look_at_from_position(f3 + Vector3(hdist * cos(az), hh, hdist * sin(az)) + Vector3(0, 0.6, 0), f3 + Vector3(0, 0.6, 0), Vector3.UP)
+	# 1マス=BASE_PX*zoom ピクセル（論理座標）になる縦画角
+	var ppu: float = BASE_PX * zoom
+	var tanh: float = vs.y / (2.0 * L * ppu)
+	cam3.fov = rad_to_deg(2.0 * atan(tanh))
+
+func proj(p: Vector2, h: float = 0.0) -> Vector2:
 	var vs: Vector2 = main.get_viewport().get_visible_rect().size
-	var s := cam3.unproject_position(Vector3(p.x, main.terr.ground(p) if hq and main.mode == "" else 0.0, p.y)) * k
+	var p3 := Vector3(p.x, (main.terr.ground(p) if hq and main.mode == "" else 0.0) + h, p.y)
+	if tp and -(cam3.global_transform.affine_inverse() * p3).z < 0.25:
+		return Vector2(-6000, -6000)      # カメラの後ろ
+	var s := cam3.unproject_position(p3) * k
 	var z: float = main.cam.zoom.x
 	var c := vs * 0.5
 	return c + (s - c) / z
@@ -679,6 +720,9 @@ func unproj(s: Vector2) -> Vector2:
 	var scr := (c + (s - c) * z) / k
 	var o := cam3.project_ray_origin(scr)
 	var d := cam3.project_ray_normal(scr)
+	if tp and d.y > -0.03:
+		# 空や遠くを指しているときは、その方向の少し先
+		return main.ppos + Vector2(d.x, d.z).normalized() * 12.0
 	if absf(d.y) < 0.0001:
 		return main.ppos
 	if hq and main.mode == "" and main.terr.any and main.terr.hills:
@@ -691,6 +735,9 @@ func unproj(s: Vector2) -> Vector2:
 			y -= 0.12
 	var t := -o.y / d.y
 	var q := o + d * t
+	if tp:
+		var w: Vector2 = Vector2(q.x, q.z) - main.ppos
+		return main.ppos + w.limit_length(16.0)
 	return Vector2(q.x, q.z)
 
 var foc_h := 0.0
@@ -700,7 +747,7 @@ func _upload_expl() -> void:
 	var b := PackedByteArray()
 	b.resize(120 * 120)
 	for i in b.size():
-		b[i] = 255 if main.expl[i] != 0 else 0
+		b[i] = 255 if tp or main.expl[i] != 0 else 0
 	expl_img.set_data(120, 120, false, Image.FORMAT_L8, b)
 	expl_tex.update(expl_img)
 

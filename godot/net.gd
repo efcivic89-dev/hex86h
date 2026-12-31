@@ -2,8 +2,8 @@ extends Node
 ## みんなで遊ぶ（ロビー・部屋・同期）。Firebase Realtime Database を REST とイベント配信だけで使う。
 ## 部屋を作った人（ホスト）の世界に、ほかの人が入る。敵を動かすのはホストだけで、参加者は写しを見る。
 ## 部屋の形はブラウザ版と同じ（lobby/部屋, rooms/部屋/{meta,members,requests,chat,pl,dmg,ms,dd}）。
-const TAG := "【G1】"          # ブラウザ版の部屋と混ざらないための印（通信の形を変えたら数字を上げる）
-const TAGU := "【U1】"         # 裏の冒険どうし
+const TAG := "【G2】"          # ブラウザ版の部屋と混ざらないための印（通信の形を変えたら数字を上げる）
+const TAGU := "【U2】"         # 裏の冒険どうし
 const STALE := 75.0            # これ以上知らせがない部屋は、一覧に出さない
 const LOST := 25.0             # これ以上知らせがない人は、いなくなったとみなす
 const EB := 9999               # 主の番号
@@ -748,7 +748,7 @@ func _pl(u: String, v: Dictionary) -> void:
 	a["name"] = String(v.get("n", "仲間"))
 	a["lv"] = int(v.get("l", 1))
 	a["tp"] = p
-	a["face"] = float(v.get("f", 0.0))
+	a["face"] = main.face_of(main.ppos, Vector2.from_angle(float(v.get("f", 0.0))))      # 視点が違う人どうしでも合うよう、世界の角度でやりとりする
 	a["hp"] = float(v.get("h", 1))
 	a["max"] = maxf(1.0, float(v.get("mh", 1)))
 	a["dead"] = not here or int(v.get("d", 0)) == 1
@@ -806,7 +806,7 @@ func _tick(dt: float) -> void:
 	var b := "pl/%s/" % cl.uid
 	o[b + "x"] = snappedf(main.ppos.x, 0.01)
 	o[b + "y"] = snappedf(main.ppos.y, 0.01)
-	o[b + "f"] = snappedf(main.face, 0.01)
+	o[b + "f"] = snappedf(main.inv_ang(main.face), 0.01)
 	o[b + "m"] = 1 if main.moving else 0
 	o[b + "h"] = int(round(main.php))
 	o[b + "mh"] = int(main.pmaxhp)
@@ -908,7 +908,7 @@ func _mk_snap() -> String:
 	var me: Array = []
 	for m in main.mact:
 		if not m.has("remote") and not m["dead"]:
-			me.append([m["cls"], m["name"], m["lv"], int(m["p"].x * 20.0), int(m["p"].y * 20.0), int(100.0 * float(m["hp"]) / maxf(1.0, float(m["max"]))), int(float(m["face"]) * 10.0), 1 if float(m["sw"]) > 0.0 else 0])
+			me.append([m["cls"], m["name"], m["lv"], int(m["p"].x * 20.0), int(m["p"].y * 20.0), int(100.0 * float(m["hp"]) / maxf(1.0, float(m["max"]))), int(main.inv_ang(float(m["face"])) * 10.0), 1 if float(m["sw"]) > 0.0 else 0])
 	if not me.is_empty():
 		o["me"] = me
 	return JSON.stringify(o)
@@ -1084,7 +1084,7 @@ func _snap(s: Dictionary) -> void:
 		a["tp"] = mp
 		a["max"] = 100.0
 		a["hp"] = float(m[5])
-		a["face"] = float(m[6]) / 10.0
+		a["face"] = main.face_of(main.ppos, Vector2.from_angle(float(m[6]) / 10.0))
 		a["rev"] = 1.0e9
 		if int(m[7]) == 1 and float(a["sw"]) <= 0.0:
 			a["sw"] = 0.25
