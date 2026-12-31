@@ -75,23 +75,32 @@ func _err_text(res: Dictionary) -> String:
 	return "エラー: " + (m if m != "" else str(res["code"]))
 
 # ---------- ログイン ----------
-func sign_in(mail: String, pw: String, signup: bool) -> bool:
+func is_guest() -> bool:
+	return email == GUEST
+
+const GUEST := "ゲスト"
+func sign_in(mail: String, pw: String, signup: bool, guest: bool = false) -> bool:
 	if busy:
 		return false
 	busy = true
 	_set_status("通信中…")
-	var ep := "accounts:signUp" if signup else "accounts:signInWithPassword"
+	if mail == "" and not guest:
+		busy = false
+		_set_status("メールアドレスとパスワードを入力してください")
+		return false
+	var up := signup and logged_in() and is_guest()      # ゲストのデータを引きついで登録
+	var ep := "accounts:update" if up else "accounts:signUp" if signup else "accounts:signInWithPassword"
 	var res := await _req("https://identitytoolkit.googleapis.com/v1/%s?key=%s" % [ep, API_KEY], HTTPClient.METHOD_POST,
-		JSON.stringify({"email": mail, "password": pw, "returnSecureToken": true}))
+		JSON.stringify({"returnSecureToken": true} if guest else ({"idToken": token, "email": mail, "password": pw, "returnSecureToken": true} if up else {"email": mail, "password": pw, "returnSecureToken": true})))
 	if int(res["code"]) != 200:
 		busy = false
 		_set_status(_err_text(res))
 		return false
 	var d: Dictionary = res["data"]
 	uid = str(d["localId"])
-	token = str(d["idToken"])
-	refresh_tok = str(d["refreshToken"])
-	email = mail
+	token = str(d.get("idToken", token))
+	refresh_tok = str(d.get("refreshToken", refresh_tok))
+	email = GUEST if guest else mail
 	await _after_login(true)
 	busy = false
 	page = "main"
@@ -472,11 +481,14 @@ func _page_main() -> void:
 		body.add_child(_label("遊んでいる間、自動でクラウドにも保存します。PCとスマホで続きから遊べます。", 21))
 		_row([["今すぐ保存", func(): main.save_game(true), Color(0.14, 0.26, 0.1)], ["クラウドから読み込む", func(): _manual_pull(), Color(0.16, 0.26, 0.42)]])
 		_row([["みんなで遊ぶ（ほかの人の世界に入る）", open_net, Color(0.14, 0.32, 0.18)]], 78)
+		if is_guest():
+			body.add_child(_label("ゲストのままログアウトすると、クラウドのデータは取り出せなくなります。", 21, Color(1.0, 0.75, 0.55)))
+			_row([["メールアドレスで登録してデータを守る", func(): open_page("mail"), Color(0.16, 0.3, 0.55)]])
 		_row([["ログアウト", func(): sign_out(); _build(), Color(0.3, 0.12, 0.08)]])
 	else:
 		body.add_child(_label("ログインすると、セーブをクラウドに残せます。機種を変えても続きから遊べます。ログインしなくても遊べます。", 22))
 		_row([["Googleでログイン", google_login, Color(0.16, 0.3, 0.55)]], 78)
-		_row([["メールアドレスでログイン", func(): open_page("mail"), Color(0.2, 0.14, 0.08)]])
+		_row([["メールアドレスでログイン", func(): open_page("mail"), Color(0.2, 0.14, 0.08)], ["ゲストで始める", func(): sign_in("", "", true, true), Color(0.2, 0.14, 0.08)]])
 		body.add_child(lb_status)
 	_row([["前のセーブに戻す（控えから）", func(): open_page("bak"), Color(0.2, 0.14, 0.08)]])
 	le_code = _edit("コード（持っている人だけ）", false)
@@ -494,7 +506,7 @@ func _page_main() -> void:
 func _page_mail() -> void:
 	le_mail = _edit("メールアドレス", false)
 	le_mail.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_EMAIL_ADDRESS
-	le_mail.text = email
+	le_mail.text = "" if is_guest() else email
 	body.add_child(le_mail)
 	le_pw = _edit("パスワード（6文字以上）", true)
 	le_pw.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_PASSWORD

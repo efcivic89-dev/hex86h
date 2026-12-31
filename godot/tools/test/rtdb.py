@@ -52,6 +52,9 @@ class H(BaseHTTPRequestHandler):
         s.ans({"name":k})
     def do_PATCH(s):
         v=s.body(); p=s.path_()
+        if p.startswith('market/listings/') and 'sold' in v:
+            c=get(p)
+            if not c or 'sold' in c: return s.ans({'error':'Permission denied'},401)
         with L:
             for k,x in v.items(): put(p+'/'+k,x)
             for k in v: note(p+'/'+k)
@@ -69,9 +72,11 @@ class H(BaseHTTPRequestHandler):
             q=U.parse_qs(s.path.split('?')[1] if '?' in s.path else '')
             with L: v=get(p)
             if 'orderBy' in q and isinstance(v,dict):
-                assert q['orderBy'][0]=='"$key"',q
-                ks=sorted(v)
-                if 'startAfter' in q: a=json.loads(q['startAfter'][0]); ks=[k for k in ks if k>a]
+                o=json.loads(q['orderBy'][0]); val=(lambda k:k) if o=='$key' else (lambda k:(v[k] or {}).get(o))
+                assert o in ('$key','at','sold','level'),q
+                ks=sorted(v,key=lambda k:(val(k) is not None,str(type(val(k))),val(k) if val(k) is not None else 0,k))
+                if 'equalTo' in q: ks=[k for k in ks if val(k)==json.loads(q['equalTo'][0])]
+                if 'startAfter' in q: a=json.loads(q['startAfter'][0]); ks=[k for k in ks if val(k)>a]
                 if 'limitToLast' in q: ks=ks[-int(q['limitToLast'][0]):]
                 if 'limitToFirst' in q: ks=ks[:int(q['limitToFirst'][0])]
                 v={k:v[k] for k in ks} or None
@@ -88,5 +93,6 @@ class H(BaseHTTPRequestHandler):
                 b=t.encode(); ST['down']+=len(b); s.wfile.write(b'%x\r\n'%len(b)+b+b'\r\n'); s.wfile.flush()
         except Exception: pass
         S.remove((p,q)); s.close_connection=True
+T['quests']={'q1':{'name':'骨の海','desc':'みんなで敵を倒す','metric':'kill','goal':30,'min':5,'gold':500,'title':'骨拾い','order':1},'q2':{'name':'次','desc':'主を倒す','metric':'boss','goal':3,'min':1,'gold':900,'title':'主狩り','order':2,'after':['q1']}}
 LAT=0.04;REDIR=False
 ThreadingHTTPServer(('127.0.0.1',8099),H).serve_forever()

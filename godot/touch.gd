@@ -9,7 +9,7 @@ const POT_R := 38.0
 const DEAD := 16.0        # これ以上動いたら「なぞった」とみなす
 const AIM_MIN := 24.0     # 技ボタンをこれ以上引っぱると狙いになる
 const STICK_R := 84.0
-const KIND_T := {"elder": "話す", "shop": "店を開く", "heal": "回復してもらう"}
+const KIND_T := {"elder": "話す", "shop": "店を開く", "heal": "回復してもらう", "smith": "鍛冶屋を開く", "trader": "取引所を開く", "villager": "話す", "guard": "話す（地図を買う）", "coach": "馬車に乗る"}
 
 var main
 var fg := {}               # 指番号 → {role, o, p, t, ...}
@@ -94,6 +94,7 @@ func close_all() -> void:
 	main.inv_open = false
 	main.shop_open = false
 	main.stash_open = false
+	main.page = ""
 
 # ---------- 指の入力 ----------
 func input(ev: InputEvent) -> void:
@@ -117,6 +118,14 @@ func _down(id: int, p: Vector2) -> void:
 		if (k < 2 or int(main.pots[main.POT_T[k]]) > 0) and p.distance_to(pot_c(k)) <= POT_R + 6.0:
 			main.drink_pot(main.POT_T[k])
 			f["pot"] = k
+			return
+	if main.minimap != null and main.mm_press(p):
+		f["role"] = "map"
+		return
+	var sb: Array = main.chs.btns()
+	for k in sb.size():
+		if main.sc_btn(k).has_point(p):
+			sb[k][1].call()
 			return
 	if main.talk.hit(p):
 		f["role"] = "chat"        # なぞるとさかのぼる、すぐ離せば押す
@@ -195,6 +204,9 @@ func _drag(id: int, p: Vector2) -> void:
 				var lp: Vector2 = f.get("mv", p)
 				f["mv"] = p
 				main.v25.t3.turn(p - lp, 0.0052)
+		"map":
+			if main.mm_drag:
+				main.mm_slide(p)
 		"chat":
 			main.talk.wheel(f["o"], (p.y - float(f.get("cy", f["o"].y))) / 24.0)
 			f["cy"] = p.y
@@ -209,9 +221,9 @@ func _drag(id: int, p: Vector2) -> void:
 				var dv: Vector2 = Vector2(a[1]) - Vector2(a[0])
 				var nd := maxf(20.0, dv.length())
 				if main.tp_on():
-					main.v25.t3.zoom(pin_d / nd)
+					main.view_zoom(pin_d / nd)
 				else:
-					main.zoom_to = clampf(main.zoom_to * nd / pin_d, 0.95, 2.1)
+					main.view_zoom(pin_d / nd)
 				pin_d = nd
 				var da := angle_difference(pin_a, dv.angle())
 				# 指番号の並びが変わっても、半回転とは数えない
@@ -219,6 +231,7 @@ func _drag(id: int, p: Vector2) -> void:
 					pin_rot += da
 					if absf(pin_rot) > 0.2 and main.v25 != null and main.v25.hq and not main.tp_on():
 						main.v25.cyaw += da
+						main.keep_t = 0.8
 				pin_a = dv.angle()
 
 func _up(id: int, p: Vector2, canceled: bool) -> void:
@@ -226,6 +239,7 @@ func _up(id: int, p: Vector2, canceled: bool) -> void:
 		return
 	var f: Dictionary = fg[id]
 	fg.erase(id)
+	main.mm_drag = false
 	match String(f["role"]):
 		"stick":
 			main.stick_id = -1

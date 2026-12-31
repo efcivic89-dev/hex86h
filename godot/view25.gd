@@ -207,6 +207,7 @@ func set_tp(on: bool) -> void:
 		return
 	if t3 == null:
 		t3 = TP.new(self)
+		t3.dist = clampf(float(main.gs.get("tpd", 5.4)), 0.9, 11.0)
 	tp = on
 	key = ""
 	expl_t = 0.0
@@ -445,6 +446,7 @@ func _input(ev: InputEvent) -> void:
 	elif ev is InputEventMouseMotion and rot_drag:
 		cyaw += -ev.relative.x * 0.008
 		cpitch = clampf(cpitch + ev.relative.y * 0.18, 28.0, 80.0)
+		main.keep_t = 0.8
 	elif ev is InputEventKey and ev.pressed:
 		if ev.keycode == KEY_BRACKETLEFT:
 			cyaw += 0.2
@@ -453,6 +455,7 @@ func _input(ev: InputEvent) -> void:
 		elif ev.keycode == KEY_HOME:
 			cyaw = 0.0
 			cpitch = 52.0
+			main.keep_t = 0.8
 
 ## 画面上の向き（その時のカメラ越しに計算された角度）を、3Dの向きに直す
 func _yaw_screen(face: float) -> float:

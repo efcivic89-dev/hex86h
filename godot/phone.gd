@@ -63,6 +63,8 @@ func key() -> String:
 		return "smith"
 	if main.ura_open:
 		return "ura"
+	if main.page != "":
+		return "w_" + main.page
 	if main.help_open:
 		return "help"
 	if main.title_open:
@@ -87,6 +89,9 @@ func active() -> bool:
 	return key() != ""
 
 func close() -> void:
+	if main.page != "" and not main.smith_open and not main.ura_open:
+		main.wu.close()
+		return
 	match key():
 		"smith":
 			main.smith_open = false
@@ -273,10 +278,14 @@ func draw(hh: Control, vs: Vector2, f: Font, dt: float) -> void:
 	if k == "":
 		return
 	bg()
-	call("_s_" + k)
+	if k.begins_with("w_"):
+		main.wu.h = h
+		main.wu.call("_s_" + k.substr(2))
+	else:
+		call("_s_" + k)
 	for rk in regs:
 		bar(rk)
-	if k in ["set", "pause", "help", "pick", "ura", "smith"]:
+	if k in ["set", "pause", "help", "pick", "ura", "smith"] or k.begins_with("w_"):
 		main.msg_t = maxf(0.0, main.msg_t - dt)     # 止まっている画面でも、お知らせは消えていく
 	# お知らせ（金貨が足りない、など）
 	if main.msg_t > 0.0 and k != "title":
@@ -296,7 +305,7 @@ func _s_title() -> void:
 	if main.ura_n >= 3:
 		T("あと%d回…" % (7 - main.ura_n), 0, H * 0.34 + 180.0, tw, 24, Color(0.9, 0.3, 0.25), 1)
 	var ur: Dictionary = main.title_ur
-	var nb := 6.0 if ur.is_empty() else 7.0
+	var nb := 7.0 if ur.is_empty() else 8.0
 	var bh := minf(84.0, (H - 40.0) / nb - 12.0)
 	var y := (H - (bh + 12.0) * nb) * 0.5
 	var has: bool = not sv.is_empty()
@@ -307,8 +316,9 @@ func _s_title() -> void:
 	B("みんなで遊ぶ（ほかの人の世界に入る）", x, y + (bh + 12.0) * 3.0, bw, bh, open_net, Color(0.14, 0.32, 0.18), 27)
 	B("設定", x, y + (bh + 12.0) * 4.0, bw, bh, func(): main.set_open = true, Color(0.16, 0.12, 0.08), 27)
 	B("操作方法", x, y + (bh + 12.0) * 5.0, bw, bh, func(): main.help_open = true, Color(0.16, 0.12, 0.08), 27)
+	B("キャラクター・取引所・記録", x, y + (bh + 12.0) * 6.0, bw, bh, func(): main.wu.open("hub"), Color(0.30, 0.20, 0.08), 27)
 	if not ur.is_empty():
-		B("裏の冒険　%s Lv%d・第%d層" % [String(main.Heroes.CLASSES[ur["cls"]]["name"]), int(ur["lvl"]), int(ur["floor"])], x, y + (bh + 12.0) * 6.0, bw, bh, func(): main.title_go(true), Color(0.34, 0.07, 0.2), 27)
+		B("裏の冒険　%s Lv%d・第%d層" % [String(main.Heroes.CLASSES[ur["cls"]]["name"]), int(ur["lvl"]), int(ur["floor"])], x, y + (bh + 12.0) * 7.0, bw, bh, func(): main.title_go(true), Color(0.34, 0.07, 0.2), 27)
 
 func open_net() -> void:
 	if main.cloud != null:
@@ -386,7 +396,7 @@ func _s_pause() -> void:
 		["ペット・自動設定", _go.bind("acfg"), DARK], ["切符を使う（%d枚）" % main.tickets, func(): main.pause_open = false; main.use_ticket(), DARK],
 		["ログイン・クラウド", open_cloud, Color(0.14, 0.24, 0.42)], ["設定", func(): main.set_open = true, DARK],
 		["みんなで遊ぶ" + ("（%d人）" % main.net.members().size() if main.net != null and main.net.rid != "" else ""), open_net, Color(0.14, 0.32, 0.18)],
-		["操作方法", func(): main.help_open = true, DARK], ["物語を見返す", func(): main.pause_open = false; main.story.open_book(), Color(0.30, 0.20, 0.08)], ["セーブしてタイトルへ", _to_title, Color(0.3, 0.12, 0.08)]]
+		["操作方法", func(): main.help_open = true, DARK], ["取引所・記録など", func(): main.pause_open = false; main.wu.open("hub"), Color(0.36, 0.23, 0.08)], ["物語を見返す", func(): main.pause_open = false; main.story.open_book(), Color(0.30, 0.20, 0.08)], ["セーブしてタイトルへ", _to_title, Color(0.3, 0.12, 0.08)]]
 	if main.ura:
 		it.append(["裏技メニュー", func(): main.pause_open = false; main.ura_open = true, Color(0.34, 0.07, 0.2)])
 	var cols := 3
@@ -493,7 +503,7 @@ func detail(it, acts: Array, note: String) -> void:
 	var bot := H - 16.0 - float(acts.size()) * 72.0
 	var ls: Array = main.Items.lines(it)
 	var pk := String(pick.get("k", ""))
-	var gt: String = main.gain_text(it) if not (pk in ["eq", "me", "mb"]) else ""
+	var gt: String = main.gain_text(it) if not (pk in ["eq", "me", "mb", "trm"]) else ""
 	if gt != "":
 		ls.push_front(gt)
 	var cur = null
@@ -602,7 +612,8 @@ func _s_inv() -> void:
 		grid("bag", main.bag, "bag", top)
 		_cover(TOP, top)
 		B("弱い物を売って整理", 14, TOP + 8.0, gw2 * 0.5 - 6.0, 62, func(): main.bag_tidy(false); pick = {}, DARK, 23)
-		B("並べかえ", 14.0 + gw2 * 0.5, TOP + 8.0, gw2 * 0.5 - 6.0, 62, func(): main.bag_sort(main.bag); pick = {}, DARK, 23)
+		B("まとめて選ぶ", 14.0 + gw2 * 0.75, TOP + 8.0, gw2 * 0.25 - 6.0, 62, func(): main.wu.open("bagm"), DARK, 20)
+		B("並べかえ", 14.0 + gw2 * 0.5, TOP + 8.0, gw2 * 0.25 - 6.0, 62, func(): main.bag_sort(main.bag); pick = {}, DARK, 23)
 		var it = _bag_item()
 		var ac: Array = []
 		if it != null:

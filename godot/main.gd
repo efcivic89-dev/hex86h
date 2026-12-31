@@ -248,10 +248,10 @@ var boss := {}
 var pause_open := false   # 一時停止（Esc）
 var help_open := false    # 操作方法（H）
 var chests_n := 0         # 開けた宝箱の数（クエスト用）
-const HELP_T := [["左側をなぞる", "移動（指を置いた所がスティックになる）"], ["地面をタップ", "そこまで歩く。押したままなら、指についていく"], ["敵をタップ", "近づいて、倒すまで攻撃"], ["右下の大きいボタン", "いちばん近い敵を攻撃。押したままで連続"],
+const HELP_T := [["2本の指でつまむ", "引く・寄る（距離は保存される）"], ["右上の地図", "下のゲージで縮尺を変える"], ["左側をなぞる", "移動（指を置いた所がスティックになる）"], ["地面をタップ", "そこまで歩く。押したままなら、指についていく"], ["敵をタップ", "近づいて、倒すまで攻撃"], ["右下の大きいボタン", "いちばん近い敵を攻撃。押したままで連続"],
 	["技のボタン", "タップ＝近い敵へ、押したまま＝連発、引っぱって離す＝狙った所へ"], ["2本の指", "広げる・せばめる＝拡大縮小、ひねる＝視点の回転"], ["完全3D", "設定の「画面」→「表示モード」で切替。左下の輪で移動。ほかの場所を押したまま指を動かすと、その方向へ向きが変わる。2本の指で寄る・引く"], ["村人・倉庫・ワープ", "近づくと画面の下に出るボタンを押す"],
 	["持ち物・店", "品物をタップ＝説明。下のボタンで装備・売る・捨てる（もう一度タップでも可）"], ["能力・技", "技をタップして「ボタンに置く」と、1番目のボタンに入る"], ["閉じる", "右上の×、または画面の外をタップ"], ["メニュー", "傭兵・自動設定・切符・一時停止・設定"]]
-const HELP := [["左クリック", "移動（壁は自動でよける）／ 敵を攻撃 ／ 村人・倉庫を使う（長押しで続ける）"], ["右クリック ／ E", "技を使う（長押しで連発。敵の体のどこを指しても狙える）"], ["W A S D ／ 矢印", "移動。動きながら左クリックで攻撃（設定で矢印だけにもできる）"], ["Shift＋左クリック", "その場で攻撃"], ["ホイール ／ 中ボタン", "ホイールで拡大縮小、中ボタンを押しながら動かすと視点を回転（Homeで戻す）"],
+const HELP := [["左クリック", "移動（壁は自動でよける）／ 敵を攻撃 ／ 村人・倉庫を使う（長押しで続ける）"], ["右クリック ／ E", "技を使う（長押しで連発。敵の体のどこを指しても狙える）"], ["W A S D ／ 矢印", "移動。動きながら左クリックで攻撃（設定で矢印だけにもできる）"], ["Shift＋左クリック", "その場で攻撃"], ["ホイール ／ 中ボタン", "引く・寄る（距離は保存）。中ボタンを押しながら動かすと回転（Homeで戻す）"], ["Tab ／ 地図のゲージ", "地図を 小→大→しまう。下のゲージか、地図の上でホイールすると縮尺が変わる"], ["J ／ K", "共同クエスト ／ 取引所・記録・キャラクター・突撃"], ["Z ／ B", "寝返った味方を捜索に出す ／ 見つけた主のもとへ"],
 	["F1〜F7", "技を右ボタンに登録（能力・技の画面で行をクリックしても同じ）"], ["1〜4 ／ Q", "ベルトのポーション（1生命・2マナ・3活力・4大生命。Q=生命）"],
 	["I ／ C", "持ち物 ／ 能力・技"], ["X", "武器セットの切替（持ち物で Shift+クリックで予備に装備）"], ["T", "タウンポータルの巻物を使う"], ["5〜8", "精霊の品を使う（SLチケット・霊馬の手綱・妖精の粉・剣霊の護符）"], ["G", "切符を使う（牛の牧場）"],
 	["V", "見下ろし ⇔ 完全3D（右ボタンを押しながら動かすと、向きが変わる）"], ["完全3Dのとき", "左クリック＝その場所へ歩く・攻撃 ／ 右を短く押す＝技 ／ F＝話す・使う ／ ホイール＝寄る・引く"], ["Enter", "チャットに書く（Tabで送り先を変更。名前を押すと直接話せる）"], ["Esc", "画面を閉じる ／ 一時停止"], ["H", "この操作方法"], ["F9", "FPS などの表示"]]
@@ -568,6 +568,17 @@ const Dread = preload("res://dread.gd")
 const Nav = preload("res://nav.gd")
 var nv
 const Net = preload("res://net.gd")
+const Wu = preload("res://wu.gd")
+const Rush = preload("res://rush.gd")
+const Chaos = preload("res://chaos.gd")
+var wu                       # みんなとつながる画面・村の人との話
+var rush                     # 突撃
+var chs = Chaos.new(self)
+var page := ""               # wu.gd の、開いている画面
+var maps := {}               # 買った地図 {"難易度:階": true}
+var map_ex := PackedByteArray()   # 捜索隊が調べた場所
+var cid := ""                # このキャラクターの番号
+var mm_big := 0              # 地図 0=小 1=大 2=しまう
 var net = null             # みんなで遊ぶ
 func is_guest() -> bool:
 	return net != null and net.live_on and net.role == "guest"
@@ -618,8 +629,8 @@ var shop_stock: Array = []
 var wobjs: Array = []  # 宝箱・祠
 var obj_cache := {}
 const OBJ_ANCH := {"chest0": Vector2(16, 27), "chest1": Vector2(28, 46), "merchant": Vector2(28, 67), "shrine_hp": Vector2(34, 66), "shrine_mp": Vector2(34, 66), "shrine_haste": Vector2(34, 66), "shrine_power": Vector2(34, 66), "shrine_guard": Vector2(34, 66), "shrine_fortune": Vector2(34, 66), "shrine_used": Vector2(24, 64)}
-const SHRINE_T := ["hp", "mp", "haste", "power", "guard", "fortune"]
-const SHRINE_N := {"hp": "生命の祠", "mp": "魔力の祠", "haste": "疾風の祠", "power": "剛力の祠", "guard": "守護の祠", "fortune": "財宝の祠"}
+const SHRINE_T := ["hp", "mp", "haste", "power", "guard", "fortune", "undead"]
+const SHRINE_N := {"hp": "生命の祠", "mp": "魔力の祠", "haste": "疾風の祠", "power": "剛力の祠", "guard": "守護の祠", "fortune": "財宝の祠", "undead": "死者の祠"}
 var bonus_ene := 0
 var pxp := 0.0
 var stat_pts := 0
@@ -660,13 +671,13 @@ var set_open := false
 var set_tab := 0
 const SET_PATH := "user://settings.json"
 var gs := {"vmode": 2, "look": 1.0, "looki": false, "bright": 1.0, "dark": 1.0, "bloom": 1.0, "shadow": true, "res3d": 1.0, "autoq": true, "shake": 1.0, "fps": 0,
-	"keymv": 1, "gsv": 2, "tab": 0, "uis": 1.0, "tsk": {}, "dmgin": 1.0, "ehp": 1.0, "xpm": 1.0, "tod": true, "ghost": true, "vol": 1.0, "musv": 1.0, "sfxv": 1.0, "scare": true, "fear": 2, "chatop": 0.5, "mute": false}
+	"keymv": 1, "gsv": 2, "tab": 0, "uis": 1.0, "tsk": {}, "dmgin": 1.0, "ehp": 1.0, "xpm": 1.0, "mnum": 1.0, "mmz": 2.4, "zoom": 0.0, "cy": 0.0, "cp": 52.0, "tpd": 5.4, "tod": true, "ghost": true, "vol": 1.0, "musv": 1.0, "sfxv": 1.0, "scare": true, "fear": 2, "chatop": 0.5, "mute": false}
 const SET_TABS := ["画面", "ゲーム", "音"]
 # [キー, 表示名, 種類(t=ON/OFF n=数値 c=選択), 最小, 最大, 刻み]
 const SET_R := [
 	[["vmode", "表示モード", "c", [0, 1, 2, 3], ["通常（2D）", "2.5D（試験）", "見下ろし3D", "完全3D"]], ["look", "見回す速さ（完全3D）", "n", 0.3, 2.5, 0.1], ["looki", "見回しの上下を逆に", "t"], ["bright", "明るさ", "n", 0.6, 1.6, 0.1], ["dark", "闇の濃さ", "n", 0.4, 1.3, 0.1], ["bloom", "光のにじみ", "n", 0.0, 2.0, 0.25],
 	["shadow", "影", "t"], ["res3d", "描画の細かさ", "n", 0.5, 1.0, 0.25], ["autoq", "重いとき自動で軽くする", "t"], ["shake", "画面の揺れ", "n", 0.0, 1.5, 0.25], ["fps", "フレーム上限", "c", [0, 30, 60, 120, 144]], ["full", "全画面", "t"]],
-	[["tab", "タブレットモード", "c", [0, 1, 2], ["自動（指で触れたら）", "いつもON", "使わない"]], ["keymv", "キーでの移動", "c", [0, 1], ["矢印キーだけ", "WASD と 矢印"]], ["dmgin", "受けるダメージ", "n", 0.5, 2.0, 0.25], ["ehp", "敵の体力", "n", 0.5, 3.0, 0.25], ["xpm", "経験値", "n", 0.5, 3.0, 0.25], ["tod", "昼夜の変化", "t"], ["ghost", "夜の亡霊", "t"], ["scare", "びっくり演出（顔の大写し）", "t"], ["fear", "怖い演出の多さ", "c", [0, 1, 2], ["控えめ", "ふつう", "とても怖い"]], ["chatop", "チャット窓の濃さ", "n", 0.0, 1.0, 0.1]],
+	[["tab", "タブレットモード", "c", [0, 1, 2], ["自動（指で触れたら）", "いつもON", "使わない"]], ["keymv", "キーでの移動", "c", [0, 1], ["矢印キーだけ", "WASD と 矢印"]], ["dmgin", "受けるダメージ", "n", 0.5, 2.0, 0.25], ["ehp", "敵の体力", "n", 0.5, 3.0, 0.25], ["xpm", "経験値", "n", 0.5, 3.0, 0.25], ["mnum", "敵の数（次の階から）", "n", 0.5, 2.0, 0.25], ["tod", "昼夜の変化", "t"], ["ghost", "夜の亡霊", "t"], ["scare", "びっくり演出（顔の大写し）", "t"], ["fear", "怖い演出の多さ", "c", [0, 1, 2], ["控えめ", "ふつう", "とても怖い"]], ["chatop", "チャット窓の濃さ", "n", 0.0, 1.0, 0.1]],
 	[["vol", "全体の音量", "n", 0.0, 1.0, 0.1], ["musv", "音楽の大きさ", "n", 0.0, 1.5, 0.1], ["sfxv", "効果音の大きさ", "n", 0.0, 1.5, 0.1], ["mute", "ミュート", "t"]]]
 
 func _gs_load() -> void:
@@ -680,6 +691,7 @@ func _gs_load() -> void:
 				# PC版は最高画質(3D)を標準にした。古い設定は一度だけ切り替える
 				gs["vmode"] = 2
 				gs["gsv"] = 2
+	_view_load()
 	_gs_apply()
 
 func _gs_save() -> void:
@@ -735,7 +747,7 @@ func set_val_text(r: Array) -> String:
 			if r.size() > 4:
 				return String((r[4] as Array)[maxi(0, (r[3] as Array).find(int(v)))])
 			return "上限なし" if int(v) == 0 else "%d" % int(v)
-	if k == "ehp" or k == "dmgin" or k == "xpm":
+	if k in ["ehp", "dmgin", "xpm", "mnum"]:
 		return "x%.2f" % float(v)
 	return "%d%%" % int(round(float(v) * 100.0))
 
@@ -826,6 +838,7 @@ func walkable(x: float, y: float) -> bool:
 	return map[iy * MW + ix] == 1 and not blk.has(iy * MW + ix)
 
 func _ready() -> void:
+	ThemeDB.fallback_font.set_cache_capacity(1500, 400)     # 文字の組みを覚えておく数。少ないと毎こま組み直しになって重い
 	terr = Terrain.new(self)
 	nv = Nav.new(self)
 	evc = EvCard.new(self)
@@ -928,6 +941,12 @@ func _ready() -> void:
 	talk = Talk.new()
 	add_child(talk)
 	talk.setup(self)
+	wu = Wu.new()
+	add_child(wu)
+	wu.setup(self)
+	rush = Rush.new()
+	add_child(rush)
+	rush.setup(self)
 	snd = Snd.new()
 	add_child(snd)
 	var dl := CanvasLayer.new()
@@ -1029,6 +1048,10 @@ func _ready() -> void:
 			evi[ek] = int(sv.get("evi", {}).get(ek, 0))
 		merc_on = (sv.get("mc", []) as Array).duplicate()
 		merc_gear = (sv.get("mg", {}) as Dictionary).duplicate(true)
+		maps = (sv.get("mp", {}) as Dictionary).duplicate()
+		cid = String(sv.get("cid", ""))
+		if cid == "":
+			cid = wu.ro_new()
 		for ack in (sv.get("ac", {}) as Dictionary):
 			acfg[ack] = sv["ac"][ack]
 		stash = sv.get("stash", [])
@@ -1295,7 +1318,11 @@ func _spawn_npcs() -> void:
 		{"p": c + Vector2(-1.4, -5.8), "name": "行商人ハルド", "kind": "shop", "col": Color(0.5, 0.7, 1.0)},
 		{"p": c + Vector2(3.6, 0.8), "name": "癒し手", "kind": "heal", "col": Color(0.6, 1.0, 0.7)},
 		{"p": c + Vector2(-7.2, -1.0), "name": "倉庫", "kind": "stash", "col": Color(0.8, 0.6, 0.35)},
-		{"p": c + SMITH_AT + Vector2(-0.62, 0.72), "name": "鍛冶屋ドルガン", "kind": "smith", "col": Color(1.0, 0.62, 0.3)}
+		{"p": c + SMITH_AT + Vector2(-0.62, 0.72), "name": "鍛冶屋ドルガン", "kind": "smith", "col": Color(1.0, 0.62, 0.3)},
+		{"p": c + Vector2(-4.8, -9.7), "name": "取引職人 ガルド", "kind": "trader", "col": Color(1.0, 0.84, 0.45)},
+		{"p": c + Vector2(8.0, -7.1), "name": "旅の商人 トーマ", "kind": "villager", "col": Color(0.6, 1.0, 0.7)},
+		{"p": c + Vector2(4.8, -3.6), "name": "見張り ガイル", "kind": "guard", "col": Color(0.6, 1.0, 0.7)},
+		{"p": c + Vector2(13.2, -1.2), "name": "悪魔の馬車", "kind": "coach", "col": Color(1.0, 0.54, 0.4)}
 	]
 	vil_objs.clear()
 	vil_lights.clear()
@@ -1690,6 +1717,7 @@ func boss_hurt(d: float) -> void:
 			blackout_t = 1.4
 			msg_text = "闇が晴れていく…"
 		kills += 1
+		wu.cq_kill(true, false)
 		gain_xp(round((8.0 + float(area_lvl + 2) * 4.0) * 12.0))
 		_drop_misc(boss["p"], true, false)
 		stairs_on = true
@@ -3183,7 +3211,7 @@ func save_game(force_cloud: bool = false) -> void:
 	if title_open and (title_ur if ura else title_sv).is_empty():
 		return      # まだ始めていないのに、空のセーブを作らない
 	var t := int(Time.get_unix_time_from_system())
-	var d := {"floor": int(net.home.get("floor", 1)) if is_guest() else floor_no, "diff": int(net.home.get("diff", 0)) if is_guest() else diff, "cls": cls, "sex": sex, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills, "tk": tickets, "lvl": plvl, "xp": pxp, "gold": gold, "pots": pots, "bv": bonus_vit, "be": bonus_ene, "bs": bonus_str, "bd": bonus_dex, "skl": sk_lv, "wps": wps, "sp": stat_pts, "kp": skill_pts, "alt": alt, "sw": sw, "chn": chests_n, "st": story.seen if story != null else {}, "evi": evi, "mc": merc_on, "mg": merc_gear, "ac": acfg, "stash": stash, "sold": sold, "t": t}
+	var d := {"floor": int(net.home.get("floor", 1)) if is_guest() else floor_no, "diff": int(net.home.get("diff", 0)) if is_guest() else diff, "cls": cls, "sex": sex, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills, "tk": tickets, "lvl": plvl, "xp": pxp, "gold": gold, "pots": pots, "bv": bonus_vit, "be": bonus_ene, "bs": bonus_str, "bd": bonus_dex, "skl": sk_lv, "wps": wps, "sp": stat_pts, "kp": skill_pts, "alt": alt, "sw": sw, "chn": chests_n, "st": story.seen if story != null else {}, "evi": evi, "mc": merc_on, "mg": merc_gear, "mp": maps, "cid": cid, "ac": acfg, "stash": stash, "sold": sold, "t": t}
 	if ura:
 		d["gm"] = gm
 	var txt := var_to_str(d)
@@ -3442,6 +3470,10 @@ func apply_save(sv: Dictionary) -> void:
 		evi[ek] = int(sv.get("evi", {}).get(ek, 0))
 	merc_on = (sv.get("mc", []) as Array).duplicate()
 	merc_gear = (sv.get("mg", {}) as Dictionary).duplicate(true)
+	maps = (sv.get("mp", {}) as Dictionary).duplicate()
+	cid = String(sv.get("cid", ""))
+	if cid == "":
+		cid = wu.ro_new()
 	for ack in (sv.get("ac", {}) as Dictionary):
 		acfg[ack] = sv["ac"][ack]
 	stash = sv.get("stash", [])
@@ -4357,6 +4389,10 @@ func _update_wobjs() -> void:
 			elif ty == "mp":
 				pmp = pmaxmp
 				msg_text = "魔力の祠：マナが満ちた"
+			elif ty == "undead":
+				for k in 3:
+					_add_ally("archer" if k == 2 else "skeleton", o["p"] + Vector2.from_angle(float(k) * 2.1) * 1.5, 90.0, 1.2, 1.0, "亡者の護衛")
+				msg_text = "死者の祠：亡者の護衛が目覚めた"
 			elif ty == "fortune":
 				for k in 4:
 					loot.append({"p": o["p"] + Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0)), "kind": "gold", "amt": int(round(rng.randf_range(20.0, 50.0) * (1.0 + float(area_lvl) * 0.5)))})
@@ -4390,7 +4426,7 @@ func _draw_wobjs(n: Node2D, behind: bool) -> void:
 			n.draw_string_outline(cf, top_of(wp, 2.6, 78.0) + Vector2(-40, 0), "洞窟", HORIZONTAL_ALIGNMENT_CENTER, 80, 12, 3, Color(0, 0, 0, 0.85))
 			n.draw_string(cf, top_of(wp, 2.6, 78.0) + Vector2(-40, 0), "洞窟", HORIZONTAL_ALIGNMENT_CENTER, 80, 12, Color(0.7, 0.62, 1.0))
 			continue
-		var key := ("chest1" if o["open"] else "chest0") if o["kind"] == "chest" else ("shrine_used" if o["used"] else "shrine_" + String(o["type"]))
+		var key := ("chest1" if o["open"] else "chest0") if o["kind"] == "chest" else ("shrine_used" if o["used"] else "shrine_" + String(o["type"]).replace("undead", "mp"))
 		if a4():
 			continue
 		var tx := obj_tex(key)
@@ -4409,6 +4445,32 @@ func _draw_wobjs(n: Node2D, behind: bool) -> void:
 			n.draw_string(fnt, top_of(npcs[1]["p"], 2.1, 76.0) + Vector2(-nw * 0.5, 0), "行商人ハルド", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.5, 0.8, 1.0))
 
 ## 売値（ブラウザ版 sellPrice）。買値はその4倍
+const NPC_T := {"elder": "依頼", "shop": "売り買い", "heal": "回復", "stash": "倉庫", "smith": "鍛冶屋", "trader": "取引所", "villager": "うわさ話", "guard": "地図", "coach": "主のもとへ"}
+## 村で話せる人の頭の上の印
+func _npc_marks(n: Node2D) -> void:
+	if mode != "" or npcs.is_empty() or ppos.distance_to(village_c) > 30.0:
+		return
+	var f := ThemeDB.fallback_font
+	for o in npcs:
+		var d: float = ppos.distance_to(o["p"])
+		if d > (13.0 if tp_on() else 26.0):
+			continue
+		var k: String = NPC_T.get(o["kind"], "")
+		var hot: bool = o["kind"] == "elder" and _qst_mark()
+		var w := f.get_string_size(k, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 16.0
+		var c := top_of(o["p"], 2.6 if o["kind"] != "coach" else 2.4, 104.0 if o["kind"] != "coach" else 96.0) + Vector2(0, -16.0 + sin(t_total * 2.2 + float(o["p"].x)) * 2.0)
+		if c.x < -5000.0:
+			continue
+		var r := Rect2(c + Vector2(-w * 0.5, -20.0), Vector2(w, 18.0))
+		var col := Color(1.0, 0.85, 0.35) if hot or d < 3.2 else Color(0.86, 0.74, 0.52)
+		n.draw_rect(r, Color(0.05, 0.03, 0.025, 0.88))
+		n.draw_rect(r, Color(col.r, col.g, col.b, 0.9), false, 1.4)
+		n.draw_colored_polygon(PackedVector2Array([c + Vector2(-5, -2), c + Vector2(5, -2), c + Vector2(0, 5)]), Color(col.r, col.g, col.b, 0.9))
+		n.draw_string(f, r.position + Vector2(0, 14), k + (" ！" if hot else ""), HORIZONTAL_ALIGNMENT_CENTER, w, 13, col)
+
+func _qst_mark() -> bool:
+	return not bool(_qst().get("acc", false))
+
 func sell_price(it: Dictionary) -> int:
 	var rm := {"normal": 0.6, "magic": 2.0, "rare": 5.0, "unique": 60.0, "set": 25.0, "elite": 120.0, "class": 14.0}
 	return maxi(1, int(round((4.0 + float(it.get("ilvl", 1)) * 2.2) * float(rm.get(it.get("rar", "normal"), 0.6)) * (1.0 + float(it.get("mods", {}).size()) * 0.2))))
@@ -4544,8 +4606,16 @@ func _floor_major() -> void:
 func ham_btn() -> Rect2:
 	return Rect2(14.0, 44.0, 46.0, 34.0)
 
+func hub_btn() -> Rect2:
+	return _mrect(7 if ura else 6)
+
+## 寝返った味方の「捜索」「主のもとへ」
+func sc_btn(k: int) -> Rect2:
+	var vs := get_viewport().get_visible_rect().size
+	return Rect2(vs.x - (330.0 if tab_on() else 230.0) - ph.inr, (vs.y - 330.0 if tab_on() else 470.0) + float(k) * (60.0 if tab_on() else 36.0), 316.0 if tab_on() else 216.0, 52.0 if tab_on() else 30.0)
+
 func menu_panel() -> Rect2:
-	return Rect2(14.0, 82.0, 168.0, (7.0 if ura else 6.0) * 34.0 + 8.0)
+	return Rect2(14.0, 82.0, 168.0, (8.0 if ura else 7.0) * 34.0 + 8.0)
 
 func _mrect(k: int) -> Rect2:
 	if not menu_open:
@@ -4577,6 +4647,15 @@ func _hud_tap(p: Vector2) -> bool:
 		char_open = false
 		shop_open = false
 		return true
+	if hub_btn().has_point(p):
+		menu_open = false
+		wu.open("hub")
+		return true
+	var sb: Array = chs.btns()
+	for k in sb.size():
+		if sc_btn(k).has_point(p):
+			sb[k][1].call()
+			return true
 	if auto_btn().has_point(p):
 		menu_open = false
 		_auto_cycle()
@@ -4698,12 +4777,18 @@ func _npc_click(g: Vector2) -> bool:
 			shop_open = false
 		return true
 	for npc in npcs:
-		if g.distance_to(npc["p"]) < 1.3:
+		if g.distance_to(npc["p"]) < (2.6 if npc["kind"] == "coach" else 1.3):
 			if ppos.distance_to(npc["p"]) > 9.0:
 				msg_text = "もっと近づいて話しかけよう"
 				msg_t = 2.0
 				return true
 			match npc["kind"]:
+				"trader", "villager", "guard":
+					wu.talk_to(npc["kind"])
+					moving = false
+					hold_l = false
+				"coach":
+					_coach_go()
 				"elder":
 					quest_open = true
 					inv_open = false
@@ -4882,11 +4967,114 @@ func _make_tileset() -> TileSet:
 	ts.add_source(src, 0)
 	return ts
 
+func map_full() -> bool:
+	return mode == "" and maps.has("%d:%d" % [diff, floor_no])
+
+## 地図の縮尺（1マスの大きさ）。地図の下のゲージ・地図の上のホイールで変える
+const MMZ0 := 0.6
+const MMZ1 := 6.0
+func mm_zoom(k: float) -> void:
+	gs["mmz"] = clampf(float(gs.get("mmz", 2.4)) * k, MMZ0, MMZ1)
+	keep_t = 0.8
+
+func mm_gauge() -> Rect2:
+	var r := minimap.get_global_rect()
+	return Rect2(r.position.x + 34.0, r.end.y - 24.0, r.size.x - 68.0, 18.0)
+
+var mm_drag := false
+## 地図の上の操作。使ったら true
+func mm_press(p: Vector2) -> bool:
+	if minimap == null or not minimap.visible or not minimap.get_global_rect().has_point(p):
+		return false
+	var g := mm_gauge()
+	if p.y > g.position.y - 8.0:
+		if p.x < g.position.x:
+			mm_zoom(0.8)
+		elif p.x > g.end.x:
+			mm_zoom(1.25)
+		else:
+			mm_drag = true
+			mm_slide(p)
+	return true
+
+func mm_slide(p: Vector2) -> void:
+	var g := mm_gauge()
+	gs["mmz"] = MMZ0 * pow(MMZ1 / MMZ0, clampf((p.x - g.position.x) / g.size.x, 0.0, 1.0))
+	keep_t = 0.8
+
+## 視点の距離・向き・地図の縮尺を覚えておく（階を移っても、次に始めても同じ）
+var keep_t := -1.0
+const ZM0 := 0.6
+const ZM1 := 2.6
+func view_zoom(k: float) -> void:
+	if tp_on():
+		v25.t3.zoom(k)
+	else:
+		zoom_to = clampf(zoom_to / k, ZM0, ZM1)
+	keep_t = 0.8
+
+func _view_keep(dt: float) -> void:
+	if keep_t > 0.0:
+		keep_t -= dt
+		if keep_t <= 0.0:
+			gs["zoom"] = zoom_to
+			if v25 != null:
+				gs["cy"] = v25.cyaw
+				gs["cp"] = v25.cpitch
+				if v25.t3 != null:
+					gs["tpd"] = v25.t3.dist
+			_gs_save()
+
+func _view_load() -> void:
+	if float(gs["zoom"]) > 0.0:
+		zoom_to = clampf(float(gs["zoom"]), ZM0, ZM1)
+	if v25 != null:
+		v25.cyaw = float(gs.get("cy", 0.0))
+		v25.cpitch = clampf(float(gs.get("cp", 52.0)), 28.0, 80.0)
+		if v25.t3 != null:
+			v25.t3.dist = clampf(float(gs.get("tpd", 5.4)), 0.9, 11.0)
+
+# ---------- 悪魔の馬車：村から主の近くまで運んでくれる ----------
+var coach_t := -1.0
+func _coach_go() -> void:
+	if is_guest():
+		say("馬車はホストが乗ると、全員で出発します")
+	elif boss.is_empty() or not boss["alive"]:
+		say("この地には、もう主がいない")
+	elif coach_t < 0.0:
+		coach_t = 0.0
+		moving = false
+		hold_l = false
+		talk.sys("「乗れ…地獄の入口まで連れて行ってやる」", "story")
+		tone("sawtooth", 70.0, 45.0, 1.6, 0.12)
+
+func _coach_tick(dt: float) -> void:
+	if coach_t < 0.0:
+		return
+	var t0 := coach_t
+	coach_t += dt
+	php = maxf(php, 1.0)
+	p_inv = maxf(p_inv, 0.3)
+	if fmod(coach_t, 0.42) < dt:
+		tone("square", 95.0, 60.0, 0.07, 0.10)
+	if t0 < 3.4 and coach_t >= 3.4:
+		var d := (village_c - boss_c).normalized()
+		ppos = _safe_pos(boss_c + d * 13.0)
+		ptarget = ppos
+		moving = false
+		if cam:
+			cam.position = iso(ppos)
+			cam.reset_smoothing()
+	if coach_t > 6.2:
+		coach_t = -1.0
+		talk.sys("悪魔の馬車は %s の領域に着いた…" % boss.get("name", "主"), "danger")
+
 func _build_minimap_tex() -> void:
 	var img := Image.create(MW, MH, false, Image.FORMAT_RGBA8)
+	var full := map_full()
 	for y in MH:
 		for x in MW:
-			if expl.size() == MW * MH and expl[y * MW + x] == 0:
+			if expl.size() == MW * MH and expl[y * MW + x] == 0 and not full and map_ex[y * MW + x] == 0:
 				continue
 			if terr.any and terr.tt[y * MW + x] in [1, 2, 3, 4]:
 				img.set_pixel(x, y, [Color(0.45, 0.42, 0.38, 0.8), Color(0.25, 0.5, 0.8, 0.8), Color(1.0, 0.4, 0.1, 0.85), Color(0.05, 0.03, 0.07, 0.9)][terr.tt[y * MW + x] - 1])
@@ -4989,6 +5177,8 @@ func _build_floor() -> void:
 	wcell.clear()
 	expl.resize(MW * MH)
 	expl.fill(0)
+	map_ex.resize(MW * MH)
+	map_ex.fill(0)
 	last_cell = -1
 	var tr := RandomNumberGenerator.new()
 	tr.seed = 777 + floor_no * 31 + (5 if mode != "" else 0)
@@ -5148,7 +5338,7 @@ func _enemy_texture() -> Texture2D:
 func _build_enemies() -> void:
 	if mmi:
 		mmi.queue_free()
-	e_count = 700 if not testing else maxi(BASE_ENEMIES * mult, 260)
+	e_count = int(700.0 * (float(gs["mnum"]) if net == null or net.rid == "" else 1.0)) if not testing else maxi(BASE_ENEMIES * mult, 260)
 	if mode == "cow":
 		e_count = 420
 	elif mode == "ghost":
@@ -5171,6 +5361,7 @@ func _build_enemies() -> void:
 	e_curse.fill(0.0)
 	fields.clear()
 	allies.clear()
+	chs.reset()
 	corpses.clear()
 	e_rng.resize(e_count + 64)
 	e_dmg.resize(e_count + 64)
@@ -5927,6 +6118,8 @@ func hurt(i: int, dmg: float) -> void:
 	if e_hp[i] <= 0.0:
 		e_alive[i] = 0
 		kills += 1
+		wu.cq_kill(false, e_el.size() > i and e_el[i] == 1)
+		chs.dead(i)
 		corpses.append({"p": e_pos[i], "hp": e_max[i], "t": 20.0, "type": e_type[i]})
 		if corpses.size() > 30:
 			corpses.remove_at(0)
@@ -6146,6 +6339,10 @@ func _unhandled_input(ev: InputEvent) -> void:
 			cloud.back()
 		get_viewport().set_input_as_handled()
 		return
+	if rush != null and rush.on:
+		rush.input(ev)
+		get_viewport().set_input_as_handled()
+		return
 	if ev is InputEventMouse and int(gs.get("tab", 0)) == 1 and ev.device != InputEvent.DEVICE_ID_EMULATION:
 		# マウスの左ボタンを、指1本として扱う
 		mouse_touch = true
@@ -6194,14 +6391,20 @@ func _unhandled_input(ev: InputEvent) -> void:
 			ut.index = 9
 			ut.position = ev.position
 			ut.pressed = ev.pressed
+			if wu.editing() and ut.pressed:
+				wu.unfocus()
 			ph.input(ut)
 			ui_hold = true
 		elif ev is InputEventKey and ev.pressed and not ev.echo and ev.keycode in [KEY_ESCAPE, KEY_U] or ev is InputEventKey and ev.pressed and not ev.echo and ev.keycode == KEY_M and merc_open:
 			ph.close()
 		get_viewport().set_input_as_handled()
 		return
+	if mm_drag and ev is InputEventMouseMotion:
+		mm_slide(ev.position)
+		return
 	if ev is InputEventMouseButton and not ev.pressed:
 		ui_hold = false
+		mm_drag = false
 		if ev.button_index == MOUSE_BUTTON_RIGHT and v25 != null and v25.t3 != null and v25.t3.rot:
 			# 右ボタン：動かさずにすぐ離したら技、押している間は向きを変える
 			if v25.t3.rot_end() and tp_on() and not _ui_blocks():
@@ -6259,6 +6462,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 			ui_hold = true
 			get_viewport().set_input_as_handled()
 			return
+		if ev.button_index == MOUSE_BUTTON_LEFT:
+			mm_press(ev.position)
 		if ev.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE] and ui_over(ev.position):
 			# 枠や地図の上を押したときは、歩いたり向きを変えたりしない
 			ui_hold = true
@@ -6273,15 +6478,15 @@ func _unhandled_input(ev: InputEvent) -> void:
 			hold_r = true
 			use_skill(1, _aim())
 		elif ev.button_index == MOUSE_BUTTON_WHEEL_UP:
-			if tp_on():
-				v25.t3.zoom(0.88)
+			if minimap.visible and minimap.get_global_rect().has_point(ev.position):
+				mm_zoom(1.15)
 			else:
-				zoom_to = clampf(zoom_to * 1.08, 0.95, 2.1)
+				view_zoom(0.9)
 		elif ev.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			if tp_on():
-				v25.t3.zoom(1.14)
+			if minimap.visible and minimap.get_global_rect().has_point(ev.position):
+				mm_zoom(1.0 / 1.15)
 			else:
-				zoom_to = clampf(zoom_to / 1.08, 0.95, 2.1)
+				view_zoom(1.0 / 0.9)
 	elif ev is InputEventKey and ev.pressed and not ev.echo:
 		if ev.keycode == KEY_X:
 			swap_weapons()
@@ -6353,6 +6558,21 @@ func _unhandled_input(ev: InputEvent) -> void:
 				set_class(Heroes.ORDER[mini(ev.keycode - KEY_F1, Heroes.ORDER.size() - 1)])
 		elif ev.keycode == KEY_F9:
 			dbg_hud = not dbg_hud
+		elif ev.keycode == KEY_J:
+			wu.open("cq")
+		elif ev.keycode == KEY_K:
+			wu.open("hub")
+		elif ev.keycode == KEY_Z:
+			chs.toggle()
+		elif ev.keycode == KEY_B:
+			chs.warp()
+		elif ev.keycode == KEY_N:
+			gs["musv"] = 0.0 if float(gs["musv"]) > 0.0 else 1.0
+			_gs_apply()
+			_gs_save()
+			say("音楽：" + ("オン" if float(gs["musv"]) > 0.0 else "オフ"))
+		elif ev.keycode == KEY_TAB and not (dbg_hud or testing):
+			mm_big = (mm_big + 1) % 3
 		elif ev.keycode == KEY_TAB and (dbg_hud or testing):
 			set_class(Heroes.ORDER[(Heroes.ORDER.find(cls) + 1) % Heroes.ORDER.size()])
 		elif ev.keycode >= KEY_1 and ev.keycode <= KEY_4:
@@ -6574,7 +6794,7 @@ func wasd() -> bool:
 	return int(gs["keymv"]) == 1
 
 func _ui_blocks() -> bool:
-	return inv_open or char_open or wp_open or acfg_open or merc_open or pause_open or help_open or title_open or shop_open or stash_open or quest_open or ura_open or smith_open or (story != null and story.visible)
+	return inv_open or char_open or wp_open or acfg_open or merc_open or pause_open or help_open or title_open or shop_open or stash_open or quest_open or ura_open or smith_open or page != "" or (rush != null and rush.on) or (story != null and story.visible)
 
 func _set_mult(m: int) -> void:
 	mult = m
@@ -6587,7 +6807,7 @@ func title_logo() -> Rect2:
 
 func title_btn(k: int) -> Rect2:
 	var vs := get_viewport().get_visible_rect().size
-	return Rect2(vs.x * 0.5 + 60.0, 250.0 + float(k) * 62.0, 380.0, 50.0)
+	return Rect2(vs.x * 0.5 + 60.0, 220.0 + float(k) * 60.0, 380.0, 50.0)
 
 func title_card(k: int) -> Rect2:
 	var vs := get_viewport().get_visible_rect().size
@@ -6595,6 +6815,10 @@ func title_card(k: int) -> Rect2:
 
 ## 新しい冒険：レベル1・初期装備・金貨100でその職業を始める（ブラウザ版 newPlayer）
 func new_game(c: String) -> void:
+	if not ura_new and not testing and wu != null:
+		wu.ro_put(_read_save(false))       # 前のキャラクターは「キャラクター」に残す
+	cid = wu.ro_new()
+	maps = {}
 	ura = ura_new
 	ura_new = false
 	gm = GM0.duplicate()
@@ -6674,7 +6898,9 @@ func _title_click(p: Vector2) -> void:
 	elif title_btn(3).has_point(p):
 		if cloud != null:
 			cloud.open_net()
-	elif title_btn(4).has_point(p) and not title_ur.is_empty():
+	elif title_btn(4).has_point(p):
+		wu.open("hub")
+	elif title_btn(5).has_point(p) and not title_ur.is_empty():
 		title_go(true)
 
 func pause_btn(k: int) -> Rect2:
@@ -6770,9 +6996,12 @@ func _process(dt: float) -> void:
 	_update_z(dt)
 	if v25 != null and v25.tp:
 		v25.t3.tick()
+	_view_keep(dt)
+	_coach_tick(dt)
 	if minimap != null:
-		minimap.visible = not title_open and not (tab_on() and ph.active())
-		minimap.offset_left = -246.0 - (ph.inr if tab_on() else 0.0)
+		minimap.visible = not title_open and not (tab_on() and ph.active()) and mm_big != 2 and coach_t < 0.0
+		minimap.offset_left = (-246.0 if mm_big != 1 else -640.0) - (ph.inr if tab_on() else 0.0)
+		minimap.offset_bottom = 172.0 if mm_big != 1 else 452.0
 		minimap.offset_right = -14.0 - (ph.inr if tab_on() else 0.0)
 	if shared_ui() and minimap != null:
 		minimap.visible = false
@@ -6780,7 +7009,7 @@ func _process(dt: float) -> void:
 		for l in open_panels():         # 窓と重なるときは、地図をしまう
 			if (l[1] as Rect2).grow(24.0).intersects(minimap.get_global_rect()):
 				minimap.visible = false
-	if title_open or ((pause_open or help_open or merc_open or ura_open or smith_open or (story != null and story.visible)) and not (net != null and net.live_on)):
+	if title_open or ((pause_open or help_open or merc_open or page != "" or rush.on or ura_open or smith_open or (story != null and story.visible)) and not (net != null and net.live_on)):
 		hover_pos = Vector2(-999, -999) if touch_mode else get_viewport().get_mouse_position()
 		hud.queue_redraw()
 		if testing:
@@ -7175,6 +7404,7 @@ func _pickup() -> void:
 					snd.jingle()
 				ground.remove_at(i)
 				picks += 1
+				wu.cq_item(git)
 		i -= 1
 
 # --- 持ち物画面のレイアウト（Hud と入力処理で共通） ---
@@ -7244,7 +7474,7 @@ func say(t: String, sec: float = 2.5, k: String = "") -> void:
 
 ## PCでも、スマホと同じ大きな画面を使うもの
 func shared_ui() -> bool:
-	return ura_open or smith_open or merc_open or (title_open and title_pick)
+	return ura_open or smith_open or merc_open or page != "" or (title_open and title_pick)
 
 func can_equip(it: Dictionary) -> bool:
 	return not Items.broken(it) and plvl >= int(it.get("reqLv", 1)) and p_str >= int(it.get("reqStr", 0)) and (String(it.get("cls", "")) == "" or String(it.get("cls", "")) == cls)
@@ -8100,6 +8330,9 @@ func _enemies_ai(dt: float) -> void:
 				e_slow[i] -= sdt
 				sp *= 0.35
 			e_cd[i] = maxf(0.0, e_cd[i] - sdt)
+			if chs.cf.has(i) and e_stun[i] <= 0.0 and chs.tick(i, sdt):
+				i += ENEMY_SLICES
+				continue
 			if e_stun[i] > 0.0:
 				e_stun[i] -= sdt
 				i += ENEMY_SLICES
@@ -8463,6 +8696,7 @@ func draw_actors(n: Node2D) -> void:
 	_draw_mercs(n)
 	_draw_pet(n)
 	_draw_wobjs(n, false)
+	_npc_marks(n)
 	_draw_village(n, false)
 	for fd in ([] if f3 else fields):
 		var fcc: Vector2 = iso(fd["p"])
@@ -9938,11 +10172,7 @@ func _cast(sk: Dictionary, target: Vector2, dir: Vector2, ang: float) -> void:
 				deal(bi3, dd3, "arcane")
 				php = minf(pmaxhp, php + dd3 * 0.4)
 		"chaos":
-			var cr2 := 4.6 + 0.1 * float(l - 1)
-			var ct2 := clamp_target(ppos, target, 9.0)
-			for i in query(ct2, cr2):
-				e_stun[i] = maxf(e_stun[i], 6.5 + 0.5 * float(l - 1))
-			add_ring(ct2, cr2, 0.7, col)
+			chs.cast(clamp_target(ppos, target, 10.0), l)
 		"arrow":
 			var A: Dictionary = S["arr"]
 			var n := int(A["n"]) + (int(A["nl"]) if l >= 2 else 0)
@@ -10309,6 +10539,7 @@ func _update_fields(dt: float) -> void:
 	for k in e_curse.size():
 		if e_curse[k] > 0.0:
 			e_curse[k] -= dt
+	chs.update(dt)
 	i = allies.size() - 1
 	while i >= 0:
 		var a: Dictionary = allies[i]
@@ -10317,6 +10548,9 @@ func _update_fields(dt: float) -> void:
 		if a["life"] <= 0.0 or a["hp"] <= 0.0:
 			sparks(a["p"], Color(0.7, 0.6, 1.0), 10, 3.0)
 			allies.remove_at(i)
+			i -= 1
+			continue
+		if a.has("conv") and a["sc"]:
 			i -= 1
 			continue
 		a["mv"] = 0
@@ -10342,7 +10576,9 @@ func _update_fields(dt: float) -> void:
 				if float(a["rng"]) > 0.0:
 					beams.append({"a": a["p"], "b": e_pos[tgt], "t": 0.1, "col": Color(0.9, 0.85, 0.7)})
 				ftext(e_pos[tgt], str(int(round(a["dmg"]))), Color(0.8, 0.75, 1.0), 12)
+				chs.by = "conv" if a.has("conv") else ""
 				hurt(tgt, float(a["dmg"]))
+				chs.by = ""
 		else:
 			var dp: Vector2 = ppos - a["p"]
 			if dp.length() > 3.0:
@@ -10452,6 +10688,7 @@ func _update_pet(dt: float) -> void:
 		if tg.has("item"):
 			if pk_ok(tg["item"]) and bag_put(tg["item"]):
 				picks += 1
+				wu.cq_item(tg["item"])
 				for gi in ground.size():
 					if is_same(ground[gi], tg):
 						ground.remove_at(gi)
@@ -10627,7 +10864,7 @@ func _update_auto_manage(dt: float) -> void:
 		_auto_points()
 	if not (bool(acfg["always"]) or auto_mode > 0):
 		return
-	if inv_open or shop_open or merc_open or char_open:
+	if inv_open or shop_open or merc_open or char_open or page != "":
 		return
 	if bool(acfg["equip"]):
 		auto_best(true)
@@ -10915,7 +11152,7 @@ func _player_wants(it: Dictionary) -> bool:
 	return it_score(it) > mn
 
 func _merc_auto_gear() -> void:
-	if mact.is_empty() or not bool(acfg.get("mauto", true)):
+	if page != "" or mact.is_empty() or not bool(acfg.get("mauto", true)):
 		return
 	for a in mact:
 		var g: Dictionary = a["eqm"]
@@ -12334,7 +12571,7 @@ class Minimap extends Control:
 		draw_rect(Rect2(Vector2.ZERO, sz), Color(0.42, 0.32, 0.18), false, 2.0)
 		if main.mm_tex == null:
 			return
-		var k := 2.4
+		var k: float = float(main.gs.get("mmz", 2.4))
 		var ctr := sz * 0.5
 		var pp: Vector2 = main.ppos
 		var org := ctr - Vector2((pp.x - pp.y) * k, (pp.x + pp.y) * k * 0.5)
@@ -12360,6 +12597,20 @@ class Minimap extends Control:
 			if q.x > 2.0 and q.y > 2.0 and q.x < sz.x - 2.0 and q.y < sz.y - 2.0:
 				draw_circle(q, r, col)
 		mk.call(main.village_c, Color(0.5, 0.8, 1.0), 4.0)
+		var full: bool = main.map_full()
+		if main.mode == "":
+			for o in main.wobjs:
+				var oi: int = int(o["p"].y) * main.MW + int(o["p"].x)
+				if not full and main.expl[oi] == 0 and main.map_ex[oi] == 0 and not (o["kind"] == "cave" and main.maps.has("c" + main.wu.map_key())):
+					continue
+				if o["kind"] == "chest" and not o["open"]:
+					mk.call(o["p"], Color(1.0, 0.82, 0.25), 2.8)
+				elif o["kind"] == "shrine" and not o["used"]:
+					mk.call(o["p"], Color(0.75, 0.55, 1.0), 2.8)
+				elif o["kind"] == "cave":
+					mk.call(o["p"], Color(0.35, 0.9, 0.55), 4.0)
+		for a in main.allies:
+			mk.call(a["p"], Color(0.8, 0.5, 1.0) if a.has("conv") else Color(0.45, 1.0, 0.75), 2.0)
 		if main.stairs_on:
 			mk.call(main.boss_c, Color(1.0, 0.9, 0.4), 4.5)
 		elif not main.boss.is_empty() and main.boss["alive"]:
@@ -12374,6 +12625,23 @@ class Minimap extends Control:
 			draw_colored_polygon(fan, Color(1.0, 0.95, 0.7, 0.28))
 		draw_circle(ctr, 4.5, Color(1.0, 0.1, 0.05))
 		draw_arc(ctr, 4.5, 0.0, TAU, 16, Color(1, 1, 1), 1.5)
+		# 縮尺のゲージ
+		var g: Rect2 = main.mm_gauge()
+		g.position -= get_global_rect().position
+		draw_rect(Rect2(0, g.position.y - 4.0, sz.x, sz.y - g.position.y + 4.0), Color(0.02, 0.015, 0.012, 0.72))
+		var gy := g.get_center().y
+		draw_line(Vector2(g.position.x, gy), Vector2(g.end.x, gy), Color(0.42, 0.33, 0.2), 4.0)
+		var gx: float = g.position.x + g.size.x * clampf(log(k / main.MMZ0) / log(main.MMZ1 / main.MMZ0), 0.0, 1.0)
+		draw_line(Vector2(g.position.x, gy), Vector2(gx, gy), Color(1.0, 0.72, 0.3), 4.0)
+		draw_circle(Vector2(gx, gy), 8.0, Color(0.08, 0.05, 0.03))
+		draw_circle(Vector2(gx, gy), 6.0, Color(1.0, 0.84, 0.48))
+		for q in 2:
+			var bc := Vector2(17.0 if q == 0 else sz.x - 17.0, gy)
+			draw_circle(bc, 9.0, Color(0.2, 0.13, 0.07))
+			draw_arc(bc, 9.0, 0.0, TAU, 20, Color(0.7, 0.52, 0.28), 1.5)
+			draw_line(bc - Vector2(4, 0), bc + Vector2(4, 0), Color(1.0, 0.92, 0.75), 2.0)
+			if q == 1:
+				draw_line(bc - Vector2(0, 4), bc + Vector2(0, 4), Color(1.0, 0.92, 0.75), 2.0)
 
 ## 天候の描画（画面全体に重ねる。ブラウザ版 drawWX）
 class Weather extends Control:
@@ -12704,6 +12972,14 @@ class Hud extends Control:
 			var ax := vs.x * 0.5 - aw * 0.5
 			draw_rect(Rect2(ax - 10.0, vs.y - (34.0 if tab else 138.0), aw + 20.0, 28.0 if tab else 20.0), Color(0, 0, 0, 0.55))
 			draw_string(font, Vector2(ax, vs.y - (13.0 if tab else 123.0)), an, HORIZONTAL_ALIGNMENT_LEFT, -1, 19 if tab else 13, Color(1.0, 0.82, 0.55))
+		if not main.title_open:
+			var scb: Array = main.chs.btns()
+			for sq in scb.size():
+				var sr2: Rect2 = main.sc_btn(sq)
+				_stone(sr2, Color(0.16, 0.08, 0.2, 0.92), Color(0.75, 0.5, 0.95), 2.0)
+				draw_string(font, sr2.position + Vector2(0, sr2.size.y * 0.5 + (8.0 if tab else 5.0)), scb[sq][0], HORIZONTAL_ALIGNMENT_CENTER, sr2.size.x, 22 if tab else 14, Color(0.95, 0.85, 1.0))
+			if main.coach_t >= 0.0:
+				_coach(vs, font)
 		if not main.title_open and not (main.story != null and main.story.visible):
 			main.talk.draw(self, vs, font)
 		if not tab:
@@ -12842,6 +13118,9 @@ class Hud extends Control:
 		var acb: Rect2 = main.acfg_btn()
 		_stone(acb, Color(0.12, 0.09, 0.07, 0.95), Color(0.42, 0.32, 0.18), 2.0)
 		draw_string(font, acb.position + mo, "ペット・自動設定 (O)", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.95, 0.88, 0.7))
+		var hbb: Rect2 = main.hub_btn()
+		_stone(hbb, Color(0.12, 0.09, 0.07, 0.95), Color(0.6, 0.48, 0.25), 2.0)
+		draw_string(font, hbb.position + mo, "取引所・記録など (K)", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.88, 0.6))
 		if main.acfg_open:
 			_ac_panel(font, vs)
 		if main.inv_open:
@@ -13196,10 +13475,10 @@ class Hud extends Control:
 		draw_string(font, Vector2(cx - 520.0, 400), "地下墓所の底で、堕天の魔王が目を覚ました。", HORIZONTAL_ALIGNMENT_CENTER, 520, 15, Color(0.8, 0.74, 0.62))
 		draw_string(font, Vector2(cx - 520.0, 424), "魔物を斬り、伝説の装備を手にせよ。", HORIZONTAL_ALIGNMENT_CENTER, 520, 15, Color(0.8, 0.74, 0.62))
 		var sv: Dictionary = main.title_sv
-		var names := ["新しい冒険をはじめる", "続きから" if sv.is_empty() else "続きから（%s Lv%d・第%d層）" % [String(Heroes.CLASSES[sv["cls"]]["name"]), int(sv["lvl"]), int(sv["floor"])], "操作方法", "みんなで遊ぶ（ロビー）", "裏の冒険（%s Lv%d・第%d層）" % [String(Heroes.CLASSES[main.title_ur["cls"]]["name"]), int(main.title_ur["lvl"]), int(main.title_ur["floor"])] if not main.title_ur.is_empty() else ""]
+		var names := ["新しい冒険をはじめる", "続きから" if sv.is_empty() else "続きから（%s Lv%d・第%d層）" % [String(Heroes.CLASSES[sv["cls"]]["name"]), int(sv["lvl"]), int(sv["floor"])], "操作方法", "みんなで遊ぶ（ロビー）", "キャラクター・取引所・記録", "裏の冒険（%s Lv%d・第%d層）" % [String(Heroes.CLASSES[main.title_ur["cls"]]["name"]), int(main.title_ur["lvl"]), int(main.title_ur["floor"])] if not main.title_ur.is_empty() else ""]
 		if main.ura_n >= 3:
 			draw_string(font, Vector2(cx - 520.0, 470), "あと%d回…" % (7 - main.ura_n), HORIZONTAL_ALIGNMENT_CENTER, 520, 17, Color(0.85, 0.25, 0.2))
-		for k in (4 if main.title_ur.is_empty() else 5):
+		for k in (5 if main.title_ur.is_empty() else 6):
 			var b: Rect2 = main.title_btn(k)
 			var off: bool = k == 1 and sv.is_empty()
 			var hov2: bool = b.has_point(main.hover_pos) and not off
@@ -13208,6 +13487,31 @@ class Hud extends Control:
 			draw_string(font, b.position + Vector2(0, 32), names[k], HORIZONTAL_ALIGNMENT_CENTER, b.size.x, 17, Color(0.4, 0.36, 0.3) if off else Color(0.97, 0.9, 0.72))
 		if main.help_open:
 			draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, 0.7))
+
+	## 悪魔の馬車で空を駆ける場面
+	func _coach(vs: Vector2, font: Font) -> void:
+		var t: float = main.coach_t
+		var dk := clampf(minf(t / 0.8, 1.0 - (t - 5.2) / 1.0), 0.0, 1.0)
+		draw_rect(Rect2(Vector2.ZERO, vs), Color(0.02, 0.0, 0.015, dk))
+		if main.glow_tex != null:
+			draw_texture_rect(main.glow_tex, Rect2(vs * Vector2(0.5, 0.75) - Vector2(vs.x, vs.y) * 0.7, vs * 1.4), false, Color(0.7, 0.10, 0.04, 0.5 * dk))
+		for i in 30:
+			var y := fmod(float(i) * 53.0, vs.y)
+			var x := fmod(t * (500.0 + float(i) * 40.0) + float(i) * 97.0, vs.x + 300.0)
+			draw_line(Vector2(x - 200.0, y), Vector2(x - 290.0 - float(i % 5) * 22.0, y + 8.0), Color(1.0, 0.45, 0.25, 0.35 * dk), 2.0)
+		var u := clampf(t / 6.2, 0.0, 1.0)
+		var c := Vector2(vs.x * (0.88 - 0.72 * u), vs.y * (0.66 - 0.14 * sin(u * PI)) + 7.0 * sin(t * 6.0))
+		for i in 10:
+			draw_texture_rect(main.glow_tex, Rect2(c + Vector2(150.0 + 34.0 * float(i), 0.0) - Vector2(60, 60), Vector2(120, 120) * (1.0 - 0.06 * float(i))), false, Color(1.0, 0.35, 0.1, 0.30 * dk))
+		var tx: Texture2D = main._vil_tex(220)
+		if tx != null:
+			var sz := Vector2(tx.get_size()) * (vs.y * 0.52 / float(tx.get_height()))
+			draw_set_transform(c, 0.06 + 0.03 * sin(t * 4.0))
+			draw_texture_rect(tx, Rect2(-sz * 0.5, sz), false, Color(1, 1, 1, dk))
+			draw_set_transform(Vector2.ZERO)
+		var tt := "悪魔の馬車が、空へ昇る…" if t < 2.6 else "%s の領域へ…" % main.boss.get("name", "主")
+		draw_string_outline(font, Vector2(0, vs.y * 0.2), tt, HORIZONTAL_ALIGNMENT_CENTER, vs.x, 30, 8, Color(0, 0, 0, 0.9 * dk))
+		draw_string(font, Vector2(0, vs.y * 0.2), tt, HORIZONTAL_ALIGNMENT_CENTER, vs.x, 30, Color(1.0, 0.62, 0.45, dk))
 
 	func _ac_panel(font: Font, vs: Vector2) -> void:
 		var pr: Rect2 = main.ac_panel()

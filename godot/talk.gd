@@ -345,7 +345,7 @@ func _process(dt: float) -> void:
 			big["t"] = maxf(float(big["t"]), float(big["s"]) - 0.5)
 			if float(big["t"]) > float(big["s"]):
 				big = {}
-	cv.visible = not m.title_open and not m._ui_blocks()
+	cv.visible = not m.title_open and not m._ui_blocks() and m.coach_t < 0.0
 	cv.queue_redraw()
 
 # ================================================= 場所
@@ -638,7 +638,7 @@ func _img(k: String) -> Texture2D:
 
 ## 全画面の画面（ログイン・メニューなど）を開いている間は、窓を待たせる
 func _covered() -> bool:
-	return (m.cloud != null and m.cloud.panel != null and m.cloud.panel.visible) or m.shared_ui() or (m.tab_on() and m.ph.active()) or m.pause_open or m.help_open or (m.story != null and m.story.visible)
+	return m.coach_t >= 0.0 or (m.cloud != null and m.cloud.panel != null and m.cloud.panel.visible) or m.shared_ui() or (m.tab_on() and m.ph.active()) or m.pause_open or m.help_open or (m.story != null and m.story.visible)
 
 func _draw_big() -> void:
 	if big.is_empty() or _covered():
