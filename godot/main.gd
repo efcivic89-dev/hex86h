@@ -12,6 +12,7 @@ const Areas = preload("res://areas.gd")
 const Cloud = preload("res://cloud.gd")
 const Touch = preload("res://touch.gd")
 const Phone = preload("res://phone.gd")
+const SkinUI = preload("res://skin.gd")
 const MonVar = preload("res://monvar.gd")
 const TW := 64.0
 const TH := 32.0
@@ -253,7 +254,7 @@ const HELP_T := [["左側をなぞる", "移動（指を置いた所がスティ
 const HELP := [["左クリック", "移動（壁は自動でよける）／ 敵を攻撃 ／ 村人・倉庫を使う（長押しで続ける）"], ["右クリック ／ E", "技を使う（長押しで連発。敵の体のどこを指しても狙える）"], ["W A S D ／ 矢印", "移動。動きながら左クリックで攻撃（設定で矢印だけにもできる）"], ["Shift＋左クリック", "その場で攻撃"], ["ホイール ／ 中ボタン", "ホイールで拡大縮小、中ボタンを押しながら動かすと視点を回転（Homeで戻す）"],
 	["F1〜F7", "技を右ボタンに登録（能力・技の画面で行をクリックしても同じ）"], ["1〜4 ／ Q", "ベルトのポーション（1生命・2マナ・3活力・4大生命。Q=生命）"],
 	["I ／ C", "持ち物 ／ 能力・技"], ["X", "武器セットの切替（持ち物で Shift+クリックで予備に装備）"], ["T", "タウンポータルの巻物を使う"], ["5〜8", "精霊の品を使う（SLチケット・霊馬の手綱・妖精の粉・剣霊の護符）"], ["G", "切符を使う（牛の牧場）"],
-	["V", "見下ろし ⇔ 完全3D（右ボタンを押しながら動かすと、向きが変わる）"], ["完全3Dのとき", "左クリック＝その場所へ歩く・攻撃 ／ 右を短く押す＝技 ／ F＝話す・使う ／ ホイール＝寄る・引く"], ["Esc", "画面を閉じる ／ 一時停止"], ["H", "この操作方法"], ["F9", "FPS などの表示"]]
+	["V", "見下ろし ⇔ 完全3D（右ボタンを押しながら動かすと、向きが変わる）"], ["完全3Dのとき", "左クリック＝その場所へ歩く・攻撃 ／ 右を短く押す＝技 ／ F＝話す・使う ／ ホイール＝寄る・引く"], ["Enter", "チャットに書く（Tabで送り先を変更。名前を押すと直接話せる）"], ["Esc", "画面を閉じる ／ 一時停止"], ["H", "この操作方法"], ["F9", "FPS などの表示"]]
 var cave_exit := Vector2.ZERO  # 洞窟の出口（入った場所）
 var cave_armed := false        # 出口から一度離れたら有効
 var cave_lock := false         # 洞窟から出た直後、入口から離れるまで再突入しない
@@ -332,6 +333,9 @@ var msgs: Array = []  # 画面中央下のメッセージ履歴 [文, 出した�
 var msg_text := "":
 	set(v):
 		msg_text = v
+		if v != "" and talk != null:
+			talk.sys(v, msg_k)
+		msg_k = ""
 		if v != "":
 			if msgs.size() > 0 and String(msgs[-1][0]) == v:
 				msgs[-1][1] = Time.get_ticks_msec()
@@ -340,6 +344,21 @@ var msg_text := "":
 			if msgs.size() > 5:
 				msgs.pop_front()
 var msg_t := 0.0
+var msg_k := ""             # 次の知らせの種類（空なら文から見分ける）
+## できごとの知らせ（システムに赤で流す。良い知らせは金色）
+var ev_text := "":
+	set(v):
+		ev_text = v
+		msg_k = _ev_kind(v)
+		msg_text = v
+func _ev_kind(t: String) -> String:
+	for w in ["泉が", "黄金", "妖精", "宝", "落とし物", "崩れ落ちた", "手渡", "古びた品", "褒美", "小鬼が", "やり過ごした"]:
+		if t.contains(w):
+			return "luck"
+	for w in ["沈んで", "閉じた", "還って", "通り過ぎていった", "聞こえなくなった", "枯れて", "止んだ", "上がった", "溶けて", "去っていった", "逃げ去った", "解けた", "晴れて"]:
+		if t.contains(w):
+			return "end"
+	return "danger"
 var npcs: Array = []
 var pal := {}
 var start_floor := 1
@@ -347,6 +366,7 @@ var testing := false
 var save_t := 0.0
 var touch_mode := false     # 指で触っている（マウスを動かすとPC操作に戻る）
 var tch = Touch.new(self)
+var skin = SkinUI.new(self)
 var ph = Phone.new(self)    # スマホ・タブレット専用の画面
 ## タブレットモードか。設定が「自動」なら、指で触れたときだけ
 func tab_on() -> bool:
@@ -538,6 +558,8 @@ const Smith = preload("res://smith.gd")
 const Horror = preload("res://horror.gd")
 const Plate = preload("res://plate.gd")
 const Story = preload("res://story.gd")
+const Talk = preload("res://talk.gd")
+var talk = null              # チャットの窓と、大事な知らせの窓
 var story = null             # 物語（動画・字幕・目的）
 const Terrain = preload("res://terrain.gd")
 const EvCard = preload("res://evcard.gd")
@@ -638,13 +660,13 @@ var set_open := false
 var set_tab := 0
 const SET_PATH := "user://settings.json"
 var gs := {"vmode": 2, "look": 1.0, "looki": false, "bright": 1.0, "dark": 1.0, "bloom": 1.0, "shadow": true, "res3d": 1.0, "autoq": true, "shake": 1.0, "fps": 0,
-	"keymv": 1, "gsv": 2, "tab": 0, "uis": 1.0, "tsk": {}, "dmgin": 1.0, "ehp": 1.0, "xpm": 1.0, "tod": true, "ghost": true, "vol": 1.0, "musv": 1.0, "sfxv": 1.0, "scare": true, "fear": 2, "mute": false}
+	"keymv": 1, "gsv": 2, "tab": 0, "uis": 1.0, "tsk": {}, "dmgin": 1.0, "ehp": 1.0, "xpm": 1.0, "tod": true, "ghost": true, "vol": 1.0, "musv": 1.0, "sfxv": 1.0, "scare": true, "fear": 2, "chatop": 0.5, "mute": false}
 const SET_TABS := ["画面", "ゲーム", "音"]
 # [キー, 表示名, 種類(t=ON/OFF n=数値 c=選択), 最小, 最大, 刻み]
 const SET_R := [
 	[["vmode", "表示モード", "c", [0, 1, 2, 3], ["通常（2D）", "2.5D（試験）", "見下ろし3D", "完全3D"]], ["look", "見回す速さ（完全3D）", "n", 0.3, 2.5, 0.1], ["looki", "見回しの上下を逆に", "t"], ["bright", "明るさ", "n", 0.6, 1.6, 0.1], ["dark", "闇の濃さ", "n", 0.4, 1.3, 0.1], ["bloom", "光のにじみ", "n", 0.0, 2.0, 0.25],
 	["shadow", "影", "t"], ["res3d", "描画の細かさ", "n", 0.5, 1.0, 0.25], ["autoq", "重いとき自動で軽くする", "t"], ["shake", "画面の揺れ", "n", 0.0, 1.5, 0.25], ["fps", "フレーム上限", "c", [0, 30, 60, 120, 144]], ["full", "全画面", "t"]],
-	[["tab", "タブレットモード", "c", [0, 1, 2], ["自動（指で触れたら）", "いつもON", "使わない"]], ["keymv", "キーでの移動", "c", [0, 1], ["矢印キーだけ", "WASD と 矢印"]], ["dmgin", "受けるダメージ", "n", 0.5, 2.0, 0.25], ["ehp", "敵の体力", "n", 0.5, 3.0, 0.25], ["xpm", "経験値", "n", 0.5, 3.0, 0.25], ["tod", "昼夜の変化", "t"], ["ghost", "夜の亡霊", "t"], ["scare", "びっくり演出（顔の大写し）", "t"], ["fear", "怖い演出の多さ", "c", [0, 1, 2], ["控えめ", "ふつう", "とても怖い"]]],
+	[["tab", "タブレットモード", "c", [0, 1, 2], ["自動（指で触れたら）", "いつもON", "使わない"]], ["keymv", "キーでの移動", "c", [0, 1], ["矢印キーだけ", "WASD と 矢印"]], ["dmgin", "受けるダメージ", "n", 0.5, 2.0, 0.25], ["ehp", "敵の体力", "n", 0.5, 3.0, 0.25], ["xpm", "経験値", "n", 0.5, 3.0, 0.25], ["tod", "昼夜の変化", "t"], ["ghost", "夜の亡霊", "t"], ["scare", "びっくり演出（顔の大写し）", "t"], ["fear", "怖い演出の多さ", "c", [0, 1, 2], ["控えめ", "ふつう", "とても怖い"]], ["chatop", "チャット窓の濃さ", "n", 0.0, 1.0, 0.1]],
 	[["vol", "全体の音量", "n", 0.0, 1.0, 0.1], ["musv", "音楽の大きさ", "n", 0.0, 1.5, 0.1], ["sfxv", "効果音の大きさ", "n", 0.0, 1.5, 0.1], ["mute", "ミュート", "t"]]]
 
 func _gs_load() -> void:
@@ -903,6 +925,9 @@ func _ready() -> void:
 	story = Story.new()
 	add_child(story)
 	story.setup(self)
+	talk = Talk.new()
+	add_child(talk)
+	talk.setup(self)
 	snd = Snd.new()
 	add_child(snd)
 	var dl := CanvasLayer.new()
@@ -1003,6 +1028,7 @@ func _ready() -> void:
 		for ek in EVI_K:
 			evi[ek] = int(sv.get("evi", {}).get(ek, 0))
 		merc_on = (sv.get("mc", []) as Array).duplicate()
+		merc_gear = (sv.get("mg", {}) as Dictionary).duplicate(true)
 		for ack in (sv.get("ac", {}) as Dictionary):
 			acfg[ack] = sv["ac"][ack]
 		stash = sv.get("stash", [])
@@ -1246,7 +1272,9 @@ func enter_floor(f: int) -> void:
 	moving = false
 	ptarget = ppos
 	atk_target = -1
-	banner_t = 4.0
+	banner_t = 0.0
+	if talk != null and booted:
+		_floor_major()
 	if story != null and booted:
 		story.on_floor()
 	_merc_spawn_all()
@@ -1816,14 +1844,14 @@ func ev3_use(k: String) -> void:
 func ev3_curse() -> void:
 	p_slc = 600.0
 	tone("sawtooth", 90.0, 30.0, 2.0, 0.12)
-	msg_text = "呪いの祝福を受けた…（10分間 被ダメ+35%・経験値+25%・精霊の品の入手3倍）"
+	ev_text = "呪いの祝福を受けた…（10分間 被ダメ+35%・経験値+25%・精霊の品の入手3倍）"
 	msg_t = 4.0
 	flash = maxf(flash, 0.4)
 
 func evi_btn(k: int) -> Rect2:
 	var vs := get_viewport().get_visible_rect().size
 	if tab_on():
-		return Rect2(14.0 + ph.inl, 204.0 + float(k) * 54.0, 224.0, 48.0)
+		return Rect2(14.0 + ph.inl + float(k % 2) * 232.0, (342.0 if talk == null else talk.rect().end.y + 14.0) + float(k / 2) * 48.0, 224.0, 42.0)
 	return Rect2(vs.x - 150.0, 316.0 + float(k) * 30.0, 136.0, 26.0)
 
 func ev3_fire(kind: String) -> bool:
@@ -1845,37 +1873,37 @@ func ev3_fire(kind: String) -> bool:
 				ci -= 1
 			if n == 0:
 				return false
-			msg_text = "倒れた者たちが、起き上がる…"
+			ev_text = "倒れた者たちが、起き上がる…"
 			shake = maxf(shake, 0.25)
 			tone("sine", 70.0, 40.0, 0.9, 0.1)
 		"bloodmoon":
 			if ev3.has("moon"):
 				return false
 			ev3["moon"] = {"t": 75.0, "w": 0.0, "n": 0}
-			msg_text = "空に、血のように赤い月が昇った…"
+			ev_text = "空に、血のように赤い月が昇った…"
 			tone("sine", 60.0, 40.0, 2.0, 0.12)
 			flash = maxf(flash, 0.3)
 		"doll":
 			if ev_pack(3, 8.0, 11.0, "人形", 1.1, true) == 0:
 				return false
-			msg_text = "どこかで、人形が笑った…"
+			ev_text = "どこかで、人形が笑った…"
 			tone("triangle", 900.0, 700.0, 0.6, 0.05)
 		"mirror":
 			if ev_pack(1, 5.0, 7.0, "鏡の中の影", 1.2, true, 2.0) == 0:
 				return false
-			msg_text = "背後に、もう一人の自分が立っていた"
+			ev_text = "背後に、もう一人の自分が立っていた"
 		"parade":
 			if ev3.has("par"):
 				return false
 			var nv := Vector2.from_angle(rng.randf() * TAU)
 			ev3["par"] = {"t": 0.0, "o": ppos + nv * -3.0 + Vector2(-nv.y, nv.x) * 9.0, "d": Vector2(nv.y, -nv.x), "moved": false}
-			msg_text = "提灯の列が、闇の向こうから近づいてくる…動くな。"
+			ev_text = "提灯の列が、闇の向こうから近づいてくる…動くな。"
 			tone("sine", 220.0, 200.0, 1.4, 0.07)
 		"eye":
 			if ev3.has("eye"):
 				return false
 			ev3["eye"] = {"t": 0.0, "still": 0.0}
-			msg_text = "空が裂け、巨大な眼がこちらを見ている…"
+			ev_text = "空が裂け、巨大な眼がこちらを見ている…"
 			tone("sine", 44.0, 34.0, 3.0, 0.14)
 		"crows":
 			if ev3.has("crow"):
@@ -1884,7 +1912,7 @@ func ev3_fire(kind: String) -> bool:
 			for q in 46:
 				b.append([rng.randf_range(0.05, 0.8), rng.randf_range(0.0, 1.2), rng.randf_range(0.7, 1.4), rng.randf() * 6.0])
 			ev3["crow"] = {"t": 0.0, "b": b, "sp": false}
-			msg_text = "おびただしい数の鴉が、空を覆った…"
+			ev_text = "おびただしい数の鴉が、空を覆った…"
 			for q in 4:
 				tone("sawtooth", rng.randf_range(900.0, 1500.0), rng.randf_range(500.0, 800.0), 0.35, 0.04)
 		"horseman":
@@ -1892,7 +1920,7 @@ func ev3_fire(kind: String) -> bool:
 				return false
 			var hd := Vector2.from_angle(rng.randf() * TAU)
 			ev3["hh"] = {"t": 0.0, "warn": 2.4, "s": ppos - hd * 22.0, "d": hd, "p": ppos - hd * 22.0, "hit": false, "done": {}}
-			msg_text = "蹄の音が、近づいてくる…　地面の赤い線から離れろ！"
+			ev_text = "蹄の音が、近づいてくる…　地面の赤い線から離れろ！"
 			tone("sine", 70.0, 50.0, 1.0, 0.12)
 		_:
 			return false
@@ -1906,7 +1934,7 @@ func _update_ev3(dt: float) -> void:
 		p_slc -= dt
 		if p_slc <= 0.0:
 			p_slc = 0.0
-			msg_text = "呪いの祝福が、解けた"
+			ev_text = "呪いの祝福が、解けた"
 			msg_t = 2.5
 	ev3t["horse"] = maxf(0.0, float(ev3t["horse"]) - dt)
 	if float(ev3t["fairy"]) > 0.0:
@@ -1945,7 +1973,7 @@ func _update_ev3(dt: float) -> void:
 					e_max[mi] = e_hp[mi]
 		if float(mo["t"]) <= 0.0:
 			ev3.erase("moon")
-			msg_text = "赤い月が、沈んでいく"
+			ev_text = "赤い月が、沈んでいく"
 			msg_t = 2.5
 	if ev3.has("par"):
 		var par: Dictionary = ev3["par"]
@@ -1955,12 +1983,12 @@ func _update_ev3(dt: float) -> void:
 		if float(par["t"]) >= 13.0:
 			ev3.erase("par")
 			if par["moved"]:
-				msg_text = "提灯の列が、一斉にこちらを振り向いた！"
+				ev_text = "提灯の列が、一斉にこちらを振り向いた！"
 				tone("sawtooth", 300.0, 120.0, 0.8, 0.1)
 				ev_pack(2, 4.0, 7.0, "提灯の亡者", 1.35, true)
 				ev_pack(3, 4.0, 7.0, "提灯の亡者", 1.35)
 			else:
-				msg_text = "息を潜め、やり過ごした。列は静かに消えていった…"
+				ev_text = "息を潜め、やり過ごした。列は静かに消えていった…"
 				php = pmaxhp
 				pmp = pmaxmp
 				_glow_at(ppos, Color(0.78, 1.0, 0.75))
@@ -1982,7 +2010,7 @@ func _update_ev3(dt: float) -> void:
 			if int(ey.get("n", 0)) == 0:
 				hor._prize(ppos + Vector2(1.0, 0.6), true)
 				_glow_at(ppos + Vector2(1.0, 0.6), Color(1.0, 0.8, 0.4))
-			msg_text = "眼が、閉じた…"
+			ev_text = "眼が、閉じた…"
 			msg_t = 2.5
 	if ev3.has("crow"):
 		var cw: Dictionary = ev3["crow"]
@@ -2112,20 +2140,20 @@ func ev4_fire(kind: String) -> bool:
 			if ev4.has("bell"):
 				return false
 			ev4["bell"] = {"t": 0.0, "n": 0, "next": 1.8}
-			msg_text = "どこからか、弔いの鐘の音が聞こえてくる…"
+			ev_text = "どこからか、弔いの鐘の音が聞こえてくる…"
 			tone("sine", 90.0, 45.0, 2.2, 0.14)
 		"hands":
 			if ev4.has("hands"):
 				return false
 			ev4["hands"] = {"t": 0.0, "spots": [], "nx": 0.0}
-			msg_text = "足元の土が、ざわざわと蠢いている…動き続けろ。"
+			ev_text = "足元の土が、ざわざわと蠢いている…動き続けろ。"
 			tone("sawtooth", 70.0, 40.0, 1.6, 0.1)
 			shake = maxf(shake, 0.3)
 		"shadowwall":
 			if ev4.has("wall"):
 				return false
 			ev4["wall"] = {"t": 0.0, "d": Vector2.from_angle(rng.randf() * TAU), "c": ppos, "s": -24.0, "tick": 0.0, "pass": false, "in": false}
-			msg_text = "地平の向こうから、影の壁が迫ってくる…！"
+			ev_text = "地平の向こうから、影の壁が迫ってくる…！"
 			tone("sine", 55.0, 35.0, 2.4, 0.16)
 		"whisper":
 			if ev4.has("eyes"):
@@ -2134,7 +2162,7 @@ func ev4_fire(kind: String) -> bool:
 			for q in 30:
 				eyes.append({"p": ppos + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(2.6, 10.0), "ph": rng.randf() * TAU, "o": rng.randf_range(0.6, 3.2), "s": rng.randf_range(0.7, 1.5), "gold": rng.randf() < 0.2})
 			ev4["eyes"] = {"t": 0.0, "eyes": eyes}
-			msg_text = "闇の中に、無数の瞳が開いていく…"
+			ev_text = "闇の中に、無数の瞳が開いていく…"
 			tone("sine", 620.0, 180.0, 1.2, 0.03)
 		"coffin":
 			if ev4.has("coffin"):
@@ -2143,14 +2171,14 @@ func ev4_fire(kind: String) -> bool:
 			if f.x < 0.0:
 				return false
 			ev4["coffin"] = {"p": f}
-			msg_text = "近くに、鎖で縛られた古い棺が置かれている…"
+			ev_text = "近くに、鎖で縛られた古い棺が置かれている…"
 			tone("sine", 140.0, 70.0, 1.0, 0.1)
 			_glow_at(f, Color(0.47, 1.0, 0.67))
 		"clock":
 			if ev4.has("clock"):
 				return false
 			ev4["clock"] = {"t": 0.0, "n": 0, "done": false}
-			msg_text = "時計の針の音だけが響く…世界が、止まった。"
+			ev_text = "時計の針の音だけが響く…世界が、止まった。"
 			tone("square", 1800.0, 1500.0, 0.05, 0.06)
 		"girl":
 			if ev4.has("girl"):
@@ -2159,7 +2187,7 @@ func ev4_fire(kind: String) -> bool:
 			if f2.x < 0.0:
 				return false
 			ev4["girl"] = {"p": f2, "t": 0.0, "st": 0, "tt": 0.0, "sob": 0.0}
-			msg_text = "どこかで、少女のすすり泣きが聞こえる…近づかない方がいい。"
+			ev_text = "どこかで、少女のすすり泣きが聞こえる…近づかない方がいい。"
 		_:
 			return false
 	msg_t = 3.5
@@ -2182,7 +2210,7 @@ func _update_ev4(dt: float) -> void:
 			if int(b["n"]) < 5:
 				ev_pack(2, 6.0, 9.0, "弔いの亡者", 1.05)
 			else:
-				msg_text = "最後の鐘が鳴り響いた…死神が降り立つ。"
+				ev_text = "最後の鐘が鳴り響いた…死神が降り立つ。"
 				msg_t = 3.5
 				ev_pack(1, 8.0, 8.0, "鐘守の死神", 1.1, true, 4.0, 1.3)
 				ev4.erase("bell")
@@ -2214,7 +2242,7 @@ func _update_ev4(dt: float) -> void:
 			si -= 1
 		if float(h["t"]) >= 13.0 and spots.is_empty():
 			ev4.erase("hands")
-			msg_text = "手は土の中へ還っていった…"
+			ev_text = "手は土の中へ還っていった…"
 			msg_t = 2.5
 	if ev4.has("wall"):
 		var w: Dictionary = ev4["wall"]
@@ -2231,10 +2259,10 @@ func _update_ev4(dt: float) -> void:
 		if float(w["s"]) - 6.5 > pr and not w["pass"]:
 			w["pass"] = true
 			if w["in"]:
-				msg_text = "影の壁が通り過ぎ、闇の中から何かが這い出した…"
+				ev_text = "影の壁が通り過ぎ、闇の中から何かが這い出した…"
 				ev_pack(5, 4.0, 7.0, "影の残滓", 1.1)
 			else:
-				msg_text = "影の壁は、静かに通り過ぎていった。"
+				ev_text = "影の壁は、静かに通り過ぎていった。"
 			msg_t = 3.0
 		if float(w["s"]) > 36.5:
 			ev4.erase("wall")
@@ -2242,7 +2270,7 @@ func _update_ev4(dt: float) -> void:
 		var e: Dictionary = ev4["eyes"]
 		e["t"] = float(e["t"]) + dt
 		if float(e["t"]) > 10.0:
-			msg_text = "闇の中から、何かが一斉に飛び出した！"
+			ev_text = "闇の中から、何かが一斉に飛び出した！"
 			msg_t = 3.0
 			flash = maxf(flash, 0.3)
 			tone("sawtooth", 95.0, 45.0, 0.7, 0.09)
@@ -2261,7 +2289,7 @@ func _update_ev4(dt: float) -> void:
 			shake = maxf(shake, 0.5)
 			var r := rng.randf()
 			if r < 0.45:
-				msg_text = "棺の中には、古の宝が眠っていた！"
+				ev_text = "棺の中には、古の宝が眠っていた！"
 				evc.mark("coffin", 0, "宝が出てきた。落ちた品を拾おう")
 				_item_at(cp, 2, 80.0, "rare")
 				_item_at(cp, 2, 80.0, "")
@@ -2269,13 +2297,13 @@ func _update_ev4(dt: float) -> void:
 				_gold_at(cp, 80.0, 160.0, 0.6)
 				_glow_at(cp, Color(1.0, 0.86, 0.47), 2.0)
 			elif r < 0.78:
-				msg_text = "棺から、眠っていた亡者たちが這い出してきた！"
+				ev_text = "棺から、眠っていた亡者たちが這い出してきた！"
 				hor.scare("onryo")
 				evc.mark("coffin", 1, "亡者が出てきた")
 				flash = maxf(flash, 0.3)
 				ev_pack(8, 3.0, 5.0, "棺の亡者", 1.1, true)
 			else:
-				msg_text = "棺から立ちのぼる瘴気が、あなたを包み込む…"
+				ev_text = "棺から立ちのぼる瘴気が、あなたを包み込む…"
 				evc.mark("coffin", 1, "呪われた。10分間、受ける傷が35%増える（経験値は25%増）")
 				tone("sawtooth", 90.0, 30.0, 1.6, 0.12)
 				ev3_curse()
@@ -2297,7 +2325,7 @@ func _update_ev4(dt: float) -> void:
 			flash = maxf(flash, 0.5)
 			shake = maxf(shake, 0.8)
 			ev_pack(1, 6.0, 6.0, "時の死神", 1.1, true, 3.5, 1.25)
-			msg_text = "十二の鐘が鳴った…時の死神が現れる！"
+			ev_text = "十二の鐘が鳴った…時の死神が現れる！"
 			msg_t = 3.5
 		if float(c["t"]) > 13.0:
 			ev4.erase("clock")
@@ -2316,7 +2344,7 @@ func _update_ev4(dt: float) -> void:
 				tone("sawtooth", 90.0, 60.0, 1.2, 0.1)
 			elif float(g["t"]) > 60.0:
 				ev4.erase("girl")
-				msg_text = "少女のすすり泣きは、いつしか聞こえなくなった。"
+				ev_text = "少女のすすり泣きは、いつしか聞こえなくなった。"
 				msg_t = 2.5
 		elif int(g["st"]) == 1:
 			g["tt"] = float(g["tt"]) + dt
@@ -2329,7 +2357,7 @@ func _update_ev4(dt: float) -> void:
 				shake = maxf(shake, 1.0)
 				hurt_player(maxf(1.0, pmaxhp * 0.12), "phys")
 				p_slow = maxf(p_slow, 2.0)
-				msg_text = "少女が振り向いた——口が、耳まで裂けている！"
+				ev_text = "少女が振り向いた——口が、耳まで裂けている！"
 				hor.scare("girl")
 				msg_t = 3.5
 				ev_pack(5, 3.0, 5.0, "少女の怨念", 1.15, true)
@@ -2416,7 +2444,7 @@ func ev5_fire(kind: String) -> bool:
 			e_aik[gi] = 9
 			e_name[gi] = "宝担ぎの小鬼"
 			ev5["goblin"] = {"i": gi, "t": 0.0}
-			msg_text = "金貨袋を担いだ小鬼が、こちらを見て逃げ出した！ 捕まえろ！"
+			ev_text = "金貨袋を担いだ小鬼が、こちらを見て逃げ出した！ 捕まえろ！"
 			_glow_at(e_pos[gi], Color(1.0, 0.82, 0.39))
 			tone("triangle", 900.0, 1300.0, 0.3, 0.08)
 		"bounty":
@@ -2431,7 +2459,7 @@ func ev5_fire(kind: String) -> bool:
 			e_dmg[bi] *= 2.0 * 1.25
 			e_name[bi] = "賞金首ゲルド"
 			ev5["bounty"] = {"i": bi, "far": 0.0}
-			msg_text = "賞金首の気配がする… 倒せば褒美が出るという"
+			ev_text = "賞金首の気配がする… 倒せば褒美が出るという"
 			tone("sawtooth", 95.0, 45.0, 0.7, 0.09)
 		"spring":
 			if ev5.has("spring"):
@@ -2440,21 +2468,21 @@ func ev5_fire(kind: String) -> bool:
 			if f.x < 0.0:
 				return false
 			ev5["spring"] = {"p": f, "t": 0.0, "tk": 0.0}
-			msg_text = "近くに癒しの泉が湧いた！ 傍に立てば傷が癒える（25秒）"
+			ev_text = "近くに癒しの泉が湧いた！ 傍に立てば傷が癒える（25秒）"
 			tone("sine", 500.0, 900.0, 0.8, 0.08)
 			_glow_at(f, Color(0.47, 0.78, 1.0), 2.3)
 		"meteor":
 			if ev5.has("met"):
 				return false
 			ev5["met"] = {"t": 0.0, "nx": 0.0, "list": []}
-			msg_text = "空が赤く染まった…流星が降ってくる！ 足元の赤い光から離れろ"
+			ev_text = "空が赤く染まった…流星が降ってくる！ 足元の赤い光から離れろ"
 			tone("sine", 60.0, 35.0, 1.6, 0.14)
 			flash = maxf(flash, 0.2)
 		"goldrain":
 			if ev5.has("rain"):
 				return false
 			ev5["rain"] = {"t": 0.0, "nx": 0.0}
-			msg_text = "黄金の雨が降ってきた！ 拾え！"
+			ev_text = "黄金の雨が降ってきた！ 拾え！"
 			tone("triangle", 1100.0, 1700.0, 0.5, 0.07)
 		"blessing":
 			var bid: String = ["shr_haste", "shr_power", "shr_guard"][rng.randi() % 3]
@@ -2462,7 +2490,7 @@ func ev5_fire(kind: String) -> bool:
 			recalc()
 			php = minf(pmaxhp, php + pmaxhp * 0.4)
 			pmp = minf(pmaxmp, pmp + pmaxmp * 0.4)
-			msg_text = "通りがかった妖精が祝福をくれた：%s（75秒）" % (String(SkData.SK[bid]["n"]) if SkData.SK.has(bid) else "加護")
+			ev_text = "通りがかった妖精が祝福をくれた：%s（75秒）" % (String(SkData.SK[bid]["n"]) if SkData.SK.has(bid) else "加護")
 			_glow_at(ppos, Color(1.0, 0.78, 0.94))
 			tone("sine", 700.0, 1400.0, 0.5, 0.1)
 		"stampede":
@@ -2475,7 +2503,7 @@ func ev5_fire(kind: String) -> bool:
 					n += 1
 			if n == 0:
 				return false
-			msg_text = "地響きが近づく…魔物の群れが暴走してくる！"
+			ev_text = "地響きが近づく…魔物の群れが暴走してくる！"
 			tone("sawtooth", 95.0, 45.0, 0.7, 0.09)
 			shake = maxf(shake, 0.4)
 		"lostgift":
@@ -2485,14 +2513,14 @@ func ev5_fire(kind: String) -> bool:
 			_item_at(f2, 2, 60.0, "magic")
 			_gold_at(f2, 60.0, 140.0, 0.5)
 			_glow_at(f2, Color(1.0, 0.9, 0.55))
-			msg_text = "誰かの落とし物が、近くで光っている…"
+			ev_text = "誰かの落とし物が、近くで光っている…"
 		"curse":
 			if ev5.has("anc"):
 				return false
 			if query(ppos, 14.0).size() < 3:
 				return false
 			ev5["anc"] = {"t": 0.0, "p": ppos + Vector2.from_angle(rng.randf() * TAU) * 4.2, "done": false}
-			msg_text = "空気が凍りつく… 太古の呪いが、目を覚ました"
+			ev_text = "空気が凍りつく… 太古の呪いが、目を覚ました"
 			flash = maxf(flash, 0.22)
 			tone("sine", 48.0, 30.0, 2.2, 0.12)
 		"wanderer":
@@ -2502,7 +2530,7 @@ func ev5_fire(kind: String) -> bool:
 			if f3.x < 0.0:
 				return false
 			ev5["wander"] = {"p": f3, "t": 0.0, "tk": 0.0}
-			msg_text = "霧の中に、古びた外套の旅人が立っている… 近づいてみよう"
+			ev_text = "霧の中に、古びた外套の旅人が立っている… 近づいてみよう"
 			tone("sine", 330.0, 260.0, 1.4, 0.07)
 		_:
 			return false
@@ -2524,7 +2552,7 @@ func _update_ev5(dt: float) -> void:
 		if e_alive[gi] == 0:
 			var gp := e_pos[gi]
 			ev5.erase("goblin")
-			msg_text = "小鬼が金貨袋を落とした！"
+			ev_text = "小鬼が金貨袋を落とした！"
 			evc.mark("goblin", 0, "小鬼を倒した。金貨と品物を拾おう")
 			msg_t = 3.0
 			sfx("gold")
@@ -2537,7 +2565,7 @@ func _update_ev5(dt: float) -> void:
 			e_alive[gi] = 0
 			e_name.erase(gi)
 			ev5.erase("goblin")
-			msg_text = "小鬼は闇の中へ逃げ去った…"
+			ev_text = "小鬼は闇の中へ逃げ去った…"
 			evc.mark("goblin", 1, "倒せずに、逃げられた")
 			msg_t = 3.0
 	if ev5.has("bounty"):
@@ -2546,7 +2574,7 @@ func _update_ev5(dt: float) -> void:
 		if e_alive[bi] == 0:
 			var bp := e_pos[bi]
 			ev5.erase("bounty")
-			msg_text = "賞金首を討ち取った！ 褒美が転がり落ちた"
+			ev_text = "賞金首を討ち取った！ 褒美が転がり落ちた"
 			evc.mark("bounty", 0, "討ち取った。精霊の品をもらい、宝も落ちた")
 			msg_t = 3.5
 			_item_at(bp, 3, 100.0, "rare")
@@ -2576,7 +2604,7 @@ func _update_ev5(dt: float) -> void:
 				ftext(ppos + Vector2(0, -0.8), "+", Color(0.56, 0.88, 1.0), 13)
 		if float(sp["t"]) > 25.0:
 			ev5.erase("spring")
-			msg_text = "泉は静かに枯れていった"
+			ev_text = "泉は静かに枯れていった"
 			msg_t = 2.5
 	if ev5.has("met"):
 		var mt: Dictionary = ev5["met"]
@@ -2608,7 +2636,7 @@ func _update_ev5(dt: float) -> void:
 			mi -= 1
 		if float(mt["t"]) >= 9.0 and lst.is_empty():
 			ev5.erase("met")
-			msg_text = "流星群が止んだ"
+			ev_text = "流星群が止んだ"
 			msg_t = 2.5
 	if ev5.has("rain"):
 		var rn: Dictionary = ev5["rain"]
@@ -2622,7 +2650,7 @@ func _update_ev5(dt: float) -> void:
 				sparks(rq, Color(1.0, 0.9, 0.47), 6, 3.0)
 		if float(rn["t"]) >= 8.0:
 			ev5.erase("rain")
-			msg_text = "黄金の雨が上がった"
+			ev_text = "黄金の雨が上がった"
 			msg_t = 2.5
 	if ev5.has("anc"):
 		var an: Dictionary = ev5["anc"]
@@ -2648,11 +2676,11 @@ func _update_ev5(dt: float) -> void:
 				n += 1
 			_item_at(an["p"], 2, 90.0, "rare")
 			_gold_at(an["p"], 80.0, 200.0, 0.5)
-			msg_text = "亡霊が腕を掲げた——周囲の魔物が、すべて崩れ落ちた（%d体）" % n
+			ev_text = "亡霊が腕を掲げた——周囲の魔物が、すべて崩れ落ちた（%d体）" % n
 			msg_t = 4.0
 		if float(an["t"]) > 5.2:
 			ev5.erase("anc")
-			msg_text = "亡霊は、静かに闇へ溶けていった…"
+			ev_text = "亡霊は、静かに闇へ溶けていった…"
 			msg_t = 2.5
 	if ev5.has("wander"):
 		var w: Dictionary = ev5["wander"]
@@ -2667,14 +2695,14 @@ func _update_ev5(dt: float) -> void:
 			var r := rng.randf()
 			if r < 0.55:
 				ev3_give_rand()
-				msg_text = "旅人は静かに頷き、何かを手渡して霧に消えた"
+				ev_text = "旅人は静かに頷き、何かを手渡して霧に消えた"
 				evc.mark("wander", 0, "精霊の品をもらった（5〜8キーで使う）")
 			elif r < 0.85:
 				_item_at(wp, 2, 80.0, "rare")
-				msg_text = "旅人は古びた品を残して霧に消えた"
+				ev_text = "旅人は古びた品を残して霧に消えた"
 				evc.mark("wander", 0, "品物を置いていった。拾おう")
 			else:
-				msg_text = "旅人が振り向いた——顔が、ない！"
+				ev_text = "旅人が振り向いた——顔が、ない！"
 				hor.scare("mimic")
 				evc.mark("wander", 1, "正体は亡者だった")
 				flash = maxf(flash, 0.4)
@@ -2688,7 +2716,7 @@ func _update_ev5(dt: float) -> void:
 			_glow_at(wp, Color(0.78, 0.86, 1.0), 2.0)
 		elif float(w["t"]) > 50.0:
 			ev5.erase("wander")
-			msg_text = "旅人は霧の中へ去っていった"
+			ev_text = "旅人は霧の中へ去っていった"
 			msg_t = 2.5
 
 func _draw_ev5(n: Node2D) -> void:
@@ -2748,7 +2776,7 @@ func fire_event(kind: String) -> void:
 	if kind == "ambush":
 		evc.quick("奇襲", 2, "背後に敵が現れた。振り向いて戦え")
 		# 背後からの奇襲
-		msg_text = "背後で、何かが動いた…"
+		ev_text = "背後で、何かが動いた…"
 		msg_t = 2.5
 		flash = 0.25
 		shake = maxf(shake, 0.2)
@@ -2759,7 +2787,7 @@ func fire_event(kind: String) -> void:
 	if kind == "blackout":
 		# 灯が消える：しばらく手元しか見えない
 		blackout_t = 7.0
-		msg_text = "灯が消えた。耳元で誰かが囁く…"
+		ev_text = "灯が消えた。耳元で誰かが囁く…"
 		msg_t = 3.0
 		tone("sine", 300.0, 180.0, 1.2, 0.03)
 		tone("sine", 52.0, 36.0, 1.4, 0.12)
@@ -2768,7 +2796,7 @@ func fire_event(kind: String) -> void:
 		return
 	if kind == "hunter":
 		# 追跡者：鎖の音のあと、強い敵が遠くから追ってくる
-		msg_text = "遠くで、鎖を引きずる音がする…"
+		ev_text = "遠くで、鎖を引きずる音がする…"
 		msg_t = 3.0
 		tone("sine", 55.0, 35.0, 1.2, 0.12)
 		ev_queue.append([3.0, "hunter2"])
@@ -2782,7 +2810,7 @@ func fire_event(kind: String) -> void:
 			e_max[hi] = e_hp[hi]
 			e_dmg[hi] *= 2.0
 			e_name[hi] = "追跡者"
-			msg_text = "追跡者が、あなたを見つけた"
+			ev_text = "追跡者が、あなたを見つけた"
 			msg_t = 3.0
 			tone("sawtooth", 70.0, 40.0, 0.9, 0.1)
 			shake = maxf(shake, 0.25)
@@ -2792,7 +2820,7 @@ func fire_event(kind: String) -> void:
 		var sp2 := ppos + Vector2.from_angle(sa) * 6.0
 		add_ring(sp2, 5.0, 0.6, Color(0.78, 0.63, 1.0))
 		tone("sawtooth", 1500.0, 300.0, 0.7, 0.06)
-		msg_text = "どこかで悲鳴が響いた"
+		ev_text = "どこかで悲鳴が響いた"
 		evc.quick("悲鳴", 2, "悲鳴のした方から、敵が2体近づいてくる")
 		msg_t = 2.5
 		flash = 0.18
@@ -2815,7 +2843,7 @@ func fire_event(kind: String) -> void:
 		flash = 0.14
 	elif kind == "behind":
 		# 背後の気配：何も言わず、すぐ後ろに現れる
-		msg_text = "……すぐ後ろに"
+		ev_text = "……すぐ後ろに"
 		tone("sine", 52.0, 36.0, 1.4, 0.12)
 		msg_t = 2.0
 		var a2 := (iso(ppos + last_dir) - iso(ppos)).angle() + PI
@@ -3053,6 +3081,7 @@ func _boss_rest(dt: float) -> void:
 		elif floor_no >= Areas.FLOORS:
 			diff = mini(2, diff + 1)
 			enter_floor(1)
+			talk.major("全ACTを制覇", "けれど、鐘の音はまだ底まで届いていない", "%s へ" % Areas.DIFF_N[diff])
 			msg_text = "全ACTを制覇！  %s へ" % Areas.DIFF_N[diff]
 		else:
 			enter_floor(floor_no + 1)
@@ -3154,7 +3183,7 @@ func save_game(force_cloud: bool = false) -> void:
 	if title_open and (title_ur if ura else title_sv).is_empty():
 		return      # まだ始めていないのに、空のセーブを作らない
 	var t := int(Time.get_unix_time_from_system())
-	var d := {"floor": int(net.home.get("floor", 1)) if is_guest() else floor_no, "diff": int(net.home.get("diff", 0)) if is_guest() else diff, "cls": cls, "sex": sex, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills, "tk": tickets, "lvl": plvl, "xp": pxp, "gold": gold, "pots": pots, "bv": bonus_vit, "be": bonus_ene, "bs": bonus_str, "bd": bonus_dex, "skl": sk_lv, "wps": wps, "sp": stat_pts, "kp": skill_pts, "alt": alt, "sw": sw, "chn": chests_n, "st": story.seen if story != null else {}, "evi": evi, "mc": merc_on, "ac": acfg, "stash": stash, "sold": sold, "t": t}
+	var d := {"floor": int(net.home.get("floor", 1)) if is_guest() else floor_no, "diff": int(net.home.get("diff", 0)) if is_guest() else diff, "cls": cls, "sex": sex, "eq": eq, "bag": bag, "qs": qs, "picks": picks, "spk": sp_kills, "kills": kills, "tk": tickets, "lvl": plvl, "xp": pxp, "gold": gold, "pots": pots, "bv": bonus_vit, "be": bonus_ene, "bs": bonus_str, "bd": bonus_dex, "skl": sk_lv, "wps": wps, "sp": stat_pts, "kp": skill_pts, "alt": alt, "sw": sw, "chn": chests_n, "st": story.seen if story != null else {}, "evi": evi, "mc": merc_on, "mg": merc_gear, "ac": acfg, "stash": stash, "sold": sold, "t": t}
 	if ura:
 		d["gm"] = gm
 	var txt := var_to_str(d)
@@ -3412,6 +3441,7 @@ func apply_save(sv: Dictionary) -> void:
 	for ek in EVI_K:
 		evi[ek] = int(sv.get("evi", {}).get(ek, 0))
 	merc_on = (sv.get("mc", []) as Array).duplicate()
+	merc_gear = (sv.get("mg", {}) as Dictionary).duplicate(true)
 	for ack in (sv.get("ac", {}) as Dictionary):
 		acfg[ack] = sv["ac"][ack]
 	stash = sv.get("stash", [])
@@ -3721,6 +3751,7 @@ func quest_claim_all() -> void:
 		var bg := int(round((400.0 + float(floor_no) * 150.0) * (1.0 + float(diff) * 0.8)))
 		gold += bg
 		gain_xp(round(xp_need(plvl) * 0.5))
+		talk.major("依頼をすべて達成", "村長エルダが、深く頭を下げた", "ユニーク装備と %dG を受け取った" % bg)
 		msg_text = "★全部達成ボーナス！ ユニーク装備と %dG を受け取った" % bg
 		msg_t = 4.0
 	elif n > 0:
@@ -3980,7 +4011,7 @@ func _update_tod(dt: float) -> void:
 			tod_night_no += 1
 			tod_blood = rng.randf() < 0.4
 			if tod_blood and _outdoor():
-				msg_text = "月が血の色に染まった…血月の夜だ"
+				ev_text = "月が血の色に染まった…血月の夜だ"
 				msg_t = 4.0
 				tod_scare = 1.0
 				tone("sawtooth", 90.0, 40.0, 2.0, 0.1)
@@ -4023,7 +4054,7 @@ func _update_tod(dt: float) -> void:
 		var bd := Vector2.from_angle(face + PI + rng.randf_range(-0.6, 0.6))
 		var gi := _spawn_ghost(3.2, true)
 		if gi >= 0:
-			msg_text = "――背後に気配が！"
+			ev_text = "――背後に気配が！"
 			msg_t = 2.0
 			tod_scare = 1.0
 			shake = maxf(shake, 0.25)
@@ -4155,7 +4186,7 @@ func _dark_tick(st: Dictionary, kinds: Array, sdt: float, d: float) -> void:
 		blackout_t = 6.5
 		dk_cd = t_total + 24.0
 		st["dk"] = rng.randf_range(18.0, 26.0)
-		msg_text = "光が…喰われていく"
+		ev_text = "光が…喰われていく"
 		msg_t = 3.0
 		tone("sawtooth", 110.0, 24.0, 2.8, 0.12)
 		tone("sine", 55.0, 30.0, 3.0, 0.12)
@@ -4169,7 +4200,7 @@ func _dark_tick(st: Dictionary, kinds: Array, sdt: float, d: float) -> void:
 		for q in 6:
 			var a := rng.randf() * TAU
 			ills.append({"p": ppos + Vector2.from_angle(a) * rng.randf_range(6.0, 9.0), "t": 0.0, "sp": rng.randf_range(2.2, 3.2), "ph": rng.randf() * 6.0})
-		msg_text = "耳元で、囁き声がする…"
+		ev_text = "耳元で、囁き声がする…"
 		msg_t = 3.0
 		tone("sine", 620.0, 180.0, 1.2, 0.03)
 		tone("triangle", 260.0, 90.0, 1.6, 0.03)
@@ -4411,8 +4442,6 @@ func open_panels() -> Array:
 	var a: Array = []
 	if menu_open:
 		a.append(["menu", menu_panel()])
-	if merc_open:
-		a.append(["merc", merc_panel()])
 	if acfg_open:
 		a.append(["acfg", ac_panel()])
 	if inv_open:
@@ -4459,6 +4488,15 @@ func close_panel(k: String) -> void:
 			wp_open = false
 	sfx("ui")
 
+## 開いている画面の上か（その下のチャットは押せない）
+func _panel_at(p: Vector2) -> bool:
+	if pause_open or help_open or ura_open or smith_open:
+		return true
+	for l in open_panels():
+		if Rect2(l[1]).grow(4.0).has_point(p) or close_btn(l[1]).has_point(p):
+			return true
+	return false
+
 func _close_click(p: Vector2) -> bool:
 	if cloud != null and cloud.is_open():
 		return false
@@ -4480,7 +4518,7 @@ func ui_over(p: Vector2) -> bool:
 		return true
 	if minimap != null and minimap.visible and minimap.get_global_rect().has_point(p):
 		return true
-	if ham_btn().has_point(p):
+	if ham_btn().has_point(p) or (talk != null and talk.hit(p)):
 		return true
 	for l in open_panels():
 		if Rect2(l[1]).grow(4.0).has_point(p) or close_btn(l[1]).has_point(p):
@@ -4489,6 +4527,19 @@ func ui_over(p: Vector2) -> bool:
 		if int(evi[EVI_K[k]]) > 0 and evi_btn(k).has_point(p):
 			return true
 	return false
+
+## 新しい地に着いた知らせ
+func _floor_major() -> void:
+	var ar: Array = Areas.area(floor_no)
+	match mode:
+		"cave":
+			talk.major("洞窟", "暗闇の奥に、主の気配がする", "入口の光から外へ戻れる")
+		"cow":
+			talk.major("牛の牧場", "モォォ……　何かがおかしい", "無数の牛たち。奥の牛王を倒せ（すべての装備が落ちる）", true)
+		"ghost":
+			talk.major("幽冥の線路", "ここは、生者の来る場所ではない", "強敵ばかり。奥の車掌を倒せば切符が手に入る", true)
+		_:
+			talk.major("ACT%d　%s" % [ar[0], ar[1]], ar[2], Areas.VNAME[ar[0]] + "（村）　" + (story.goal() if story != null else ""))
 
 func ham_btn() -> Rect2:
 	return Rect2(14.0, 44.0, 46.0, 34.0)
@@ -6145,7 +6196,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 			ut.pressed = ev.pressed
 			ph.input(ut)
 			ui_hold = true
-		elif ev is InputEventKey and ev.pressed and not ev.echo and ev.keycode in [KEY_ESCAPE, KEY_U]:
+		elif ev is InputEventKey and ev.pressed and not ev.echo and ev.keycode in [KEY_ESCAPE, KEY_U] or ev is InputEventKey and ev.pressed and not ev.echo and ev.keycode == KEY_M and merc_open:
 			ph.close()
 		get_viewport().set_input_as_handled()
 		return
@@ -6155,6 +6206,16 @@ func _unhandled_input(ev: InputEvent) -> void:
 			# 右ボタン：動かさずにすぐ離したら技、押している間は向きを変える
 			if v25.t3.rot_end() and tp_on() and not _ui_blocks():
 				use_skill(1, _aim())
+	if ev is InputEventMouseButton and ev.pressed and not title_open and not tab_on() and talk != null and not _panel_at(ev.position):
+		var wd: float = 2.0 if ev.button_index == MOUSE_BUTTON_WHEEL_UP else (-2.0 if ev.button_index == MOUSE_BUTTON_WHEEL_DOWN else 0.0)
+		if (wd != 0.0 and talk.wheel(ev.position, wd)) or (ev.button_index == MOUSE_BUTTON_LEFT and talk.click(ev.position)):
+			ui_hold = true
+			get_viewport().set_input_as_handled()
+			return
+	if ev is InputEventKey and ev.pressed and not ev.echo and ev.keycode in [KEY_ENTER, KEY_KP_ENTER] and not _ui_blocks() and talk != null:
+		talk.open_input()
+		get_viewport().set_input_as_handled()
+		return
 	if ev is InputEventMouseButton and ev.pressed and not title_open and _close_click(ev.position):
 		ui_hold = true
 		get_viewport().set_input_as_handled()
@@ -6187,16 +6248,6 @@ func _unhandled_input(ev: InputEvent) -> void:
 			return
 		if ev is InputEventKey and ev.pressed and not ev.echo and (ev.keycode == KEY_ESCAPE or ev.keycode == KEY_O):
 			acfg_open = false
-			get_viewport().set_input_as_handled()
-			return
-	if merc_open:
-		if (ev is InputEventMouseButton and ev.pressed) or (ev is InputEventScreenTouch and ev.pressed):
-			_merc_click(ev.position)
-			ui_hold = true
-			get_viewport().set_input_as_handled()
-			return
-		if ev is InputEventKey and ev.pressed and not ev.echo and (ev.keycode == KEY_ESCAPE or ev.keycode == KEY_M):
-			merc_open = false
 			get_viewport().set_input_as_handled()
 			return
 	if ev is InputEventScreenTouch or ev is InputEventScreenDrag:
@@ -6472,7 +6523,7 @@ func _update_mouse(dt: float, kb: bool) -> void:
 		return
 	if hold_r and cds[1] <= 0.0 and leap_t <= 0.0 and pmp >= float(skills[1]["mp"]):
 		use_skill(1, _aim())
-	if Input.is_key_pressed(KEY_E) and cds[2] <= 0.0 and leap_t <= 0.0 and pmp >= float(skills[2]["mp"]) and not touch_mode:
+	if Input.is_key_pressed(KEY_E) and not (talk != null and talk.typing()) and cds[2] <= 0.0 and leap_t <= 0.0 and pmp >= float(skills[2]["mp"]) and not touch_mode:
 		use_skill(2, _aim())
 	if leap_t > 0.0:
 		return
@@ -6572,6 +6623,7 @@ func new_game(c: String) -> void:
 	tickets = 0
 	evi = {"sl": 0, "horse": 0, "fairy": 0, "sword": 0}
 	merc_on = []
+	merc_gear = {}
 	auto_mode = 0
 	ev3t = {"horse": 0.0, "fairy": 0.0, "sword": 0.0}
 	p_slc = 0.0
@@ -6724,7 +6776,11 @@ func _process(dt: float) -> void:
 		minimap.offset_right = -14.0 - (ph.inr if tab_on() else 0.0)
 	if shared_ui() and minimap != null:
 		minimap.visible = false
-	if title_open or ((pause_open or help_open or ura_open or smith_open or (story != null and story.visible)) and not (net != null and net.live_on)):
+	if minimap != null and minimap.visible:
+		for l in open_panels():         # 窓と重なるときは、地図をしまう
+			if (l[1] as Rect2).grow(24.0).intersects(minimap.get_global_rect()):
+				minimap.visible = false
+	if title_open or ((pause_open or help_open or merc_open or ura_open or smith_open or (story != null and story.visible)) and not (net != null and net.live_on)):
 		hover_pos = Vector2(-999, -999) if touch_mode else get_viewport().get_mouse_position()
 		hud.queue_redraw()
 		if testing:
@@ -6778,7 +6834,7 @@ func _process(dt: float) -> void:
 		hover_e = maxi(-1, _pick_at(_ptr()))
 	# 矢印キーで移動（画面の向きに合わせて斜めのマップ上を歩く）
 	var kd := Vector2.ZERO
-	if not (inv_open or char_open or wp_open or acfg_open or merc_open or pause_open or help_open or title_open or shop_open or stash_open or quest_open) and php > 0.0:
+	if not (inv_open or char_open or wp_open or acfg_open or merc_open or pause_open or help_open or title_open or shop_open or stash_open or quest_open or (talk != null and talk.typing())) and php > 0.0:
 		if Input.is_key_pressed(KEY_LEFT): kd.x -= 1.0
 		if Input.is_key_pressed(KEY_RIGHT): kd.x += 1.0
 		if Input.is_key_pressed(KEY_UP): kd.y -= 1.0
@@ -7181,13 +7237,14 @@ func eq_set(slot: String, v) -> void:
 	else:
 		d[k] = v
 
-func say(t: String, sec: float = 2.5) -> void:
+func say(t: String, sec: float = 2.5, k: String = "") -> void:
+	msg_k = k
 	msg_text = t
 	msg_t = sec
 
 ## PCでも、スマホと同じ大きな画面を使うもの
 func shared_ui() -> bool:
-	return ura_open or smith_open or (title_open and title_pick)
+	return ura_open or smith_open or merc_open or (title_open and title_pick)
 
 func can_equip(it: Dictionary) -> bool:
 	return not Items.broken(it) and plvl >= int(it.get("reqLv", 1)) and p_str >= int(it.get("reqStr", 0)) and (String(it.get("cls", "")) == "" or String(it.get("cls", "")) == cls)
@@ -8630,7 +8687,7 @@ func train_start() -> void:
 	train = {"st": st, "ax": ax, "px": Vector2(-ax.y, ax.x), "t": 0.0, "arr": 24.0, "hit": false, "warn": false, "s": -999.0}
 	train_last = t_total
 	flash = 0.2
-	msg_text = "汽笛が鳴った… 見知らぬ駅が現れた！ 列車が来る前に駅へ（線路に入ると轢かれる）"
+	ev_text = "汽笛が鳴った… 見知らぬ駅が現れた！ 列車が来る前に駅へ（線路に入ると轢かれる）"
 	msg_t = 5.0
 
 func _update_train(dt: float) -> void:
@@ -8655,7 +8712,7 @@ func _update_train(dt: float) -> void:
 		if not train["warn"]:
 			train["warn"] = true
 			shake = maxf(shake, 0.25)
-			msg_text = "列車が近づいてくる！"
+			ev_text = "列車が近づいてくる！"
 			msg_t = 2.0
 		var tp: Vector2 = train["st"] + train["px"] * 1.9
 		if not train["hit"]:
@@ -8666,7 +8723,7 @@ func _update_train(dt: float) -> void:
 					php = maxf(1.0, php - maxf(60.0, pmaxhp * 0.6))
 					shake = 0.6
 					flash = 0.4
-					msg_text = "幽霊列車に撥ね飛ばされた！"
+					ev_text = "幽霊列車に撥ね飛ばされた！"
 					msg_t = 2.5
 					break
 		if t >= arr and t < arr + 8.0 and ppos.distance_to(train["st"]) < 2.8:
@@ -8967,6 +9024,7 @@ func _player_die() -> void:
 	if cam:
 		cam.position = iso(ppos)
 		cam.reset_smoothing()
+	talk.major("あなたは倒れた", "鐘の音が、あなたを呼び戻す", "金貨 %dG を失い、村で目を覚ました" % lost, true)
 	msg_text = "あなたは倒れた…　金貨 %dG を失い、村で蘇った" % lost
 	msg_t = 4.0
 
@@ -10610,23 +10668,6 @@ func merc_toggle(c: String) -> void:
 	msg_t = 2.5
 	_merc_spawn_all()
 
-func merc_panel() -> Rect2:
-	var vs := get_viewport().get_visible_rect().size
-	return Rect2(vs.x * 0.5 - 560.0, 90.0, 1120.0, 440.0)
-
-func merc_row(k: int) -> Rect2:
-	var pr := merc_panel()
-	return Rect2(pr.position.x + 16.0 + float(k % 2) * 546.0, pr.position.y + 66.0 + float(k / 2) * 54.0, 540.0, 50.0)
-
-func _merc_click(p: Vector2) -> void:
-	if not merc_panel().has_point(p):
-		merc_open = false
-		return
-	for k in Heroes.ORDER.size():
-		if merc_row(k).has_point(p):
-			merc_toggle(Heroes.ORDER[k])
-			return
-
 func merc_btn() -> Rect2:
 	return _mrect(2)
 
@@ -10874,7 +10915,7 @@ func _player_wants(it: Dictionary) -> bool:
 	return it_score(it) > mn
 
 func _merc_auto_gear() -> void:
-	if mact.is_empty():
+	if mact.is_empty() or not bool(acfg.get("mauto", true)):
 		return
 	for a in mact:
 		var g: Dictionary = a["eqm"]
@@ -10905,6 +10946,55 @@ func _merc_auto_gear() -> void:
 			msg_text = "%s の装備を自動で更新した（%dか所）" % [a["name"], ch]
 			msg_t = 2.5
 			sfx("equip")
+
+## その傭兵が着けられる物か（職業に合う武器・盾だけ）
+func merc_can(c: String, it) -> bool:
+	if it == null or it.get("tp", false) or Items.broken(it) or not EQ_ALL.has(String(it.get("slot", ""))):
+		return false
+	var sl := String(it["slot"])
+	var pref: Array = Items.D.CLS[c]["pref"] if Items.D.CLS.has(c) else []
+	return not ((sl == "weapon" or sl == "shield") and pref.size() > 0 and not pref.has(String(it.get("t", ""))))
+
+func _merc_regear(c: String) -> void:
+	for a in mact:
+		if a["cls"] == c and not a.has("remote"):
+			_merc_apply_gear(a)
+
+func merc_give(c: String, bi: int) -> void:
+	var it = bag[bi]
+	if not merc_can(c, it):
+		return
+	if not merc_gear.has(c):
+		merc_gear[c] = {}
+	var g: Dictionary = merc_gear[c]
+	var sl := String(it["slot"])
+	if sl == "ring" and g.get("ring") != null and (g.get("ring2") == null or it_score(g["ring2"]) < it_score(g["ring"])):
+		sl = "ring2"
+	var old = g.get(sl)
+	g[sl] = it
+	bag[bi] = old
+	_merc_regear(c)
+	acfg["mauto"] = false       # 手で選んだ物を、自動で取りかえてしまわない
+	sfx("equip")
+	msg_text = "%s に %s をわたした" % [MERC_NM.get(c, c), it["name"]]
+	msg_t = 2.0
+	save_game()
+
+func merc_take(c: String, sl: String) -> void:
+	var g: Dictionary = merc_gear.get(c, {})
+	if g.get(sl) == null:
+		return
+	var k := bag.find(null)
+	if k < 0:
+		msg_text = "持ち物がいっぱいだ"
+		msg_t = 1.5
+		return
+	bag[k] = g[sl]
+	g.erase(sl)
+	_merc_regear(c)
+	acfg["mauto"] = false
+	sfx("equip")
+	save_game()
 
 ## 傭兵が覚えている技（レベルで自動習得）
 func _merc_known(a: Dictionary) -> Array:
@@ -12491,7 +12581,13 @@ class Hud extends Control:
 				im.set_pixel(x, y, Color(b * 0.99, b * 0.97, b * 0.94))
 		_marble = ImageTexture.create_from_image(im)
 		return _marble
-	func _stone(r: Rect2, fill: Color, edge: Color, w: float = 2.0, hov: bool = false) -> void:
+	func _stone(r: Rect2, fill: Color, edge: Color, w: float = 2.0, plain: bool = false) -> void:
+		if not plain and r.size.y >= 150.0 and r.size.x >= 150.0:
+			main.skin.panel(self, r, fill, edge)
+			return
+		if not plain and r.size.y >= 22.0 and r.size.y <= 130.0 and r.size.x >= r.size.y * 1.3:
+			main.skin.plank(self, r, fill, edge, r.has_point(main.hover_pos))
+			return
 		var tint := Color(clampf(fill.r * 1.7 + 0.1, 0.0, 1.0), clampf(fill.g * 1.7 + 0.1, 0.0, 1.0), clampf(fill.b * 1.7 + 0.1, 0.0, 1.0), fill.a)
 		draw_texture_rect(_marble_tex(), r, true, tint)
 		var sz := r.size
@@ -12608,6 +12704,8 @@ class Hud extends Control:
 			var ax := vs.x * 0.5 - aw * 0.5
 			draw_rect(Rect2(ax - 10.0, vs.y - (34.0 if tab else 138.0), aw + 20.0, 28.0 if tab else 20.0), Color(0, 0, 0, 0.55))
 			draw_string(font, Vector2(ax, vs.y - (13.0 if tab else 123.0)), an, HORIZONTAL_ALIGNMENT_LEFT, -1, 19 if tab else 13, Color(1.0, 0.82, 0.55))
+		if not main.title_open and not (main.story != null and main.story.visible):
+			main.talk.draw(self, vs, font)
 		if not tab:
 			_hud_menu(vs, font)
 		# 精霊の品（ブラウザ版 ev3Bar）：持っている数と効果の残り秒。クリックか 5〜8 で使う
@@ -12655,11 +12753,12 @@ class Hud extends Control:
 				_stone(pr2, Color(0.06, 0.045, 0.04, 0.98), Color(0.5, 0.38, 0.2), 3.0)
 				draw_string(font, pr2.position + Vector2(0, 50), "一時停止", HORIZONTAL_ALIGNMENT_CENTER, pr2.size.x, 26, Color(0.95, 0.8, 0.5))
 				var muted := AudioServer.is_bus_mute(AudioServer.get_bus_index("Master"))
-				var pn := ["ゲームに戻る", "設定（画面・ゲーム・音）", "操作方法", "全画面 ／ ウィンドウ 切替", "音: " + ("OFF" if muted else "ON"), "セーブしてタイトルへ", "物語（なぜ戦うのか）を見返す"]
+				var pn := ["ゲームに戻る", "設定（画面・ゲーム・音）", "操作方法", "全画面 ／ ウィンドウ 切替", "音: " + ("OFF" if muted else "ON"), "セーブしてタイトルへ", "物語を見返す"]
 				for pk in 7:
 					var pb: Rect2 = main.pause_btn(pk)
 					var hov: bool = pb.has_point(main.hover_pos)
 					_stone(pb, Color(0.26, 0.18, 0.08) if hov else Color(0.14, 0.1, 0.07), Color(0.95, 0.78, 0.4) if hov else Color(0.5, 0.38, 0.2), 2.0)
+					main.skin.skull_btn(self, pb, hov, true, true)
 					draw_string(font, pb.position + Vector2(0, 27), pn[pk], HORIZONTAL_ALIGNMENT_CENTER, pb.size.x, 16, Color(0.95, 0.88, 0.7))
 				if main.set_open:
 					_settings_panel(font, vs)
@@ -12690,37 +12789,15 @@ class Hud extends Control:
 		draw_string_outline(font, Vector2(rx, 200.0 if tab else 196.0), albl, HORIZONTAL_ALIGNMENT_RIGHT, rw, 19 if tab else 14, 4, Color(0, 0, 0, 0.8))
 		draw_string(font, Vector2(rx, 200.0 if tab else 196.0), albl, HORIZONTAL_ALIGNMENT_RIGHT, rw, 19 if tab else 14, Color(0.64, 0.6, 0.5))
 		var panel_up: bool = main.inv_open or main.quest_open or main.char_open or main.wp_open or main.pause_open or main.help_open or main.title_open
-		if main.banner_t > 0.0 and not panel_up:
-			var al: float = minf(1.0, main.banner_t)
-			var bt := "ACT%d　%s" % [ar[0], ar[1]]
-			var b2: String = ar[2]
-			var b3: String = Areas.VNAME[ar[0]] + "（村）"
-			if main.mode == "cave":
-				bt = "洞窟"
-				b2 = "暗闇の奥に、主の気配がする"
-				b3 = "入口の光から外へ戻れる"
-			elif main.mode == "cow":
-				bt = "牛の牧場"
-				b2 = "モォォ……　何かがおかしい"
-				b3 = "無数の牛たち。奥の牛王を倒せ（すべての装備が落ちる）"
-			elif main.mode == "ghost":
-				bt = "幽冥の線路"
-				b2 = "ここは、生者の来る場所ではない"
-				b3 = "強敵ばかり。奥の車掌を倒せば切符が手に入る"
-			draw_string(font, Vector2(vs.x * 0.5 - 200, 150), bt, HORIZONTAL_ALIGNMENT_CENTER, 400, 34, Color(0.95, 0.8, 0.45, al))
-			draw_string(font, Vector2(vs.x * 0.5 - 250, 182), b2, HORIZONTAL_ALIGNMENT_CENTER, 500, 20 if tab else 16, Color(0.8, 0.75, 0.65, al))
-			draw_string(font, Vector2(vs.x * 0.5 - 250, 206), b3, HORIZONTAL_ALIGNMENT_CENTER, 500, 19 if tab else 14, Color(0.6, 0.85, 1.0, al))
 		var now := Time.get_ticks_msec()
 		while main.msgs.size() > 0 and now - int(main.msgs[0][1]) > 5000:
 			main.msgs.pop_front()
-		for mi in main.msgs.size():
+		for mi in main.msgs.size() if (panel_up or main.shop_open or main.acfg_open or main.merc_open) and not main.title_open else 0:      # ふだんは、チャットの「システム」に出す
 			var age := float(now - int(main.msgs[mi][1])) / 1000.0
 			var ma := clampf(5.0 - age, 0.0, 1.0)
 			var my := vs.y - 172.0 - float(main.msgs.size() - 1 - mi) * (30.0 if tab else 25.0)
 			draw_string_outline(font, Vector2(vs.x * 0.5 - 330, my), String(main.msgs[mi][0]), HORIZONTAL_ALIGNMENT_CENTER, 660, 22 if tab else 18, 5, Color(0, 0, 0, 0.75 * ma))
 			draw_string(font, Vector2(vs.x * 0.5 - 330, my), String(main.msgs[mi][0]), HORIZONTAL_ALIGNMENT_CENTER, 660, 22 if tab else 18, Color(0.91, 0.86, 0.77, ma) if mi < main.msgs.size() - 1 else Color(1.0, 0.9, 0.5, ma))
-		if not panel_up and not main.title_open and not main.ph.active():
-			main.evc.draw(self, font, vs, tab)
 		if main.dbg_hud:
 			draw_string(font, Vector2(14, 200), "左クリック=移動/攻撃  右クリック=技  E=技2  1〜4/Q/W=ポーション  T=ポータル  G=切符  I=持ち物  ［ ］=階層移動", HORIZONTAL_ALIGNMENT_LEFT, vs.x - 280.0, 13, Color(0.7, 0.65, 0.55))
 		if main.title_open:
@@ -12729,6 +12806,8 @@ class Hud extends Control:
 				_help_panel(font, vs)
 	## PC版の左上のメニューと、開いている画面
 	func _hud_menu(vs: Vector2, font: Font) -> void:
+		if main.minimap != null and main.minimap.visible:
+			main.skin.rim(self, main.minimap.get_global_rect().grow(4.0), 16.0)
 		var hbn: Rect2 = main.ham_btn()
 		var hov_h: bool = hbn.has_point(main.hover_pos)
 		_stone(hbn, Color(0.2, 0.14, 0.07, 0.95) if (main.menu_open or hov_h) else Color(0.12, 0.09, 0.07, 0.95), Color(0.95, 0.78, 0.4) if main.menu_open else Color(0.5, 0.38, 0.2), 2.0)
@@ -12763,8 +12842,6 @@ class Hud extends Control:
 		var acb: Rect2 = main.acfg_btn()
 		_stone(acb, Color(0.12, 0.09, 0.07, 0.95), Color(0.42, 0.32, 0.18), 2.0)
 		draw_string(font, acb.position + mo, "ペット・自動設定 (O)", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.95, 0.88, 0.7))
-		if main.merc_open:
-			_merc_panel(font, vs)
 		if main.acfg_open:
 			_ac_panel(font, vs)
 		if main.inv_open:
@@ -12860,6 +12937,7 @@ class Hud extends Control:
 				var br := Rect2(pr.position.x + 400.0, y, 240.0, 30.0)
 				var onn: bool = vt == "ON"
 				_stone(br, Color(0.14, 0.26, 0.1) if onn else Color(0.2, 0.08, 0.07), Color(0.95, 0.78, 0.4) if br.has_point(main.hover_pos) else Color(0.5, 0.38, 0.2), 2.0)
+				main.skin.candle(self, Vector2(br.position.x + 34.0, br.get_center().y - 2.0), 30.0, onn)
 				draw_string(font, br.position + Vector2(0, 24), vt, HORIZONTAL_ALIGNMENT_CENTER, br.size.x, 16, Color(0.7, 1.0, 0.6) if onn else Color(1.0, 0.62, 0.55))
 			else:
 				for bi in 2:
@@ -12869,6 +12947,7 @@ class Hud extends Control:
 				draw_string(font, Vector2(pr.position.x + 440.0, y + 24.0), vt, HORIZONTAL_ALIGNMENT_CENTER, 160.0, 16, Color(1.0, 0.9, 0.6))
 		var bk: Rect2 = main.set_back()
 		_stone(bk, Color(0.26, 0.18, 0.08) if bk.has_point(main.hover_pos) else Color(0.14, 0.1, 0.07), Color(0.5, 0.38, 0.2), 2.0)
+		main.skin.skull_btn(self, bk, bk.has_point(main.hover_pos), true, true)
 		draw_string(font, bk.position + Vector2(0, 27), "戻る（Esc）", HORIZONTAL_ALIGNMENT_CENTER, bk.size.x, 16, Color(0.95, 0.88, 0.7))
 
 	## 能力と技の画面（C / S キー）：ブラウザ版と同じく、レベルアップで得たポイントを自分で振る
@@ -12877,7 +12956,7 @@ class Hud extends Control:
 		_stone(pr, Color(0.06, 0.045, 0.04, 0.97), Color(0.5, 0.38, 0.2), 3.0)
 		var o := pr.position
 		# 左：職業・経験値・能力点
-		draw_string(font, o + Vector2(16, 30), "能力", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.95, 0.8, 0.5))
+		draw_string(font, o + Vector2(46, 30), "能力", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.95, 0.8, 0.5))
 		draw_line(o + Vector2(14, 40), o + Vector2(288, 40), Color(0.3, 0.24, 0.14), 1.0)
 		var hb := Rect2(o + Vector2(16, 48), Vector2(272, 36))
 		draw_rect(hb, Color(0.1, 0.08, 0.06))
@@ -12998,7 +13077,7 @@ class Hud extends Control:
 	func _shop(font: Font) -> void:
 		var pr: Rect2 = main.shop_panel()
 		_stone(pr, Color(0.06, 0.045, 0.04, 0.97), Color(0.5, 0.38, 0.2), 3.0)
-		draw_string(font, pr.position + Vector2(10, 24), "行商人ハルド", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.95, 0.8, 0.5))
+		draw_string(font, pr.position + Vector2(36, 25), "行商人ハルド", HORIZONTAL_ALIGNMENT_LEFT, 92, 14, Color(0.95, 0.8, 0.5))
 		var sb: Rect2 = main.sell_button()
 		_stone(sb, Color(0.35, 0.12, 0.08) if main.sell_mode else Color(0.12, 0.1, 0.08), Color(1.0, 0.6, 0.4) if main.sell_mode else Color(0.4, 0.32, 0.2), 1.5)
 		draw_string(font, sb.position + Vector2(0, 17), "売却中" if main.sell_mode else "売却モード", HORIZONTAL_ALIGNMENT_CENTER, sb.size.x, 12, Color(1.0, 0.85, 0.7))
@@ -13042,7 +13121,7 @@ class Hud extends Control:
 	func _wp(font: Font) -> void:
 		var pr: Rect2 = main.wp_panel()
 		_stone(pr, Color(0.05, 0.06, 0.09, 0.97), Color(0.35, 0.55, 0.8), 3.0)
-		draw_string(font, pr.position + Vector2(18, 32), "ワープポイント ― 行き先を選ぶ", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.6, 0.85, 1.0))
+		draw_string(font, pr.position + Vector2(52, 34), "ワープポイント ― 行き先を選ぶ", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.6, 0.85, 1.0))
 		for f in range(1, Areas.FLOORS + 1):
 			var r: Rect2 = main.wp_row(f)
 			var ar: Array = Areas.area(f)
@@ -13054,9 +13133,9 @@ class Hud extends Control:
 		var pr: Rect2 = main.quest_panel()
 		_stone(pr, Color(0.06, 0.045, 0.04, 0.97), Color(0.5, 0.38, 0.2), 3.0)
 		var st: Dictionary = main._qst()
-		draw_string(font, pr.position + Vector2(22, 36), "村長エルダ ― 依頼（階層 %d）" % main.floor_no, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.95, 0.8, 0.5))
+		draw_string(font, pr.position + Vector2(54, 36), "村長エルダ ― 依頼（階層 %d）" % main.floor_no, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.95, 0.8, 0.5))
 		var sub: String = "「%s」" % main.story.elder()
-		draw_string(font, pr.position + Vector2(22, 62), sub, HORIZONTAL_ALIGNMENT_LEFT, pr.size.x - 40.0, 14, Color(0.75, 0.7, 0.6))
+		draw_string(font, pr.position + Vector2(54, 62), sub, HORIZONTAL_ALIGNMENT_LEFT, pr.size.x - 100.0, 14, Color(0.75, 0.7, 0.6))
 		for i in 4:
 			var y := pr.position.y + 84.0 + float(i) * 62.0
 			var need: int = main.quest_need(i)
@@ -13091,9 +13170,9 @@ class Hud extends Control:
 
 	## タイトル画面と職業えらび（ブラウザ版 showTitle / showClassSelect）
 	func _title(font: Font, vs: Vector2) -> void:
-		draw_rect(Rect2(Vector2.ZERO, vs), Color(0.02, 0.012, 0.012, 0.93))
-		for q in 6:
-			draw_rect(Rect2(Vector2.ZERO, vs).grow(-float(q) * 30.0), Color(0.35, 0.05, 0.03, 0.05), false, 34.0)
+		main.skin.wall(self, Rect2(Vector2.ZERO, vs), 0.55)
+		main.skin.eyes(self, Rect2(Vector2.ZERO, vs), 9, 1.5)
+		main.skin.frame(self, Rect2(Vector2.ZERO, vs).grow(-14.0), Color(0.5, 0.38, 0.2), 1.0, false)
 		var cx := vs.x * 0.5
 		if main.title_pick:
 			draw_string(font, Vector2(0, 80), "職業を選ぶ", HORIZONTAL_ALIGNMENT_CENTER, vs.x, 34, Color(0.95, 0.8, 0.45))
@@ -13125,6 +13204,7 @@ class Hud extends Control:
 			var off: bool = k == 1 and sv.is_empty()
 			var hov2: bool = b.has_point(main.hover_pos) and not off
 			_stone(b, Color(0.3, 0.2, 0.08) if hov2 else (Color(0.2, 0.13, 0.06) if k == 0 else Color(0.1, 0.075, 0.055)), Color(0.95, 0.78, 0.4) if hov2 else (Color(0.25, 0.2, 0.14) if off else Color(0.55, 0.42, 0.22)), 2.0)
+			main.skin.skull_btn(self, b, hov2, not off)
 			draw_string(font, b.position + Vector2(0, 32), names[k], HORIZONTAL_ALIGNMENT_CENTER, b.size.x, 17, Color(0.4, 0.36, 0.3) if off else Color(0.97, 0.9, 0.72))
 		if main.help_open:
 			draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, 0.7))
@@ -13157,26 +13237,6 @@ class Hud extends Control:
 					"c":
 						draw_string(font, r.position + Vector2(r.size.x - 74.0, 17), ("%dG" % int(main.acfg[k])) if k == "goldMin" else ("−%d" % int(main.acfg[k])), HORIZONTAL_ALIGNMENT_RIGHT, 66, 12, Color(1.0, 0.9, 0.5))
 		draw_string(font, pr.position + Vector2(0, pr.size.y - 14), main.tw("クリックで切替　（O / Esc で閉じる）　拾う物はペットとオートモードが対象", "タップで切替　拾う物はペットとオートモードが対象"), HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, 12, Color(0.65, 0.6, 0.5))
-
-	func _merc_panel(font: Font, vs: Vector2) -> void:
-		var pr: Rect2 = main.merc_panel()
-		draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, 0.5))
-		_stone(pr, Color(0.06, 0.045, 0.04, 0.98), Color(0.5, 0.38, 0.2), 3.0)
-		draw_string(font, pr.position + Vector2(0, 38), "傭兵を雇う（最大 %d 人・Lv は自分 −3）" % main.MERC_MAX, HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, 20, Color(0.95, 0.8, 0.5))
-		for k in Heroes.ORDER.size():
-			var c: String = Heroes.ORDER[k]
-			var r: Rect2 = main.merc_row(k)
-			var on: bool = main.merc_on.has(c)
-			var hov: bool = r.has_point(main.hover_pos)
-			_stone(r, Color(0.16, 0.2, 0.12) if on else (Color(0.2, 0.14, 0.08) if hov else Color(0.11, 0.08, 0.06)), Color(0.5, 0.85, 0.6) if on else Color(0.5, 0.38, 0.2), 2.0)
-			var col: Color = main.MERC_CT[c][4]
-			draw_circle(r.position + Vector2(20, 25), 9.0, col)
-			draw_string(font, r.position + Vector2(40, 22), "%s（%s）" % [main.MERC_NM.get(c, c), Heroes.CLASSES[c]["name"]], HORIZONTAL_ALIGNMENT_LEFT, 240, 16, Color(0.97, 0.9, 0.72))
-			var ct: Array = main.MERC_CT[c]
-			var kind := "回復" if c == "healer" else ("近接" if float(ct[3]) <= 0.0 else "遠隔")
-			draw_string(font, r.position + Vector2(40, 42), "%s　体力×%.2f 威力×%.2f" % [kind, float(ct[0]), float(ct[1])], HORIZONTAL_ALIGNMENT_LEFT, 380, 12, Color(0.7, 0.65, 0.55))
-			draw_string(font, r.position + Vector2(r.size.x - 120, 30), "雇用中 ✔" if on else "雇う", HORIZONTAL_ALIGNMENT_CENTER, 110, 16, Color(0.5, 0.95, 0.65) if on else Color(0.95, 0.85, 0.6))
-		draw_string(font, pr.position + Vector2(0, pr.size.y - 14), main.tw("クリックで 雇う／解雇　（M / Esc で閉じる）", "タップで 雇う／解雇"), HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, 12, Color(0.65, 0.6, 0.5))
 
 	func _cell(font: Font, r: Rect2, it, ph: String) -> void:
 		draw_rect(r, Color(0.09, 0.07, 0.055))
@@ -13220,8 +13280,8 @@ class Hud extends Control:
 			for q in main.stash:
 				if q != null:
 					tot += 1
-			draw_string(font, o + Vector2(16, 34), "倉庫", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.9, 0.78, 0.5))
-			draw_string(font, o + Vector2(70, 34), "預かり %d/250" % tot, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.62, 0.56, 0.44))
+			draw_string(font, o + Vector2(48, 34), "倉庫", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.9, 0.78, 0.5))
+			draw_string(font, o + Vector2(100, 34), "預かり %d/250" % tot, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.62, 0.56, 0.44))
 			_tabs(font, main.stash, main.st_page, true)
 			for k in main.BAG_PG:
 				var sr: Rect2 = main.stash_rect(k)
@@ -13232,7 +13292,7 @@ class Hud extends Control:
 			draw_string(font, o + Vector2(16, 300), main.tw("持ち物をクリックで預ける", "持ち物をタップして「倉庫へ入れる」"), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.75, 0.7, 0.6))
 			draw_string(font, o + Vector2(16, 320), main.tw("倉庫の品をクリックで取り出す", "倉庫の品をタップして「取り出す」"), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.75, 0.7, 0.6))
 		else:
-			draw_string(font, o + Vector2(16, 34), "装備", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.9, 0.78, 0.5))
+			draw_string(font, o + Vector2(48, 34), "装備", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.9, 0.78, 0.5))
 			var bb: Rect2 = main.best_btn()
 			_stone(bb, Color(0.3, 0.2, 0.08), Color(0.95, 0.78, 0.4), 1.5)
 			draw_string(font, bb.position + Vector2(0, 18), "元に戻す" if main.can_undo() else "最強装備", HORIZONTAL_ALIGNMENT_CENTER, bb.size.x, 13, Color(1.0, 0.9, 0.6))
@@ -13316,7 +13376,7 @@ class Hud extends Control:
 		p.x = minf(p.x, vs.x - w - 6.0)
 		p.y = minf(p.y, vs.y - h - 6.0)
 		var ic: Color = Items.color_of(it)
-		_stone(Rect2(p, Vector2(w, h)), Color(0.03, 0.02, 0.02, 0.97), ic, 2.0)
+		_stone(Rect2(p, Vector2(w, h)), Color(0.03, 0.02, 0.02, 0.97), ic, 2.0, true)
 		draw_string(font, p + Vector2(10, 22), it["name"], HORIZONTAL_ALIGNMENT_LEFT, w - 14, 15, ic)
 		draw_string(font, p + Vector2(10, 40), Items.RAR[it["rar"]]["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, ic.darkened(0.15))
 		for q in ls.size():

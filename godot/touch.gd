@@ -118,6 +118,9 @@ func _down(id: int, p: Vector2) -> void:
 			main.drink_pot(main.POT_T[k])
 			f["pot"] = k
 			return
+	if main.talk.hit(p):
+		f["role"] = "chat"        # なぞるとさかのぼる、すぐ離せば押す
+		return
 	var cx := context()
 	if not cx.is_empty() and ctx_rect().grow(6.0).has_point(p):
 		if cx["wp"]:
@@ -192,6 +195,9 @@ func _drag(id: int, p: Vector2) -> void:
 				var lp: Vector2 = f.get("mv", p)
 				f["mv"] = p
 				main.v25.t3.turn(p - lp, 0.0052)
+		"chat":
+			main.talk.wheel(f["o"], (p.y - float(f.get("cy", f["o"].y))) / 24.0)
+			f["cy"] = p.y
 		"world":
 			ptr = p
 		"pinch":
@@ -225,6 +231,9 @@ func _up(id: int, p: Vector2, canceled: bool) -> void:
 			main.stick_id = -1
 			main.moving = false
 			main.ptarget = main.ppos
+		"chat":
+			if not canceled and p.distance_to(f["o"]) < 14.0:
+				main.talk.click(p)
 		"wait", "look":
 			if not canceled and float(f["t"]) < 0.35 and not f.has("mv"):
 				ptr = p

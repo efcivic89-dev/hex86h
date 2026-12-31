@@ -45,13 +45,14 @@ const K := {
 	"prints": ["叩く音", "血の手形が増えていく…", [], 4.9, false],
 	"musicbox": ["オルゴール", "鳴り終わると人形が動きだす。今のうちに離れるか、たおせ", ["踊る人形"], 5.0, false],
 }
+## 上部の豪華な窓でも知らせる、大きなできごと
+const BIG := ["moon", "eye", "hunter2", "bounty", "train", "bell"]
 const LOC := ["coffin", "girl", "spring", "wander", "well", "ritual", "pram", "mimic", "anc", "train"]
 ## いきなり始まって、敵だけが残るもの
 const FIRED := ["risen", "doll", "mirror", "stampede", "dash", "behind", "hunter2"]
 
 var m
 var cards: Array = []       # 進行中 {k, st, ph(1=進行 2=敵が残っている), t, d0..}
-var res: Array = []         # 結果 {title, v, lines, t}
 var marks := {}             # できごと側から渡す結果 {種類: [良し悪し, 文]}
 var place := ""
 
@@ -86,6 +87,10 @@ func _find(k: String) -> Dictionary:
 func _new(k: String, st: Dictionary, ph: int) -> void:
 	marks.erase(k)
 	cards.append({"k": k, "st": st, "ph": ph, "t": 0.0, "dmg": m.tl_in, "gold": m.gold, "kills": m.kills, "picks": m.picks, "n0": 0, "n": 0, "far": 0.0, "hp": m.php})
+	var i: Array = K[k]
+	m.talk.sys("%s　― %s" % [i[0], i[1]], "luck" if i[4] else "danger")
+	if BIG.has(k):
+		m.talk.major(i[0], i[1], "", not i[4], 4.5)
 
 ## 敵だけが出るできごとが起きた
 func fired(k: String) -> void:
@@ -94,8 +99,7 @@ func fired(k: String) -> void:
 
 ## すぐ終わるできごとの結果を、そのまま出す
 func quick(title: String, v: int, t: String) -> void:
-	res.push_front({"title": title, "v": v, "lines": [t], "t": 5.5})
-	res.resize(mini(res.size(), 2))
+	m.talk.sys("%s　― %s" % [title, t], ["luck", "danger", "danger"][v])
 
 func foes(names: Array) -> int:
 	var n := 0
@@ -113,10 +117,6 @@ func foes(names: Array) -> int:
 	return n
 
 func update(dt: float) -> void:
-	for i in range(res.size() - 1, -1, -1):
-		res[i]["t"] = float(res[i]["t"]) - dt
-		if float(res[i]["t"]) <= 0.0:
-			res.remove_at(i)
 	var pl := "%d%s%d" % [m.floor_no, m.mode, m.diff]
 	if pl != place or m._in_village() or m.php <= 0.0:
 		place = pl
@@ -170,8 +170,7 @@ func _finish(c: Dictionary) -> void:
 		a.append("拾った品 %d" % (m.picks - int(c["picks"])))
 	if not a.is_empty():
 		ls.append("　".join(a))
-	res.push_front({"title": K[k][0], "v": o[0], "lines": ls, "t": 6.5})
-	res.resize(mini(res.size(), 2))
+	m.talk.sys("%s【%s】%s" % [["うまくいった", "やられた", "終わった"][o[0]], K[k][0], "　".join(ls)], ["good", "bad", "end"][o[0]])
 	if m.snd != null:
 		m.snd.play("eerie" if o[0] == BAD else "pick", -8.0, 1.0)
 
@@ -213,43 +212,15 @@ func _dir(p: Vector2) -> String:
 	var v: Vector2 = m.iso(p) - m.iso(m.ppos)
 	return ["→", "↘", "↓", "↙", "←", "↖", "↑", "↗"][int(round(fposmod(v.angle(), TAU) / (TAU / 8.0))) % 8]
 
-func draw(h: Control, font: Font, vs: Vector2, big: bool) -> void:
-	var s := clampf(vs.y / 720.0, 0.8, 2.0) * (1.18 if big else 1.0)
-	var w := minf(560.0 * s, vs.x - 24.0)
-	var y := (64.0 if big else 58.0) * s
-	if not m.boss.is_empty() and m.boss["alive"] and m.ppos.distance_to(m.boss["p"]) < 22.0:
-		y += 40.0 * s
-	var x := (vs.x - w) * 0.5
-	if big:
-		w = vs.x * 0.37
-		x = vs.x * 0.415
-		y = 8.0
-	for r in res:
-		var a := clampf(float(r["t"]) / 0.6, 0.0, 1.0)
-		var col: Color = [Color(0.45, 0.95, 0.5), Color(1.0, 0.36, 0.28), Color(0.75, 0.82, 0.95)][r["v"]]
-		var hh := (38.0 + 23.0 * float(r["lines"].size())) * s
-		_box(h, Rect2(x, y, w, hh), Color(col.r * 0.10, col.g * 0.10, col.b * 0.10, 0.88 * a), Color(col.r, col.g, col.b, a))
-		_tx(h, font, "【%s】%s" % [["うまくいった", "やられた", "終わった"][r["v"]], r["title"]], Vector2(x, y + 24.0 * s), w, 18.0 * s, Color(col.r, col.g, col.b, a))
-		for q in r["lines"].size():
-			_tx(h, font, r["lines"][q], Vector2(x, y + (48.0 + 23.0 * float(q)) * s), w, (16.0 if q == 0 else 14.5) * s, Color(1, 0.97, 0.9, a) if q == 0 else Color(1.0, 0.86, 0.5, a))
-		y += hh + 6.0 * s
-	# 進行中の札は左上。真ん中をあけて、できごとそのものが見えるようにする
-	if not big:
-		w = minf(400.0 * s, vs.x * 0.36)
-		x = 14.0
-		y = 78.0 * s
-	elif m.ev3.has("eye"):
-		y = vs.y * 0.60
-	var n := 0
+## 進行中のできごと（チャットの窓の上に、消えずに出しておく）
+func pins() -> Array:
+	var out: Array = []
 	for c in cards:
-		if n >= 2:
+		if out.size() >= 2:
 			break
 		if c["k"] == "coffin" and Vector2(c["st"].get("p", m.ppos)).distance_to(m.ppos) > 14.0:
-			continue      # 通りすぎた棺の札は出さない
-		n += 1
+			continue      # 通りすぎた棺は出さない
 		var inf: Array = K[c["k"]]
-		var good: bool = inf[4]
-		var col2 := Color(1.0, 0.84, 0.4) if good else Color(1.0, 0.45, 0.32)
 		var tm: float = inf[3]
 		var how: String = inf[1]
 		if c["ph"] == 2:
@@ -258,37 +229,17 @@ func draw(h: Control, font: Font, vs: Vector2, big: bool) -> void:
 			how = "敵が現れた。たおせ　残り %d体" % int(c["n"]) if inf[2].size() > 0 and not FIRED.has(c["k"]) else how + "　残り %d" % int(c["n"])
 			tm = 0.0
 		var ttl: String = inf[0]
-		if c["ph"] == 1 and LOC.has(c["k"]) :
+		if c["ph"] == 1 and LOC.has(c["k"]):
 			var st: Dictionary = c["st"]
 			var p = st.get("p", st.get("st", null))
 			if p is Vector2:
 				ttl += "　%s %dm" % [_dir(p), int(round(p.distance_to(m.ppos)))]
+		var k := -1.0
 		if tm > 0.0 and c["ph"] == 1:
 			ttl += "　あと%d秒" % maxi(0, int(ceil(tm - float(c["t"]))))
-		var h2 := 58.0 * s
-		_box(h, Rect2(x, y, w, h2), Color(0.03, 0.02, 0.02, 0.80), Color(col2.r, col2.g, col2.b, 0.75))
-		_tx(h, font, ttl, Vector2(x, y + 22.0 * s), w, 17.0 * s, col2)
-		_tx(h, font, how, Vector2(x, y + 44.0 * s), w, 15.5 * s, Color(1.0, 0.97, 0.9))
-		if tm > 0.0 and c["ph"] == 1:
-			h.draw_rect(Rect2(x + 3.0, y + h2 - 5.0 * s, (w - 6.0) * clampf(1.0 - float(c["t"]) / tm, 0.0, 1.0), 3.0 * s), Color(col2.r, col2.g, col2.b, 0.9))
+			k = clampf(1.0 - float(c["t"]) / tm, 0.0, 1.0)
 		if c["k"] == "eye" and c["ph"] == 1:
-			# にらまれ具合
-			var g := clampf(float(c["st"].get("still", 0.0)) / 1.4, 0.0, 1.0)
-			var gr := Rect2(x + w * 0.25, y + h2 + 5.0 * s, w * 0.5, 12.0 * s)
-			_box(h, gr, Color(0, 0, 0, 0.8), Color(0.8, 0.2, 0.15, 0.9))
-			h.draw_rect(Rect2(gr.position + Vector2(2, 2), Vector2((gr.size.x - 4.0) * g, gr.size.y - 4.0)), Color(1.0, 0.25, 0.1))
-			_tx(h, font, "視線 ― 満ちると傷つく", Vector2(x, gr.end.y + 15.0 * s), w, 13.0 * s, Color(1.0, 0.7, 0.6))
-			y += 36.0 * s
-		y += h2 + 6.0 * s
-
-func _box(h: Control, r: Rect2, c: Color, e: Color) -> void:
-	h.draw_rect(r, c)
-	h.draw_rect(r, e, false, 2.0)
-
-func _tx(h: Control, f: Font, t: String, p: Vector2, w: float, sz: float, c: Color) -> void:
-	var z := int(sz)
-	var tw := f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, z).x
-	if tw > w - 16.0:
-		z = maxi(9, int(float(z) * (w - 16.0) / tw))
-	h.draw_string_outline(f, p, t, HORIZONTAL_ALIGNMENT_CENTER, w, z, 4, Color(0, 0, 0, 0.9 * c.a))
-	h.draw_string(f, p, t, HORIZONTAL_ALIGNMENT_CENTER, w, z, c)
+			k = clampf(float(c["st"].get("still", 0.0)) / 1.4, 0.0, 1.0)      # にらまれ具合
+			ttl += "　（線が満ちると傷つく）"
+		out.append({"t": ttl, "how": how, "good": inf[4], "k": k})
+	return out

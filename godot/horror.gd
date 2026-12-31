@@ -24,7 +24,7 @@ func busy() -> bool:
 	return not ev.is_empty()
 
 func _say(t: String, s: float = 3.0) -> void:
-	m.say(t, s)
+	m.say(t, s, m._ev_kind(t))
 
 func _p(nm: String, db: float = 0.0, pit: float = 1.0) -> void:
 	if m.snd != null:

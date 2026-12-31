@@ -468,10 +468,21 @@ func meta() -> Dictionary:
 func requests() -> Dictionary:
 	return tree["requests"] if tree.get("requests") is Dictionary else {}
 
-func say(t: String) -> void:
+var near_ng := false           # 「一般」の印を、サーバーの規則が受け付けない
+func say(t: String, near: bool = false) -> void:
 	var s := t.strip_edges().left(100)
 	if s != "" and rid != "" and joined:
-		_go(HTTPClient.METHOD_POST, "rooms/%s/chat" % rid, {"n": pn, "t": s, "u": cl.uid})
+		var d := {"n": pn, "t": s, "u": cl.uid}
+		if near:
+			if near_ng:
+				main.talk.sys("一般は、サーバーの設定がまだなので使えません。PTで話せます", "warn")
+				return
+			d["c"] = "g"
+		_go(HTTPClient.METHOD_POST, "rooms/%s/chat" % rid, d, func(code, _x):
+			if code != 200:
+				if near and code in [401, 403]:
+					near_ng = true
+				main.talk.sys("一般は、サーバーの設定がまだなので使えません。PTで話せます" if near and near_ng else "送れませんでした。通信を確かめてください", "warn"))
 
 func accept(u: String, ok: bool) -> void:
 	var r = requests().get(u)
@@ -669,9 +680,8 @@ func _react() -> void:
 		for k in range(chat.size(), ks.size()):
 			var c = ch[ks[k]]
 			chat.append(c if c is Dictionary else {})
-			if live_on and c is Dictionary and clock > 1.0:
-				main.msg_text = "%s：%s" % [c.get("n", "？"), c.get("t", "")]
-				main.msg_t = 5.0
+			if c is Dictionary and main.talk != null:
+				main.talk.room_msg(c)
 		cl.net_refresh("room")
 	# 位置
 	var pl: Dictionary = tree["pl"] if tree.get("pl") is Dictionary else {}

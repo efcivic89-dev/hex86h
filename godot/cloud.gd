@@ -401,8 +401,14 @@ func _build() -> void:
 		c.queue_free()
 	built_v = main.get_viewport().get_visible_rect().size
 	S = main.ph.S if main.tab_on() else 1.0
-	var bg := ColorRect.new()
-	bg.color = Color(0.05, 0.035, 0.03, 0.985)
+	var bg := Control.new()
+	bg.mouse_filter = Control.MOUSE_FILTER_STOP
+	bg.draw.connect(func():
+		var vr := Rect2(Vector2.ZERO, bg.size)
+		main.skin.wall(bg, vr, 0.72)
+		main.skin.eyes(bg, vr, 8, 1.4)
+		main.skin.rim(bg, vr.grow(-5.0), 26.0))
+	bg.tree_entered.connect(func(): bg.get_tree().process_frame.connect(bg.queue_redraw))
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	panel.add_child(bg)
 	var hd := HBoxContainer.new()
@@ -689,16 +695,17 @@ func _edit(ph: String, secret: bool) -> LineEdit:
 	e.secret = secret
 	e.custom_minimum_size = Vector2(0, 62) * S
 	e.add_theme_font_size_override("font_size", int(24.0 * S))
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.03, 0.02, 0.018, 0.96)
+	sb.border_color = Color(0.45, 0.34, 0.2)
+	sb.set_border_width_all(3)
+	sb.set_corner_radius_all(3)
+	sb.set_content_margin_all(10.0 * S)
+	e.add_theme_stylebox_override("normal", sb)
 	return e
 
-func _box(c: Color, edge: Color) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = c
-	sb.border_color = edge
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(6)
-	sb.set_content_margin_all(8.0 * S)
-	return sb
+func _box(c: Color, edge: Color) -> StyleBox:
+	return main.skin.box(c, edge, S)
 
 func _button(t: String, fn: Callable, fs: int, col: Color, h: float = 66.0) -> Button:
 	var b := Button.new()

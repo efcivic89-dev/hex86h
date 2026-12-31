@@ -56,12 +56,26 @@ class H(BaseHTTPRequestHandler):
             for k,x in v.items(): put(p+'/'+k,x)
             for k in v: note(p+'/'+k)
         s.ans(v)
+    def do_DELETE(s):
+        s.body(); p=s.path_()
+        with L: put(p,None); note(p)
+        s.ans(None)
     def do_GET(s):
         p=s.path_()
         if p=='_stat': return s.ans(ST)
         if 'event-stream' not in s.headers.get('Accept',''):
             s.body()
-            with L: s.ans(get(p)); return
+            import urllib.parse as U
+            q=U.parse_qs(s.path.split('?')[1] if '?' in s.path else '')
+            with L: v=get(p)
+            if 'orderBy' in q and isinstance(v,dict):
+                assert q['orderBy'][0]=='"$key"',q
+                ks=sorted(v)
+                if 'startAfter' in q: a=json.loads(q['startAfter'][0]); ks=[k for k in ks if k>a]
+                if 'limitToLast' in q: ks=ks[-int(q['limitToLast'][0]):]
+                if 'limitToFirst' in q: ks=ks[:int(q['limitToFirst'][0])]
+                v={k:v[k] for k in ks} or None
+            s.ans(v); return
         if 'ns=' not in s.path:
             s.send_response(307); s.send_header('Location','http://127.0.0.1'+s.path+'&ns=x'); s.send_header('Content-Length','0'); s.end_headers(); return
         q=queue.Queue()

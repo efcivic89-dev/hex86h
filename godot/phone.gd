@@ -166,6 +166,9 @@ func ML(t: String, x: float, y: float, w: float, fs: float, col: Color = TXT) ->
 	return font.get_multiline_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, w * S, sz).y / S
 
 func box(x: float, y: float, w: float, hh: float, c: Color = DARK, e: Color = EDGE) -> void:
+	if hh >= 150.0 and w >= 150.0:
+		main.skin.panel(h, R(x, y, w, hh), c, e, true)
+		return
 	h._stone(R(x, y, w, hh), c, e, 2.0)
 
 func hit(x: float, y: float, w: float, hh: float, fn: Callable) -> void:
@@ -173,8 +176,19 @@ func hit(x: float, y: float, w: float, hh: float, fn: Callable) -> void:
 
 func B(t: String, x: float, y: float, w: float, hh: float, fn: Callable, c: Color = Color(0.2, 0.14, 0.08), fs: float = 25.0, on: bool = true) -> void:
 	var dn: bool = fid != -1 and drag == "" and R(x, y, w, hh).has_point(fp)
-	box(x, y, w, hh, (c.lightened(0.2) if dn else c) if on else Color(0.09, 0.075, 0.065), Color(0.85, 0.66, 0.34) if on else Color(0.28, 0.24, 0.18))
-	T(t, x + 8.0, y + hh * 0.5, w - 16.0, fs, Color(1.0, 0.94, 0.8) if on else Color(0.5, 0.46, 0.4), 1)
+	var r := R(x, y, w, hh)
+	dn = (dn or (fid == -1 and r.has_point(main.hover_pos))) and on
+	var sk: bool = w >= 220.0 and hh >= 44.0
+	if hh > 130.0:
+		box(x, y, w, hh, c, EDGE)
+	else:
+		main.skin.plank(h, r, (c.lightened(0.12) if dn else c) if on else Color(0.09, 0.075, 0.065), Color(0.95, 0.74, 0.38) if on else Color(0.28, 0.24, 0.18), dn)
+	var pd := 10.0
+	if sk:
+		main.skin.skull_btn(h, r, dn, on, w >= 420.0)
+		pd = minf(hh * 1.02, 76.0)
+	var pr := pd if (not sk or w >= 420.0) else 12.0
+	T(t, x + pd, y + hh * 0.5, w - pd - pr, fs, Color(1.0, 0.94, 0.8) if on else Color(0.5, 0.46, 0.4), 1)
 	if on:
 		hit(x, y, w, hh, fn)
 
@@ -198,7 +212,9 @@ func bar(k: String) -> void:
 
 const TOP := 78.0
 func bg() -> void:
-	h.draw_rect(Rect2(Vector2.ZERO, h.get_viewport_rect().size), Color(0.045, 0.032, 0.028, 0.97))
+	var vr := Rect2(Vector2.ZERO, h.get_viewport_rect().size)
+	main.skin.wall(h, vr, 0.5, 1.0)
+	main.skin.eyes(h, Rect2(0, TOP * S, vr.size.x, vr.size.y - TOP * S), 8, 1.4)
 
 ## 上の帯：題名・タブ・閉じる。中身のあとに描いて、はみ出した分を隠す
 func head(t: String, tabs: Array = [], k: String = "", close_t: String = "閉じる") -> void:
@@ -210,8 +226,10 @@ func head(t: String, tabs: Array = [], k: String = "", close_t: String = "閉じ
 		if r.size.y > 4.0:
 			hs.append([r, q[1]])
 	hits = hs
-	h.draw_rect(Rect2(0, 0, h.get_viewport_rect().size.x, TOP * S), Color(0.085, 0.06, 0.045, 1.0))
-	h.draw_rect(Rect2(0, TOP * S - 2.0, h.get_viewport_rect().size.x, 2.0), EDGE)
+	var vw: float = h.get_viewport_rect().size.x
+	main.skin.wall(h, Rect2(0, 0, vw, TOP * S), 0.72)
+	main.skin.drips(h, 0.0, vw, TOP * S, 30.0 * S)
+	main.skin.strip(h, Vector2(0, TOP * S), Vector2(vw, TOP * S), 32.0 * S, 1.0, Color(1.25, 1.12, 1.0))
 	T(t, 20, TOP * 0.5, 300 if tabs.size() > 0 else W - 200.0, 31, GOLD)
 	if tabs.size() > 0:
 		var x0 := 330.0
@@ -229,9 +247,8 @@ func _set_tab(k: String, i: int) -> void:
 func toggle_row(t: String, on: bool, x: float, y: float, w: float, fn: Callable) -> void:
 	box(x, y, w, 66)
 	T(t, x + 18.0, y + 33.0, w - 170.0, 24)
-	var c := Color(0.16, 0.36, 0.14) if on else Color(0.2, 0.14, 0.12)
-	box(x + w - 136.0, y + 8.0, 124, 50, c, Color(0.55, 0.9, 0.5) if on else EDGE)
-	T("ON" if on else "OFF", x + w - 136.0, y + 33.0, 124, 25, Color(0.8, 1.0, 0.75) if on else DIM, 1)
+	main.skin.candle(h, R(x + w - 118.0, y + 34.0, 1, 1).position, 46.0 * S, on)
+	T("ON" if on else "OFF", x + w - 92.0, y + 33.0, 76, 25, Color(1.0, 0.86, 0.5) if on else DIM, 1)
 	hit(x, y, w, 66, fn)
 
 # ---------- 画面ごと ----------
@@ -247,6 +264,8 @@ func draw(hh: Control, vs: Vector2, f: Font, dt: float) -> void:
 		vel *= pow(0.03, dt)
 	var k := key()
 	if k != last_key:
+		if last_key == "merc" and main.doll != null:
+			main.doll.pv = {}
 		last_key = k
 		scr.clear()
 		pick = {}
@@ -449,7 +468,7 @@ func cell(it, x: float, y: float, s: float, ph: String, sel: bool) -> void:
 			h.draw_rect(r.grow(-1), Color(0.75, 0.02, 0.02, 0.5))
 		if not it.get("tp", false):
 			h.durbar(r, it)
-		if not it.get("tp", false) and not main.can_equip(it):
+		if not merc_v and not it.get("tp", false) and not main.can_equip(it):
 			h.draw_rect(r.grow(-1), Color(0.7, 0.05, 0.05, 0.16))
 		if main.Items.stackable(it):
 			var nt := str(main.Items.cnt(it))
@@ -469,16 +488,21 @@ func detail(it, acts: Array, note: String) -> void:
 	var x := W - DW - 14.0
 	box(x, TOP + 8.0, DW, H - TOP - 16.0, Color(0.06, 0.045, 0.038))
 	if it == null:
-		ML(note, x + 20.0, TOP + 24.0, DW - 40.0, 24, DIM)
+		ML(note, x + 24.0, TOP + 34.0, DW - 48.0, 24, DIM)
 		return
 	var bot := H - 16.0 - float(acts.size()) * 72.0
 	var ls: Array = main.Items.lines(it)
-	var gt: String = main.gain_text(it) if String(pick.get("k", "")) != "eq" else ""
+	var pk := String(pick.get("k", ""))
+	var gt: String = main.gain_text(it) if not (pk in ["eq", "me", "mb"]) else ""
 	if gt != "":
 		ls.push_front(gt)
 	var cur = null
 	var sl := String(it.get("slot", ""))
-	if String(pick.get("k", "")) != "eq" and sl != "" and main.eq.get(sl) != null:
+	if pk == "mb":
+		cur = main.merc_gear.get(mc_i, {}).get(sl)
+		var df: float = main.it_score(it) - main.it_score(cur)
+		ls.push_front("この傭兵にとって　総合 %s%.1f" % ["+" if df >= 0.0 else "-", absf(df)])
+	elif not (pk in ["eq", "me"]) and sl != "" and main.eq.get(sl) != null:
 		cur = main.eq[sl]
 	var cl: Array = main.Items.lines(cur) if cur != null else []
 	var ch := 78.0 + float(ls.size()) * 31.0 + ((56.0 + float(cl.size()) * 29.0) if cur != null else 0.0)
@@ -594,7 +618,8 @@ func _s_inv() -> void:
 
 ## 送った中身が上の段にはみ出すのを隠す
 func _cover(y1: float, y2: float) -> void:
-	h.draw_rect(R(0, y1, W - DW - 20.0, y2 - y1), Color(0.045, 0.032, 0.028, 1.0))
+	main.skin.wall(h, R(-inl / S, y1, W - DW - 20.0 + inl / S, y2 - y1), 0.6)
+	main.skin.strip(h, R(0, y2, 0, 0).position, R(W - DW - 24.0, y2, 0, 0).position, 14.0 * S)
 	var hs: Array = []
 	for q in hits:
 		var r: Rect2 = q[0]
@@ -757,20 +782,138 @@ func _warp(f: int) -> void:
 		main.msg_text = "ワープした：%s" % main.Areas.area(f)[1]
 		main.msg_t = 2.5
 
+var mc_i := ""          # 見ている傭兵
 func _s_merc() -> void:
 	var od: Array = main.Heroes.ORDER
-	var y0 := region("mc", 14, TOP + 8.0, W - 28.0, H - TOP - 16.0, float(od.size()) * 92.0 + 6.0) + 2.0
+	if mc_i == "":
+		mc_i = String(main.merc_on[0]) if main.merc_on.size() > 0 else String(od[0])
+	var c := mc_i
+	var on: bool = main.merc_on.has(c)
+	var g: Dictionary = main.merc_gear.get(c, {})
+	var lw := minf(320.0, W * 0.25)
+	var rh := 78.0
+	var y0 := region("mc", 14, TOP + 14.0, lw, H - TOP - 20.0, float(od.size()) * rh + 8.0) + 4.0
+	# 左：傭兵の名簿（雇っている人は、ろうそくが点く）
 	for i in od.size():
-		var c: String = od[i]
-		var y := y0 + float(i) * 92.0
-		var on: bool = main.merc_on.has(c)
-		var ct: Array = main.MERC_CT[c]
-		box(14, y, W - 40.0, 84, Color(0.13, 0.19, 0.1) if on else DARK, Color(0.5, 0.85, 0.6) if on else EDGE)
-		h.draw_circle(R(48, y + 42.0, 1, 1).position, 14.0 * S, ct[4])
-		T("%s（%s）" % [main.MERC_NM.get(c, c), main.Heroes.CLASSES[c]["name"]], 80, y + 28.0, W - 340.0, 27)
-		T("%s　体力×%.2f　威力×%.2f" % ["回復役" if c == "healer" else ("近くで戦う" if float(ct[3]) <= 0.0 else "離れて戦う"), float(ct[0]), float(ct[1])], 80, y + 60.0, W - 340.0, 21, DIM)
-		B("外す" if on else "雇う", W - 226.0, y + 10.0, 188, 64, func(): main.merc_toggle(c), Color(0.3, 0.14, 0.08) if on else Color(0.16, 0.32, 0.12), 27)
-	head("傭兵　%d/%d人" % [main.merc_on.size(), main.MERC_MAX])
+		var k: String = od[i]
+		var y := y0 + float(i) * rh
+		if not vis(y, rh, TOP, H):
+			continue
+		var r := R(16, y, lw - 8.0, rh - 8.0)
+		var own: bool = main.merc_on.has(k)
+		main.skin.plank(h, r, Color(0.42, 0.28, 0.1) if k == c else Color(0.12, 0.09, 0.07), Color(1.0, 0.8, 0.42) if k == c else (Color(0.6, 0.9, 0.55) if own else EDGE), r.has_point(main.hover_pos))
+		main.skin.candle(h, R(50, y + 38.0, 0, 0).position, 42.0 * S, own)
+		T(main.MERC_NM.get(k, k), 80, y + 22.0, lw - 100.0, 24)
+		var ng := _gear_n(main.merc_gear.get(k, {}))
+		T(String(main.Heroes.CLASSES[k]["name"]) + ("　装備%d" % ng if ng > 0 else ""), 80, y + 50.0, lw - 100.0, 19, DIM)
+		hit(16, y, lw - 8.0, rh - 8.0, func(): mc_i = k; pick = {}; scr["me"] = 0.0)
+	# 中央上：姿と強さ
+	var x := lw + 30.0
+	var mw := W - DW - 30.0 - x
+	var a := {}
+	for q in main.mact:
+		if q["cls"] == c and not q.has("remote"):
+			a = q
+	if a.is_empty():
+		a = main._merc_make(c, 0)
+	var giving: bool = int(tab.get("merc", 0)) == 1
+	if not giving:
+		var ph := minf(H - TOP - 100.0, mw * 0.42 * 1.5)
+		var pw := ph / 1.5
+		box(x, TOP + 14.0, pw, H - TOP - 28.0, Color(0.07, 0.05, 0.045))
+		if main.doll != null:
+			var eq2 := {}
+			for sl in g:
+				if g[sl] != null:
+					eq2[sl] = g[sl]
+			main.doll.pv = {"k": "mc" + c, "cls": c, "sex": main.Heroes.SEX0.get(c, "m"), "eq": eq2}
+			h.draw_texture_rect(main.doll.tex(), R(x + 6.0, TOP + 24.0, pw - 12.0, ph - 18.0), false)
+		var ty := TOP + ph + 14.0
+		T("%s　Lv %d" % [main.MERC_NM.get(c, c), int(a["lv"])], x + 12.0, ty, pw - 24.0, 25, GOLD, 1)
+		var gx := x + pw + 14.0
+		var gw := mw - pw - 14.0
+		var n := 3 if gw < 400.0 else 4
+		var cw := gw / float(n)
+		var s := minf(cw - 12.0, 92.0)
+		var rows := int(ceil(10.0 / float(n)))
+		var y1 := region("me", gx, TOP + 14.0, gw, H - TOP - 20.0, float(rows) * (s + 34.0) + 500.0) + 4.0
+		for i in main.EQ_ALL.size():
+			var sl: String = main.EQ_ALL[i]
+			var cx := gx + float(i % n) * cw + (cw - s) * 0.5
+			var cy := y1 + float(i / n) * (s + 34.0)
+			mcell(g.get(sl), cx, cy, s, "空き", pick.get("k") == "me" and pick.get("i") == sl)
+			T(main.EQN[sl], cx - 6.0, cy + s + 14.0, s + 12.0, 20, DIM, 1)
+			hit(cx, cy, s, s, _pick.bind("me", sl))
+		var by := y1 + float(rows) * (s + 34.0) + 10.0
+		var gm: float = 1.0 + main._merc_gear_pow(_gear_ok(g)) / 300.0
+		for e in [["体力", "%d / %d" % [int(a["hp"]), int(a["max"])]], ["攻撃力", "%d" % int(a["dm"])], ["装備の力", "＋%d%%" % int(round((gm - 1.0) * 100.0))],
+			["戦い方", "回復役" if c == "healer" else ("近くで戦う" if float(main.MERC_CT[c][3]) <= 0.0 else "離れて戦う")]]:
+			T(e[0], gx + 6.0, by + 14.0, gw * 0.4, 22, DIM)
+			T(e[1], gx + gw * 0.4, by + 14.0, gw * 0.6 - 10.0, 23, TXT, 2)
+			by += 31.0
+		T("覚える技", gx + 6.0, by + 20.0, gw, 22, GOLD)
+		by += 38.0
+		for e in main.MERC_SK.get(c, []):
+			var kn: bool = int(a["lv"]) >= int(e[2])
+			T(("● " if kn else "○ ") + String(e[0]) + ("" if kn else "（Lv%dで覚える）" % int(e[2])), gx + 6.0, by + 12.0, gw - 12.0, 21, TXT if kn else DIM)
+			by += 28.0
+		by += 8.0
+		var au: bool = bool(main.acfg.get("mauto", true))
+		main.skin.plank(h, R(gx, by, gw - 4.0, 60), DARK, EDGE, false)
+		T("余った装備を自動で着る", gx + 14.0, by + 30.0, gw - 90.0, 21)
+		main.skin.candle(h, R(gx + gw - 40.0, by + 31.0, 0, 0).position, 42.0 * S, au)
+		hit(gx, by, gw - 4.0, 60, func(): main.acfg["mauto"] = not au; main.save_game())
+		by += 72.0
+		B("解雇する" if on else "雇う", gx, by, gw - 4.0, 66, func(): main.merc_toggle(c), Color(0.34, 0.1, 0.07) if on else Color(0.16, 0.32, 0.12), 26)
+	else:
+		# 持ち物のうち、この傭兵が着けられる物だけ
+		var ix: Array = []
+		for i in main.bag.size():
+			if main.merc_can(c, main.bag[i]):
+				ix.append(i)
+		var n2 := maxi(3, int(mw / 96.0))
+		var s2 := mw / float(n2) - 8.0
+		var y2 := region("mb", x, TOP + 14.0, mw, H - TOP - 20.0, ceilf(float(ix.size()) / float(n2)) * (s2 + 8.0) + 12.0) + 4.0
+		if ix.is_empty():
+			T("わたせる装備が、持ち物にありません", x, TOP + 90.0, mw, 25, DIM, 1)
+		for q in ix.size():
+			var bx := x + float(q % n2) * (s2 + 8.0)
+			var by2 := y2 + float(q / n2) * (s2 + 8.0)
+			if vis(by2, s2, TOP, H):
+				mcell(main.bag[ix[q]], bx, by2, s2, "", pick.get("k") == "mb" and int(pick.get("i", -1)) == ix[q])
+				hit(bx, by2, s2, s2, _pick.bind("mb", ix[q]))
+	# 右：選んだ品物
+	var it = null
+	var ac: Array = []
+	if pick.get("k") == "me":
+		it = g.get(pick["i"])
+		if it != null:
+			ac = [["外して持ち物へ戻す", _do.bind(func(): main.merc_take(c, pick["i"])), Color(0.3, 0.14, 0.08)]]
+	elif pick.get("k") == "mb":
+		it = main.bag[int(pick["i"])]
+		if not main.merc_can(c, it):
+			it = null
+		else:
+			ac = [["%s にわたす" % main.MERC_NM.get(c, c), _do.bind(func(): main.merc_give(c, int(pick["i"]))), Color(0.16, 0.32, 0.12)]]
+	detail(it, ac, ("わたしたい装備をタップすると、説明と比べた結果が出ます。" if giving else ("ここは空いています。\n上の「装備をわたす」から選べます。" if pick.get("k") == "me" else "装備をタップすると、説明が出ます。\n\n名簿から傭兵を選べます。ろうそくが点いている人が、いま一緒に戦う仲間です。\n\n解雇しても、わたした装備はその傭兵が預かっています。")))
+	head("傭兵 %d/%d人" % [main.merc_on.size(), main.MERC_MAX], ["装備を見る", "装備をわたす"], "merc")
+
+func _gear_n(g: Dictionary) -> int:
+	return _gear_ok(g).size()
+
+func _gear_ok(g: Dictionary) -> Dictionary:
+	var o := {}
+	for sl in g:
+		if g[sl] != null:
+			o[sl] = g[sl]
+	return o
+
+## 自分が着けられるかどうかの赤い色を出さない品物の枠
+func mcell(it, x: float, y: float, s: float, ph: String, sel: bool) -> void:
+	merc_v = true
+	cell(it, x, y, s, ph, sel)
+	merc_v = false
+var merc_v := false
 
 func _s_acfg() -> void:
 	var lst: Array = main.AC_L if int(tab.get("acfg", 0)) == 0 else main.AC_R

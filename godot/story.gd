@@ -119,15 +119,17 @@ func boss_down() -> void:
 func tick(dt: float) -> void:          # 冒険中、毎フレーム
 	if m.mode == "" and not m.boss.is_empty() and m.boss["alive"] and not m.boss.has("met") and Vector2(m.boss["p"]).distance_to(m.ppos) < 10.5:
 		m.boss["met"] = true
-		m.say("%s「%s」" % [String(m.boss["name"]), MEET[clampi(m.floor_no - 1, 0, 17)]], 4.5)
+		m.say("%s「%s」" % [String(m.boss["name"]), MEET[clampi(m.floor_no - 1, 0, 17)]], 4.5, "danger")
+		m.talk.major(String(m.boss["name"]), "「%s」" % MEET[clampi(m.floor_no - 1, 0, 17)], "この地の主が、立ちはだかる", true, 4.5)
 	if fall_t > 0.0:
 		fall_t -= dt
 		if fall_t <= 0.0:
-			m.say(FALL[clampi(fall_f - 1, 0, 17)], 5.0)
+			m.say(FALL[clampi(fall_f - 1, 0, 17)], 5.0, "story")
+			m.talk.major("弔いの鐘の欠片　%d / 6" % shards() if fall_f % 3 == 0 else String(m.Areas.area(fall_f)[3]) + "は、眠りについた", FALL[clampi(fall_f - 1, 0, 17)], "階段が現れた。次の地へ進め" if fall_f < 18 else "すべての欠片が、そろった", false, 6.5)
 			if fall_f % 3 == 0:
 				if m.snd != null:
 					m.snd.play("bell", 2.0)
-				m.say("弔いの鐘の欠片を取り戻した（%d/6）" % shards(), 5.0)
+				m.say("弔いの鐘の欠片を取り戻した（%d/6）" % shards(), 5.0, "story")
 				m.add_ring(m.ppos, 5.0, 1.6, Color(1.0, 0.82, 0.45))
 	if wait_end > 0.0:
 		wait_end -= dt
@@ -137,7 +139,7 @@ func tick(dt: float) -> void:          # 冒険中、毎フレーム
 func play(k: String, again: bool = false) -> void:
 	if on or (_live() and not again):
 		if _live():
-			m.say("物語の続きは、メニューの「物語」から見られる", 4.0)
+			m.say("物語の続きは、メニューの「物語」から見られる", 4.0, "story")
 		return
 	if m.testing or DisplayServer.get_name() == "headless":
 		seen[k] = true
@@ -187,14 +189,14 @@ func stop() -> void:
 		vid.queue_free()
 		vid = null
 	if cur == "end":
-		m.say("鐘の音は、地の底までは届いていない。次の難易度で、もっと深い夜が待っている", 7.0)
+		m.say("鐘の音は、地の底までは届いていない。次の難易度で、もっと深い夜が待っている", 7.0, "story")
 	if m.snd != null and m.title_open:
 		m.snd.set_mood("title")
 	visible = book
 	if not m.title_open:
 		m.save_game()
 		if cur == "op":
-			m.say("村長エルダに話しかけると、この地のことを教えてくれる", 6.0)
+			m.say("村長エルダに話しかけると、この地のことを教えてくれる", 6.0, "story")
 			on_floor()
 
 func open_book() -> void:
@@ -318,8 +320,7 @@ func _draw_cv() -> void:
 		return
 	cv.draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, 0.78))
 	var p := _pan()
-	cv.draw_rect(p.grow(3.0), Color(0.50, 0.38, 0.20))
-	cv.draw_rect(p, Color(0.055, 0.040, 0.034))
+	m.skin.panel(cv, p, Color(0.06, 0.045, 0.04), Color(0.50, 0.38, 0.20))
 	cv.draw_string(f, p.position + Vector2(28, 50), "物語", HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color(0.95, 0.80, 0.50))
 	cv.draw_string(f, p.position + Vector2(120, 48), "弔いの鐘の欠片　%d / 6" % shards(), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.85, 0.72, 0.50))
 	_btn(_x_r(), "×", 28)
@@ -327,8 +328,7 @@ func _draw_cv() -> void:
 	for k in FILM:
 		var r := _row(i)
 		var ok := has(k)
-		cv.draw_rect(r, Color(0.24, 0.16, 0.07) if sel == k and ok else Color(0.10, 0.075, 0.06))
-		cv.draw_rect(r, Color(0.90, 0.70, 0.35) if sel == k and ok else Color(0.34, 0.26, 0.15), false, 2.0)
+		m.skin.plank(cv, r, Color(0.30, 0.20, 0.08) if sel == k and ok else Color(0.10, 0.075, 0.06), Color(0.95, 0.74, 0.38) if sel == k and ok else Color(0.34, 0.26, 0.15), r.has_point(hv))
 		cv.draw_string(f, Vector2(r.position.x + 14.0, r.get_center().y + 7.0), FILM[k][0] if ok else "？？？", HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 20.0, 19, Color(0.96, 0.90, 0.76) if ok else Color(0.42, 0.38, 0.32))
 		i += 1
 	var tx := p.position + Vector2(372, 108)
@@ -338,6 +338,5 @@ func _draw_cv() -> void:
 
 func _btn(r: Rect2, tx: String, fs: int) -> void:
 	var o := r.has_point(hv)
-	cv.draw_rect(r, Color(0.30, 0.20, 0.08, 0.92) if o else Color(0.10, 0.07, 0.05, 0.80))
-	cv.draw_rect(r, Color(0.95, 0.78, 0.42) if o else Color(0.55, 0.42, 0.24), false, 2.0)
+	m.skin.plank(cv, r, Color(0.30, 0.20, 0.08, 0.92) if o else Color(0.10, 0.07, 0.05, 0.86), Color(0.95, 0.78, 0.42) if o else Color(0.55, 0.42, 0.24), o)
 	cv.draw_string(ThemeDB.fallback_font, Vector2(r.position.x, r.get_center().y + float(fs) * 0.36), tx, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, fs, Color(0.97, 0.92, 0.80))

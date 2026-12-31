@@ -409,7 +409,7 @@ func _corpses(dt: float) -> void:
 					_at("breath", p, 1.3, 6.0)
 					m.p_slow = maxf(m.p_slow, 1.3)
 					m.shake = maxf(m.shake, 0.18)
-					m.say("死体の手が、足首をつかんだ", 2.0)
+					m.say("死体の手が、足首をつかんだ", 2.0, "danger")
 				if int(c["st"]) == 1 and live.has(i):
 					c["t"] = float(c["t"]) + dt
 					_jerk(live[i], maxf(0.0, 1.0 - float(c["t"]) / 1.4))
@@ -424,7 +424,7 @@ func _corpses(dt: float) -> void:
 				elif int(c["st"]) == 9 and d < 3.2 and float(c["t"]) >= 0.0 and _calm():
 					c["t"] = -1.0
 					c["k"] = ""
-					m.say("……ここに、死体があったはずだ", 3.0)
+					m.say("……ここに、死体があったはずだ", 3.0, "danger")
 					_p("whisper", 0.0, 0.8)
 					ph_t = minf(ph_t, 2.2)
 			"rise":        # 近づくと、起き上がって襲ってくる
@@ -673,7 +673,7 @@ func haunt(k: String) -> void:
 			_p("breath", 2.0)
 		"double":
 			_add(k, "hero_" + String(m.cls), pp + lk * 4.0 + sd * 1.2, 4.5, {"d": lk, "sc": 1.08})
-			m.say("……あれは、自分？", 2.5)
+			m.say("……あれは、自分？", 2.5, "danger")
 		"ring":
 			var a0 := rg.randf() * TAU
 			for q in 6:
@@ -1015,7 +1015,7 @@ func _mir_set(o: Dictionary, st: String) -> void:
 	_ex_clear()
 	if st == "none" and not o.has("said"):
 		o["said"] = true
-		m.say("……鏡に、自分が映っていない", 3.0)
+		m.say("……鏡に、自分が映っていない", 3.0, "danger")
 	elif st == "stare":
 		_p("eerie", -4.0, 0.8)
 
@@ -1035,9 +1035,9 @@ func _burst(o: Dictionary) -> void:
 			m.e_name[i] = "鏡から出たもの"
 			m.e_face[i] = Vector2(o["n"]).angle()
 			_at("shriek", o["p"], 0.8, 4.0)
-			m.say("鏡の中から、出てきた――", 2.5)
+			m.say("鏡の中から、出てきた――", 2.5, "danger")
 	else:
-		m.say("鏡が、ひとりでに割れた", 2.5)
+		m.say("鏡が、ひとりでに割れた", 2.5, "danger")
 
 # ================================================= 村：消えかけた明かりと、明かりの中だけに見える影
 const SIL_SH := "

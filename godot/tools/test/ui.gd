@@ -29,7 +29,7 @@ func go():
 	for q in [["下の枠", Vector2(c.x + 330, vs.y - 20)], ["地図", Vector2(vs.x - 100, 60)]]:
 		btn(1, q[1], true); ck("左：" + q[0] + "では歩かない", not m.hold_l and not m.moving); btn(1, q[1], false)
 		btn(2, q[1], true); ck("右：" + q[0] + "では回らない", not t3.rot); btn(2, q[1], false)
-	for k in ["inv_open", "char_open", "quest_open", "wp_open", "acfg_open", "merc_open", "pause_open", "help_open", "menu_open"]:
+	for k in ["inv_open", "char_open", "quest_open", "wp_open", "acfg_open", "pause_open", "help_open", "menu_open"]:
 		m.set(k, true); if k == "wp_open": pass
 		var l: Array = m.open_panels(); ck(k + " 枠あり", l.size() == 1, l)
 		if l.size() == 1: btn(1, m.close_btn(l[0][1]).get_center(), true); btn(1, m.close_btn(l[0][1]).get_center(), false)
