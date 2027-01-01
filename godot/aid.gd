@@ -148,12 +148,129 @@ func all(c: Vector2, r: float, n: float, k: float, quiet: bool = false) -> void:
 var au_t := 0.0
 ## 聖癒のオーラ：1秒ごとに、まわり7マスの味方も治す
 func tick(dt: float) -> void:
+	_tick_pb(dt)
 	if m.aura != "auraheal" or m.mact.is_empty():
 		return
 	au_t += dt
 	if au_t >= 1.0:
 		au_t = 0.0
 		all(m.ppos, 7.0, 1.0 + 0.6 * float(m.sk_level("auraheal")), 0.0, true)
+
+# ================================================= 味方ぜんたいの強化
+const SHARE := ["h_might", "h_wind", "h_rise", "h_all", "bless", "z_regen", "z_aegis"]
+const SHR := 14.0
+## c のまわりの味方に強化をかける。me は、かけた本人が傭兵で、主人公にもかけるとき
+func share(id: String, l: int, c: Vector2, me: bool = false) -> void:
+	var col := Color(m.SkData.BUFF[id]["col"][0], m.SkData.BUFF[id]["col"][1], m.SkData.BUFF[id]["col"][2])
+	for a in m.mact:
+		if a["dead"] or c.distance_to(a["p"]) > SHR:
+			continue
+		if a.has("remote"):
+			m.net.bless(String(a["remote"]), id, l)
+		else:
+			put(a, id, l)
+		m.add_ring(a["p"], 1.5, 0.6, col)
+	if me and m.php > 0.0 and c.distance_to(m.ppos) <= SHR:
+		recv_buff(id, l)
+	m.fx_ev("heal", c, 2.6, "light", col)
+
+func _dur(id: String, l: int) -> float:
+	var d: Array = m.SkData.BUFF[id]["dur"]
+	return float(d[0]) + float(d[1]) * float(l)
+
+func recv_buff(id: String, l: int) -> void:
+	if m.title_open or m.php <= 0.0:
+		return
+	# 自分でもっと強くかけているなら、上書きしない
+	if float(m.bufs.get(id, 0.0)) > 3.0 and int(m.buf_lv.get(id, 0)) > l:
+		return
+	m.bufs[id] = _dur(id, l)
+	m.buf_lv[id] = l
+	m.recalc()
+	m.ftext(m.ppos, String(m.SkData.SK[id]["n"]), Color(1.0, 0.9, 0.55), 14)
+	m.add_ring(m.ppos, 1.6, 0.6, Color(1.0, 0.85, 0.5))
+
+## 傭兵にかかった強化。残り秒とレベルを持ち、効き目は変わったときだけ計算する
+func put(a: Dictionary, id: String, l: int) -> void:
+	if not a.has("pb"):
+		a["pb"] = {}
+	a["pb"][id] = [m.t_total + _dur(id, l), l]
+	a.erase("pm")
+	m.ftext(a["p"], String(m.SkData.SK[id]["n"]), Color(1.0, 0.9, 0.55), 12)
+
+func _calc(a: Dictionary) -> Dictionary:
+	var s := {}
+	for id in a.get("pb", {}):
+		var q: Array = a["pb"][id]
+		var md: Dictionary = m.SkData.BUFF[id]["mods"]
+		for k in md:
+			s[k] = float(s.get(k, 0.0)) + float(md[k][0]) + float(md[k][1]) * float(q[1])
+	return {"dm": 1.0 + (maxf(float(s.get("ed", 0.0)), float(s.get("spellP", 0.0))) + 0.5 * float(s.get("crit", 0.0))) / 100.0,
+		"sp": 1.0 + float(s.get("mspd", 0.0)) / 100.0, "cd": 1.0 / (1.0 + float(s.get("aspd", 0.0)) / 100.0),
+		"df": maxf(0.3, (1.0 - minf(50.0, float(s.get("dmgRed", 0.0)) + 0.4 * float(s.get("allres", 0.0))) / 100.0) * 100.0 / (100.0 + 0.4 * float(s.get("defP", 0.0)))),
+		"rg": float(s.get("regen", 0.0))}
+
+## 傭兵の能力の倍率　dm=攻撃 sp=移動 cd=攻撃の間 df=受ける傷 rg=毎秒の回復
+func mm(a: Dictionary, k: String) -> float:
+	if not a.has("pb"):
+		return 0.0 if k == "rg" else 1.0
+	if not a.has("pm"):
+		a["pm"] = _calc(a)
+	return float(a["pm"][k])
+
+func _tick_pb(dt: float) -> void:
+	for a in m.mact:
+		if not a.has("pb"):
+			continue
+		for id in a["pb"].keys():
+			if float(a["pb"][id][0]) <= m.t_total:
+				a["pb"].erase(id)
+				a.erase("pm")
+		if a["pb"].is_empty():
+			a.erase("pb")
+			a.erase("pm")
+		elif not a["dead"]:
+			var g := mm(a, "rg")
+			if g > 0.0:
+				a["hp"] = minf(float(a["max"]), float(a["hp"]) + (g + float(a["max"]) * 0.002 * g) * dt)
+
+func _phoenix(p: Vector2) -> void:
+	var c := Color(1.0, 0.55, 0.2)
+	m.add_ring(p, 3.2, 0.8, c)
+	m.add_ring(p, 1.6, 0.5, Color(1.0, 0.9, 0.5))
+	m.fx_ev("heal", p, 3.0, "fire", c)
+	m.sparks(p, c, 26, 5.0)
+	m.ftext(p, "不死鳥の加護！", Color(1.0, 0.75, 0.3), 18)
+	m.sfx("cast")
+
+static func rise_k(l: int) -> float:
+	return minf(0.8, 0.35 + 0.02 * float(l))
+
+## 倒れた瞬間に、1度だけ起き上がる
+func rise_me() -> bool:
+	if float(m.bufs.get("h_rise", 0.0)) <= 0.0:
+		return false
+	m.bufs.erase("h_rise")
+	m.recalc()
+	m.php = m.pmaxhp * rise_k(int(m.buf_lv.get("h_rise", 1)))
+	m.p_inv = maxf(m.p_inv, 3.0)
+	m.p_pois_t = 0.0
+	_phoenix(m.ppos)
+	m.msg_text = "不死鳥の加護で起き上がった"
+	m.msg_t = 3.0
+	return true
+
+func rise(a: Dictionary) -> bool:
+	if not a.get("pb", {}).has("h_rise"):
+		return false
+	a["hp"] = float(a["max"]) * rise_k(int(a["pb"]["h_rise"][1]))
+	a["pb"].erase("h_rise")
+	a.erase("pm")
+	a["gd"] = m.t_total + 3.0
+	_phoenix(a["p"])
+	m.msg_text = "%s が不死鳥の加護で起き上がった" % a["name"]
+	m.msg_t = 2.5
+	return true
 
 # ================================================= 画面
 ## PC：左上の味方のゲージ。0番は自分
@@ -206,6 +323,13 @@ func row(h: Control, font: Font, q: Rect2, a: Dictionary, fs: int, hov: bool = f
 	var c := Color(0.24, 0.62, 0.26) if f > 0.35 else Color(0.85, 0.16, 0.10).lerp(Color(1.0, 0.45, 0.2), 0.5 + 0.5 * sin(m.t_total * 7.0))
 	h.draw_rect(Rect2(b.position, Vector2(b.size.x * f, b.size.y)), c)
 	h.draw_rect(Rect2(b.position, Vector2(b.size.x * f, b.size.y * 0.4)), Color(1, 1, 1, 0.14))
+	if not me and a.has("pb"):           # かかっている強化を、小さい絵で
+		var z := b.size.y
+		var bi := 0
+		for id in a["pb"]:
+			if bi < 4:
+				h._skico(Rect2(b.end.x - z * float(bi + 1), b.position.y, z, z), String(id))
+				bi += 1
 	var t := "復帰まち" if dead else "%d%%" % int(ceil(f * 100.0))
 	h.draw_string_outline(font, Vector2(b.position.x, b.get_center().y + float(fs) * 0.33), t, HORIZONTAL_ALIGNMENT_CENTER, b.size.x, fs - 1, 4, Color(0, 0, 0, 0.9))
 	h.draw_string(font, Vector2(b.position.x, b.get_center().y + float(fs) * 0.33), t, HORIZONTAL_ALIGNMENT_CENTER, b.size.x, fs - 1, Color(1, 0.97, 0.9))

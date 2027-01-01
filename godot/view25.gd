@@ -198,6 +198,8 @@ const P3D := {0: "house0", 1: "house1", 2: "house2", 3: "house3", 5: "house0", 6
 	210: "tomb", 212: "tomb", 209: "house1", 211: "house2", 213: "house3", 16: "stall0", 17: "stall1", 19: "banner", 15: "bonfire", 14: "statue0", 230: "statue1", 221: "stash", 214: "waypoint", 220: "hellcoach", 224: "tree0", 225: "tree1", 226: "tree2", 227: "grave0", 228: "grave1", 229: "grave2", 20: "lamp", 18: "cart", 222: "church", 223: "tower"}
 var props := {}
 const TP := preload("res://tp3.gd")
+const Ultra := preload("res://ultra.gd")
+var ult = null             # 最高画質モード
 var tp := false            # 完全3D（背中ごしの視点）
 var t3                     # tp3.gd
 var ceil_h := 0.0          # 天井の高さ（0 = 天井なし）
@@ -652,15 +654,18 @@ func update(dt: float) -> void:
 	if not ready_ok:
 		return
 	_autoq()
-	var ms_w := Viewport.MSAA_2X if aq == 0 else Viewport.MSAA_DISABLED
+	if ult == null:
+		ult = Ultra.new(self)
+	var ms_w: int = (ult.msaa() if ult.on else Viewport.MSAA_2X) if aq == 0 else Viewport.MSAA_DISABLED
 	if hq and sub.msaa_3d != ms_w:
-		sub.msaa_3d = ms_w
+		sub.msaa_3d = ms_w as Viewport.MSAA
 	var vs: Vector2 = main.get_viewport().get_visible_rect().size
 	var win := Vector2(main.get_window().size)
 	var sc: float = maxf(0.5, win.x / maxf(1.0, vs.x))
-	sc *= float(main.gs["res3d"]) * float(AQ_RES[aq])
+	sc *= float(main.gs["res3d"]) * float(AQ_RES[aq]) * ult.res()
+	sc = minf(sc, 4096.0 / maxf(1.0, vs.x))
 	var want := Vector2i(int(vs.x * sc), int(vs.y * sc))
-	sun.shadow_enabled = bool(main.gs["shadow"]) and not OS.has_feature("mobile") and aq < (2 if tp else 4)
+	sun.shadow_enabled = bool(main.gs["shadow"]) and (not OS.has_feature("mobile") or ult.on) and aq < (2 if tp else 4)
 	if sub.size != want:
 		sub.size = want
 	k = vs.x / float(want.x)
@@ -687,6 +692,7 @@ func update(dt: float) -> void:
 		_light4(dt)
 		if tp:
 			t3.light()
+	ult.update()
 	expl_t -= dt
 	if expl_t <= 0.0:
 		expl_t = 0.35

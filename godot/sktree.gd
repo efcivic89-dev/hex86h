@@ -9,7 +9,7 @@ const ROWS := {
 	"onmyoji": [["呪符", ["o_fuda", "o_onibi", "o_fuma", "o_rai", "o_hyakki", "o_kekkai"]], ["四神と式神", ["o_shiki", "o_suzaku", "o_genbu", "o_byakko", "o_seiryu"]], ["陰陽の奥義", ["o_inyo", "o_reiryoku", "o_goshin", "o_shugo", "o_hyoi", "o_meikai", "o_ogi"]]],
 	"warrior": [["戦技", ["power", "whirl", "leap", "quake", "warcry"]], ["強化・防御", ["mastery", "iron", "guard", "berserk", "tough"]], ["炎とオーラ", ["aurafire", "auraheal", "flameblade", "elem"]]],
 	"mage": [["炎", ["fire", "inferno", "meteor"]], ["氷と雷", ["frost", "light", "chain", "frostarmor"]], ["秘術", ["manashield", "teleport", "meditate", "elem"]], ["オーラ", ["aurafire", "auracold", "auralight"]]],
-	"healer": [["聖光", ["holybolt", "smite", "sanctuary", "divine"]], ["癒し", ["heal", "bless", "mend"]], ["守り", ["mastery", "iron", "guard", "tough"]], ["オーラ", ["auraheal", "aurafire", "elem"]]],
+	"healer": [["聖光", ["holybolt", "smite", "sanctuary", "divine"]], ["癒し", ["heal", "bless", "mend"]], ["祝福", ["h_might", "h_wind", "h_all", "h_rise"]], ["守り", ["mastery", "iron", "guard", "tough"]], ["オーラ", ["auraheal", "aurafire", "elem"]]],
 	"archer": [["射撃", ["powershot", "multishot", "explarrow", "rain"]], ["属性矢", ["icearrow", "poisonarrow", "elem"]], ["技巧", ["eagle", "swift", "evade"]], ["オーラ", ["aurafire", "auracold"]]],
 	"assassin": [["暗殺術", ["stab", "shadowstep", "fan", "venom"]], ["影の技", ["sharpen", "evasion", "shadowveil"]], ["強化", ["mastery", "tough"]]],
 	"necromancer": [["死霊術", ["bonespear", "raise", "skelwar", "corpseexp"]], ["呪術", ["decay", "drain", "bonearmor", "chaos"]], ["強化", ["undeadmaster", "meditate", "elem"]]],

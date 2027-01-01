@@ -237,6 +237,10 @@ func best_skill(a: Dictionary, tgt: int, tp: Vector2) -> Array:
 				if float(a["bf"]) <= 0.0 and (big or m.query(m.ppos, 7.0).size() >= 4):
 					return [k, tp]
 				continue
+			"rise":
+				if float(m.bufs.get("h_rise", 0.0)) <= 0.0 and (big or m.query(m.ppos, 7.0).size() >= 5 or m.php < m.pmaxhp * 0.5):
+					return [k, tp]
+				continue
 			"self":
 				g = gain_area(ap, float(sk[4]), d, el)
 				if String(sk[0]) == "氷結波" and float(a["hp"]) < float(a["max"]) * 0.6 and m.query(ap, 2.6).size() > 0:

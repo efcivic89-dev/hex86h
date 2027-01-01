@@ -504,6 +504,7 @@ var bonus_str := 0
 var bonus_dex := 0
 var sk_lv := {}  # 技のレベル（手動で振る）
 var sex := ""        # 主人公の性別 "m" / "f"（空なら職業ごとのもとの姿）
+var buf_lv := {}        # 味方にかけてもらった強化の強さ id -> レベル
 var bufs := {}  # 発動中の強化技 id -> 残り秒
 var aura := ""
 var char_open := false
@@ -529,7 +530,7 @@ const MERC_SK := {
 	"onmyoji": [["鬼火", "tgt", 1, 2.0, 1.8, 3.5], ["雷神招来", "chain", 8, 2.0, 0.0, 7.0], ["冥界の門", "tgt", 14, 4.6, 3.0, 13.0]],
 	"warrior": [["旋風斬", "self", 1, 1.6, 2.6, 5.0], ["大地割り", "self", 8, 2.2, 3.4, 10.0], ["戦吼", "buff", 12, 1.35, 0.0, 22.0], ["渾身の一撃", "single", 16, 4.2, 0.0, 9.0]],
 	"mage": [["火球", "tgt", 1, 2.0, 1.9, 3.5], ["氷結波", "self", 6, 1.7, 3.6, 8.0], ["連鎖電撃", "chain", 10, 1.9, 0.0, 7.0], ["メテオ", "tgt", 15, 5.0, 2.8, 14.0]],
-	"healer": [["癒しの光", "heal", 1, 0.3, 0.0, 6.0], ["聖なる光", "tgt", 5, 1.9, 2.0, 7.0], ["祝福", "buff", 9, 1.25, 0.0, 24.0], ["聖域", "tgt", 14, 3.6, 3.0, 13.0]],
+	"healer": [["癒しの光", "heal", 1, 0.3, 0.0, 6.0], ["聖なる光", "tgt", 5, 1.9, 2.0, 7.0], ["祝福", "buff", 9, 1.25, 0.0, 24.0], ["聖域", "tgt", 14, 3.6, 3.0, 13.0], ["不死鳥の加護", "rise", 20, 0.0, 0.0, 90.0]],
 	"archer": [["三連射", "multi", 1, 1.2, 3.0, 4.0], ["爆裂矢", "tgt", 7, 2.6, 2.0, 8.0], ["矢の雨", "tgt", 12, 3.2, 3.2, 13.0]],
 	"assassin": [["急所突き", "single", 1, 2.6, 0.0, 4.0], ["毒刃", "multi", 6, 1.3, 2.0, 7.0], ["影の舞", "self", 11, 2.4, 2.8, 9.0]],
 	"necromancer": [["骨の槍", "single", 1, 2.3, 0.0, 3.0], ["死の霧", "tgt", 7, 2.1, 2.6, 9.0], ["生命吸収", "single", 12, 2.2, 0.0, 8.0]],
@@ -697,12 +698,12 @@ var grade_mat: ShaderMaterial
 var set_open := false
 var set_tab := 0
 const SET_PATH := "user://settings.json"
-var gs := {"vmode": 2, "look": 1.0, "looki": false, "bright": 1.0, "dark": 1.0, "bloom": 1.0, "shadow": true, "res3d": 1.0, "autoq": true, "shake": 1.0, "fps": 0,
+var gs := {"vmode": 2, "look": 1.0, "looki": false, "bright": 1.0, "dark": 1.0, "bloom": 1.0, "shadow": true, "res3d": 1.0, "autoq": true, "ultra": false, "shake": 1.0, "fps": 0,
 	"keymv": 1, "gsv": 2, "tab": 0, "uis": 1.0, "tsk": {}, "dmgin": 1.0, "ehp": 1.0, "xpm": 1.0, "mnum": 1.0, "mmz": 2.4, "zoom": 0.0, "cy": 0.0, "cp": 52.0, "tpd": 5.4, "tod": true, "ghost": true, "vol": 1.0, "musv": 1.0, "sfxv": 1.0, "scare": true, "fear": 2, "chatop": 0.5, "chatfade": true, "mute": false}
 const SET_TABS := ["画面", "ゲーム", "音"]
 # [キー, 表示名, 種類(t=ON/OFF n=数値 c=選択), 最小, 最大, 刻み]
 const SET_R := [
-	[["vmode", "表示モード", "c", [0, 1, 2, 3], ["通常（2D）", "2.5D（試験）", "見下ろし3D", "完全3D"]], ["look", "見回す速さ（完全3D）", "n", 0.3, 2.5, 0.1], ["looki", "見回しの上下を逆に", "t"], ["bright", "明るさ", "n", 0.6, 1.6, 0.1], ["dark", "闇の濃さ", "n", 0.4, 1.3, 0.1], ["bloom", "光のにじみ", "n", 0.0, 2.0, 0.25],
+	[["vmode", "表示モード", "c", [0, 1, 2, 3], ["通常（2D）", "2.5D（試験）", "見下ろし3D", "完全3D"]], ["ultra", "最高画質モード（重い）", "t"], ["look", "見回す速さ（完全3D）", "n", 0.3, 2.5, 0.1], ["looki", "見回しの上下を逆に", "t"], ["bright", "明るさ", "n", 0.6, 1.6, 0.1], ["dark", "闇の濃さ", "n", 0.4, 1.3, 0.1], ["bloom", "光のにじみ", "n", 0.0, 2.0, 0.25],
 	["shadow", "影", "t"], ["res3d", "描画の細かさ", "n", 0.5, 1.0, 0.25], ["autoq", "重いとき自動で軽くする", "t"], ["shake", "画面の揺れ", "n", 0.0, 1.5, 0.25], ["fps", "フレーム上限", "c", [0, 30, 60, 120, 144]], ["full", "全画面", "t"]],
 	[["tab", "タブレットモード", "c", [0, 1, 2], ["自動（指で触れたら）", "いつもON", "使わない"]], ["keymv", "キーでの移動", "c", [0, 1], ["矢印キーだけ", "WASD と 矢印"]], ["dmgin", "受けるダメージ", "n", 0.5, 2.0, 0.25], ["ehp", "敵の体力", "n", 0.5, 3.0, 0.25], ["xpm", "経験値", "n", 0.5, 3.0, 0.25], ["mnum", "敵の数（次の階から）", "n", 0.5, 2.0, 0.25], ["tod", "昼夜の変化", "t"], ["ghost", "夜の亡霊", "t"], ["scare", "びっくり演出（顔の大写し）", "t"], ["fear", "怖い演出の多さ", "c", [0, 1, 2], ["控えめ", "ふつう", "とても怖い"]], ["chatop", "チャット窓の濃さ", "n", 0.0, 1.0, 0.1], ["chatfade", "チャットを自動で薄くして消す", "t"]],
 	[["vol", "全体の音量", "n", 0.0, 1.0, 0.1], ["musv", "音楽の大きさ", "n", 0.0, 1.5, 0.1], ["sfxv", "効果音の大きさ", "n", 0.0, 1.5, 0.1], ["mute", "ミュート", "t"]]]
@@ -730,6 +731,8 @@ func _gs_apply() -> void:
 	if grade_mat:
 		grade_mat.set_shader_parameter("bright", float(gs["bright"]))
 		grade_mat.set_shader_parameter("bloom", float(gs["bloom"]))
+	if bool(gs.get("ultra", false)) and int(gs["vmode"]) < 2:
+		gs["vmode"] = 2        # 最高画質モードは3Dの画面で働く
 	Engine.max_fps = int(gs["fps"])
 	var mb := AudioServer.get_bus_index("Master")
 	AudioServer.set_bus_volume_db(mb, linear_to_db(maxf(0.0001, float(gs["vol"]))))
@@ -750,7 +753,7 @@ func set_tab_rect(i: int) -> Rect2:
 	return Rect2(p.position.x + 40.0 + float(i) * 200.0, p.position.y + 62.0, 190.0, 36.0)
 
 func set_row_y(i: int) -> float:
-	return set_panel().position.y + 112.0 + float(i) * (38.5 if set_rows().size() <= 10 else 33.0)
+	return set_panel().position.y + 112.0 + float(i) * (38.5 if set_rows().size() <= 10 else (33.0 if set_rows().size() <= 12 else 30.6))
 
 func set_minus(i: int) -> Rect2:
 	return Rect2(set_panel().position.x + 400.0, set_row_y(i), 40.0, 30.0)
@@ -9468,6 +9471,8 @@ func _player_die() -> void:
 	if cheat("god"):
 		php = pmaxhp
 		return
+	if aid.rise_me():
+		return
 	var lost := int(floor(float(gold) * 0.1))
 	gold -= lost
 	Smith.on_death(self)
@@ -9798,7 +9803,7 @@ func _skill_mods(t: Dictionary) -> void:
 	var add := func(k: String, v: float) -> void: t[k] = float(t.get(k, 0.0)) + v
 	for id in bufs:
 		if float(bufs[id]) > 0.0 and SkData.BUFF.has(id):
-			var l := maxi(1, sk_level(id))
+			var l := maxi(1, maxi(sk_level(id), int(buf_lv.get(id, 0))) if not aid.SHARE.has(id) else int(buf_lv.get(id, sk_level(id))))
 			var m: Dictionary = SkData.BUFF[id]["mods"]
 			for k in m:
 				add.call(k, float(m[k][0]) + float(m[k][1]) * float(l))
@@ -10172,6 +10177,9 @@ func _cast(sk: Dictionary, target: Vector2, dir: Vector2, ang: float) -> void:
 			if SkData.BUFF.has(id):
 				var bd: Array = SkData.BUFF[id]["dur"]
 				bufs[id] = float(bd[0]) + float(bd[1]) * float(l)
+				buf_lv[id] = l
+				if cls == "healer" and aid.SHARE.has(id):
+					aid.share(id, l, ppos)
 				recalc()
 				add_ring(ppos, 1.8, 0.5, col)
 				msg_text = "%s を発動" % String(S["n"])
@@ -11159,9 +11167,14 @@ func _auto_cycle() -> void:
 func _merc_hurt(a: Dictionary, din: float) -> void:
 	if a.has("remote") or a["dead"] or din <= 0.0:
 		return
+	if float(a.get("gd", 0.0)) > t_total:
+		return
+	din *= aid.mm(a, "df")
 	a["hp"] = float(a["hp"]) - din
 	a["hit"] = 0.25
 	ftext(a["p"], str(int(din)), Color(1.0, 0.5, 0.4), 12)
+	if float(a["hp"]) <= 0.0 and aid.rise(a):
+		return
 	if float(a["hp"]) <= 0.0:
 		a["dead"] = true
 		a["rev"] = 15.0
@@ -11298,6 +11311,7 @@ func _ff_wp(from: Vector2) -> Vector2:
 
 ## 護衛を1歩進める。exact=true は経路どおり（角で首を振らない）
 func _merc_step(a: Dictionary, dir: Vector2, spd: float, dt: float, exact: bool = false) -> void:
+	spd *= aid.mm(a, "sp")
 	var ap: Vector2 = a["p"]
 	var p0 := ap
 	if not _merc_ok(ap):
@@ -11503,14 +11517,14 @@ func _merc_cast(a: Dictionary, tgt: int, tboss: bool, tp: Vector2) -> bool:
 	a["scd"][bk[0]] = float(s[5])
 	var el: String = tac.SK_EL.get(s[0], "phys")
 	var sl: int = 1 + (int(a["lv"]) - int(s[2])) / 6
-	var dmg: float = float(a["dm"]) * float(s[3]) * (1.0 + 0.08 * float(sl - 1)) * rng.randf_range(0.9, 1.15) * (1.3 if float(a["bf"]) > 0.0 else 1.0)
+	var dmg: float = float(a["dm"]) * float(s[3]) * (1.0 + 0.08 * float(sl - 1)) * rng.randf_range(0.9, 1.15) * aid.mm(a, "dm") * (1.3 if float(a["bf"]) > 0.0 else 1.0)
 	var col: Color = ct[4]
 	var far: bool = float(a["rng"]) > 0.0
-	a["cd"] = float(a["acd"]) * 0.8
+	a["cd"] = float(a["acd"]) * 0.8 * aid.mm(a, "cd")
 	a["sw"] = 0.3
 	ftext(ap + Vector2(0, -0.6), String(s[0]), col, 13)
 	sfx("cast")
-	if far and not String(s[1]) in ["self", "buff"]:
+	if far and not String(s[1]) in ["self", "buff", "rise"]:
 		beams.append({"a": ap, "b": tp, "t": 0.15, "col": col})
 	match String(s[1]):
 		"self":
@@ -11532,6 +11546,10 @@ func _merc_cast(a: Dictionary, tgt: int, tboss: bool, tp: Vector2) -> bool:
 			sparks(tp, col, 6, 3.0)
 			if String(s[0]) == "生命吸収":
 				a["hp"] = minf(float(a["max"]), float(a["hp"]) + did * 0.4)
+		"rise":
+			aid.share("h_rise", clampi(sl, 1, 8), ap, true)
+			msg_text = "%s の『%s』！ 倒れても1度だけ起き上がれる" % [a["name"], s[0]]
+			msg_t = 2.5
 		"chain":
 			var hit := 0
 			var last := tp
@@ -11551,7 +11569,9 @@ func _merc_cast(a: Dictionary, tgt: int, tboss: bool, tp: Vector2) -> bool:
 				if not m["dead"]:
 					m["bf"] = 10.0
 					add_ring(m["p"], 1.4, 0.5, col)
-			msg_text = "%s の『%s』！ 傭兵の攻撃が上がった" % [a["name"], s[0]]
+			if a["cls"] == "healer":
+				aid.share("h_might", clampi(sl, 1, 8), ap, true)
+			msg_text = "%s の『%s』！ %s" % [a["name"], s[0], "みんなの攻撃が上がった" if a["cls"] == "healer" else "傭兵の攻撃が上がった"]
 			msg_t = 2.0
 	return true
 
@@ -11648,9 +11668,9 @@ func _update_mercs(dt: float) -> void:
 			elif float(a["cd"]) <= 0.0:
 				if _merc_cast(a, tgt, tboss, tp):
 					continue
-				a["cd"] = a["acd"]
+				a["cd"] = float(a["acd"]) * aid.mm(a, "cd")
 				a["sw"] = 0.25
-				var dmg: float = float(a["dm"]) * rng.randf_range(0.8, 1.2) * (1.3 if float(a["bf"]) > 0.0 else 1.0)
+				var dmg: float = float(a["dm"]) * rng.randf_range(0.8, 1.2) * aid.mm(a, "dm") * (1.3 if float(a["bf"]) > 0.0 else 1.0)
 				if float(a["rng"]) > 0.0:
 					beams.append({"a": ap, "b": tp, "t": 0.12, "col": ct[4]})
 				if tboss:

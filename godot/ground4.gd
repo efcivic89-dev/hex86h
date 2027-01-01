@@ -36,7 +36,7 @@ void fragment() {
 		NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4((n1 - 0.5) * 1.5 + (n2 - 0.5) * 1.1, 0.0, (n2 - 0.5) * 1.5 - (n1 - 0.5), 0.0)).xyz * 0.8);
 		float foam = smoothstep(0.50, 0.12, ed + (n2 - 0.5) * 0.9) * smoothstep(0.40, 0.66, n2) + smoothstep(0.66, 0.76, n1 * 0.5 + n2 * 0.5) * 0.30 * clamp(length(f), 0.0, 1.0);
 		ALBEDO = (mix(shal, deep, smoothstep(0.05, 0.9, ed)) * (0.7 + 0.6 * n1) + vec3(0.42, 0.50, 0.50) * foam) * vis;
-		ROUGHNESS = 0.22 + 0.5 * foam; SPECULAR = 0.55; ALPHA = clamp(0.55 + ed * 0.5 + foam, 0.0, 0.97) * smoothstep(0.0, 0.08, ed + 0.05);
+		ROUGHNESS = 0.22 + 0.5 * foam; SPECULAR = 0.55 * vis; ROUGHNESS = mix(1.0, ROUGHNESS, smoothstep(0.0, 0.5, vis)); ALPHA = clamp(0.55 + ed * 0.5 + foam, 0.0, 0.97) * smoothstep(0.0, 0.08, ed + 0.05);
 	} else if (kind == 1) {
 		float c = n1 * 0.62 + n2 * 0.38; float hot = smoothstep(0.42, 0.62, c + (ed - 0.5) * 0.10); float vein = smoothstep(0.10, 0.0, abs(c - 0.47)) * 0.8;
 		vec3 g = mix(vec3(0.75, 0.07, 0.01), vec3(1.0, 0.46, 0.07), smoothstep(0.5, 0.72, c)); g = mix(g, vec3(1.0, 0.80, 0.35), smoothstep(0.66, 0.80, c));

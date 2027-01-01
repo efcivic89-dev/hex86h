@@ -8,6 +8,7 @@ const STALE := 75.0            # これ以上知らせがない部屋は、一�
 const LOST := 25.0             # これ以上知らせがない人は、いなくなったとみなす
 const EB := 9999               # 主の番号
 const HL := -101               # 傷ではなく、味方の回復
+const BF := -102               # 味方への強化
 
 ## つなぎっぱなしで順番に送る口（毎回つなぎ直すと遅くて重いため）
 class Pipe:
@@ -541,6 +542,7 @@ func _drop_all() -> void:
 	tx.clear()
 	hitq.clear()
 	healq.clear()
+	bufq.clear()
 	evs.clear()
 	sent.clear()
 	rep.clear()
@@ -850,11 +852,14 @@ func _tick(dt: float) -> void:
 		for k in delq:
 			o[k] = null
 		delq.clear()
-	elif not hitq.is_empty() or not healq.is_empty():
+	elif not hitq.is_empty() or not healq.is_empty() or not bufq.is_empty():
 		var h: Array = []
 		for u in healq:
 			h.append([HL, int(round(healq[u][0])), u, int(round(healq[u][1] * 1000.0))])
 		healq.clear()
+		for q in bufq:
+			h.append([BF, q[2], "%s|%s" % [q[0], q[1]], 0])
+		bufq.clear()
 		for k in hitq:
 			var q: Array = hitq[k]
 			h.append([q[0], maxi(1, int(round(minf(q[1], 2.0e9)))), q[2], 0])
@@ -993,6 +998,11 @@ func _dmg(v) -> void:
 		if not (h is Array) or h.size() < 2:
 			continue
 		var i := int(h[0])
+		if i == BF:
+			var bq := String(h[2]).split("|") if h.size() >= 3 else PackedStringArray()
+			if bq.size() == 2:
+				_bless_to(bq[0], bq[1], int(h[1]))
+			continue
 		if i == HL:
 			if h.size() >= 4:
 				_mend_to(String(h[2]), clampf(float(h[1]), 0.0, 1.0e6), clampf(float(h[3]) / 1000.0, 0.0, 1.0))
@@ -1015,6 +1025,33 @@ func mend(u: String, n: float, k: float) -> void:
 		healq[u] = [0.0, 0.0]
 	healq[u][0] += n
 	healq[u][1] = minf(1.0, healq[u][1] + k)
+
+## 仲間 u に強化 id をかける
+var bufq: Array = []
+func bless(u: String, id: String, l: int) -> void:
+	if not live_on:
+		return
+	if role == "host":
+		_bless_to(u, id, l)
+	else:
+		bufq.append([u, id, l])
+
+func _bless_to(u: String, id: String, l: int) -> void:
+	if not main.aid.SHARE.has(id):
+		return
+	l = clampi(l, 1, 30)
+	if u == cl.uid:
+		main.aid.recv_buff(id, l)
+	elif u.begins_with("#"):
+		var q := int(u.substr(1))
+		for a in main.mact:
+			if not a.has("remote") and not a["dead"]:
+				if q == 0:
+					main.aid.put(a, id, l)
+					return
+				q -= 1
+	elif rem.has(u):
+		_ev(["g", u, id, l])
 
 func _mend_to(u: String, n: float, k: float) -> void:
 	if u == cl.uid:
@@ -1154,6 +1191,9 @@ func _snap(s: Dictionary) -> void:
 						main._enemy_hit(ty, float(e[4]))
 					else:
 						main.hurt_player(float(e[4]), String(e[5]))
+			"g":
+				if String(e[2]) == cl.uid and main.aid.SHARE.has(String(e[3])):
+					main.aid.recv_buff(String(e[3]), clampi(int(e[4]), 1, 30))
 			"l":
 				if String(e[2]) == cl.uid:
 					main.aid.recv(float(e[3]), float(e[4]))
