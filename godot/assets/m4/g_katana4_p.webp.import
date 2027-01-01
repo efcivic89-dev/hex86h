@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bsq8s711sx6ak"
-path.s3tc="res://.godot/imported/g_katana4_p.webp-88ef600b8301653b1c7581097c7a2bba.s3tc.ctex"
-path.etc2="res://.godot/imported/g_katana4_p.webp-88ef600b8301653b1c7581097c7a2bba.etc2.ctex"
+path="res://.godot/imported/g_katana4_p.webp-88ef600b8301653b1c7581097c7a2bba.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/m4/g_katana4_p.webp"
-dest_files=["res://.godot/imported/g_katana4_p.webp-88ef600b8301653b1c7581097c7a2bba.s3tc.ctex", "res://.godot/imported/g_katana4_p.webp-88ef600b8301653b1c7581097c7a2bba.etc2.ctex"]
+dest_files=["res://.godot/imported/g_katana4_p.webp-88ef600b8301653b1c7581097c7a2bba.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.72
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

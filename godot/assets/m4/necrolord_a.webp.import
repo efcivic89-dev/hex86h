@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bwb7qv1y0qnjc"
-path.s3tc="res://.godot/imported/necrolord_a.webp-3fe1cae5060f970d6d00e3d6f8703789.s3tc.ctex"
-path.etc2="res://.godot/imported/necrolord_a.webp-3fe1cae5060f970d6d00e3d6f8703789.etc2.ctex"
+path="res://.godot/imported/necrolord_a.webp-3fe1cae5060f970d6d00e3d6f8703789.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/m4/necrolord_a.webp"
-dest_files=["res://.godot/imported/necrolord_a.webp-3fe1cae5060f970d6d00e3d6f8703789.s3tc.ctex", "res://.godot/imported/necrolord_a.webp-3fe1cae5060f970d6d00e3d6f8703789.etc2.ctex"]
+dest_files=["res://.godot/imported/necrolord_a.webp-3fe1cae5060f970d6d00e3d6f8703789.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.72
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

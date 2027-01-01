@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dv6t7j3yjt18b"
-path.s3tc="res://.godot/imported/v_frostbanshee_p.webp-f9d5940c6810e2c3fd5ea2d91b3c546b.s3tc.ctex"
-path.etc2="res://.godot/imported/v_frostbanshee_p.webp-f9d5940c6810e2c3fd5ea2d91b3c546b.etc2.ctex"
+path="res://.godot/imported/v_frostbanshee_p.webp-f9d5940c6810e2c3fd5ea2d91b3c546b.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/m4/v_frostbanshee_p.webp"
-dest_files=["res://.godot/imported/v_frostbanshee_p.webp-f9d5940c6810e2c3fd5ea2d91b3c546b.s3tc.ctex", "res://.godot/imported/v_frostbanshee_p.webp-f9d5940c6810e2c3fd5ea2d91b3c546b.etc2.ctex"]
+dest_files=["res://.godot/imported/v_frostbanshee_p.webp-f9d5940c6810e2c3fd5ea2d91b3c546b.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.72
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

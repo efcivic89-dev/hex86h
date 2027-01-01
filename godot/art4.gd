@@ -4,9 +4,13 @@ extends RefCounted
 
 const DIR := "res://assets/m4/"
 const MonVar = preload("res://monvar.gd")
+const NM = preload("res://newmon.gd")
 const CHAR_SH := "
 shader_type spatial;
 render_mode diffuse_lambert, specular_schlick_ggx;
+uniform sampler2D dtl : filter_linear_mipmap, repeat_enable;
+uniform float dtk = 1.0;
+uniform float soft = 1.0;
 uniform sampler2D ta : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D tn : hint_normal, filter_linear_mipmap, repeat_disable;
 uniform sampler2D tp : filter_linear_mipmap, repeat_disable;
@@ -21,20 +25,34 @@ uniform float see = 0.0;
 uniform vec3 tintc = vec3(1.0);
 global uniform vec4 pme;
 varying float mt;
-void vertex() { mt = fract(sin(dot(floor(VERTEX * 26.0), vec3(12.99, 78.23, 37.72))) * 43758.5); }
+varying flat float br;
+void vertex() { br = fract(dot(MODEL_MATRIX[3].xz, vec2(0.37, 0.71))) * 6.2831; VERTEX += NORMAL * sin(TIME * 1.9 + br) * 0.0035 * soft; mt = fract(sin(dot(floor(VERTEX * 26.0), vec3(12.99, 78.23, 37.72))) * 43758.5); }
 void fragment() {
 	vec4 a = texture(ta, UV); vec3 p = texture(tp, UV).rgb; p.r = smoothstep(0.20, 0.55, p.r);
 	if (melt > 0.0 && mt < melt) { discard; }
 	if (pme.w > 0.5) { float hide = smoothstep(1.25, 0.55, -VERTEX.z); if (see > 0.0) { vec3 q = (VIEW_MATRIX * vec4(pme.xyz, 1.0)).xyz; hide = max(hide, smoothstep(0.5, 1.1, VERTEX.z - q.z) * smoothstep(1.35, 0.7, length(VERTEX.xy - q.xy * (VERTEX.z / q.z))) * 0.85); } if (hide > 0.0) { vec2 g = floor(mod(FRAGCOORD.xy, 4.0)); float b = fract((g.x * 5.0 + g.y * 7.0 + mod(g.x * g.y, 3.0) * 3.0) / 16.0); if (b < hide) { discard; } } }
 	else if (see > 0.0) { vec3 q = (VIEW_MATRIX * vec4(pme.xyz, 1.0)).xyz; float hide = smoothstep(0.7, 1.5, VERTEX.z - q.z) * smoothstep(3.0, 1.5, length(VERTEX.xy - q.xy));
 		if (hide > 0.0) { vec2 g = floor(mod(FRAGCOORD.xy, 4.0)); float b = fract((g.x * 5.0 + g.y * 7.0 + mod(g.x * g.y, 3.0) * 3.0) / 16.0); if (b < hide * 0.9) { discard; } } }
-	NORMAL_MAP = texture(tn, UV).rgb; NORMAL_MAP_DEPTH = 1.15;
-	float fl = 0.86 + 0.14 * sin(TIME * 7.0 + a.r * 9.0);
-	vec3 c = a.rgb * tintc * gain * (1.0 - 0.42 * p.b); c = c / (1.0 + 0.38 * max(c.r, max(c.g, c.b)));
+	vec3 tnm = texture(tn, UV).rgb; vec2 nx = (tnm.xy * 2.0 - 1.0) * 1.15;
+	// 近くで見える細かな肌理（肌のしわ・布の目・金属の傷）：同じ模様を2つの細かさで重ねる
+	float lod = clamp(1.6 - length(fwidth(UV)) * 340.0, 0.0, 1.0) * dtk; float d0 = texture(dtl, UV * 9.0).r; float dX = texture(dtl, UV * 9.0 + vec2(0.0045, 0.0)).r; float dY = texture(dtl, UV * 9.0 + vec2(0.0, 0.0045)).r; float d2 = texture(dtl, UV * 23.0).r;
+	nx += vec2(d0 - dX, dY - d0) * 5.0 * lod; float pore = 1.0 + (d0 * 0.6 + d2 * 0.4 - 0.5) * 0.55 * lod;
+	NORMAL_MAP = vec3(nx * 0.5 + 0.5, 1.0); NORMAL_MAP_DEPTH = 1.0;
+	vec3 wn = normalize(TANGENT * nx.x + BINORMAL * nx.y + NORMAL * sqrt(max(0.05, 1.0 - dot(nx, nx))));	float fl = 0.86 + 0.14 * sin(TIME * 7.0 + a.r * 9.0);
+	vec3 c = a.rgb * pore * tintc * gain * (1.0 - 0.42 * p.b); c = c / (1.0 + 0.38 * max(c.r, max(c.g, c.b)));
 	ALBEDO = c * (1.0 - p.r);
-	METALLIC = p.b * 0.45; ROUGHNESS = clamp(p.g, 0.12, 1.0); SPECULAR = 0.4;
-	float f = pow(1.0 - clamp(dot(normalize(NORMAL), VIEW), 0.0, 1.0), 3.2);
-	EMISSION = a.rgb * orbc * p.r * em * fl + rimc * f * rim * (0.25 + 0.75 * c) + hit + c * p.b * 0.06;
+	METALLIC = p.b * 0.45; ROUGHNESS = clamp(p.g * (0.86 + 0.28 * (1.0 - d0) * lod), 0.12, 1.0); SPECULAR = 0.42;
+	// 映りこみ：磨かれた所ほど、空と灯りが映る
+	vec3 rv = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, wn), 0.0)).xyz; float gl = (1.0 - ROUGHNESS); float ev = smoothstep(-0.25, 0.9, rv.y); float hot = pow(max(0.0, sin(rv.x * 2.7 + rv.z * 2.1 + rv.y * 4.0) * 0.5 + 0.5), 7.0);
+	vec3 env = mix(vec3(0.05, 0.042, 0.038), vec3(0.24, 0.29, 0.40), ev) + vec3(1.0, 0.82, 0.60) * hot * 0.34; float fr = pow(1.0 - clamp(dot(wn, VIEW), 0.0, 1.0), 5.0);
+	vec3 refl = env * (mix(vec3(0.05 + 0.5 * fr), a.rgb * 2.0 + 0.10, p.b)) * gl * gl * (0.55 + 1.15 * p.b);	float f = pow(1.0 - clamp(dot(wn, VIEW), 0.0, 1.0), 3.2);
+	EMISSION = a.rgb * orbc * p.r * em * fl + rimc * f * rim * (0.25 + 0.75 * c) + hit + c * p.b * 0.06 + refl * (1.0 - p.r);
+}
+void light() {
+	// 光の回りこみ：陰のふちに血の色がにじむ（金属には出さない）
+	float nl = dot(NORMAL, LIGHT); float w = 0.30 * soft * (1.0 - METALLIC * 2.0); w = max(w, 0.0); float df = clamp((nl + w) / ((1.0 + w) * (1.0 + w)), 0.0, 1.0); float ed = smoothstep(0.30, 0.0, abs(nl + 0.02)) * w;
+	DIFFUSE_LIGHT += (vec3(df) + vec3(0.30, 0.07, 0.03) * ed) * ATTENUATION * LIGHT_COLOR / PI;
+	if (nl > 0.0) { vec3 h = normalize(VIEW + LIGHT); float nh = clamp(dot(NORMAL, h), 0.0, 1.0); float nv = clamp(dot(NORMAL, VIEW), 0.05, 1.0); float a2 = ROUGHNESS * ROUGHNESS; a2 *= a2; float q = nh * nh * (a2 - 1.0) + 1.0; float D = a2 / (PI * q * q); float kk = (ROUGHNESS + 1.0); kk = kk * kk * 0.125; float G = 0.25 / ((nl * (1.0 - kk) + kk) * (nv * (1.0 - kk) + kk)); vec3 F = mix(vec3(0.045), ALBEDO * 1.6 + 0.08, clamp(METALLIC * 2.2, 0.0, 1.0)); F += (1.0 - F) * pow(1.0 - clamp(dot(h, LIGHT), 0.0, 1.0), 5.0); SPECULAR_LIGHT += min(vec3(6.0), D * G * F) * nl * ATTENUATION * LIGHT_COLOR * SPECULAR_AMOUNT; }
 }
 "
 const GHOST_SH := "
@@ -99,6 +117,22 @@ static func scene(nm: String) -> PackedScene:
 		_scn[nm] = _res(DIR + nm + ".glb") if has(nm) else null
 	return _scn[nm]
 
+## 肌理の素：細かなしわと粒（はじめの1回だけ作る）
+static var _dtl: Texture2D
+static func _detail() -> Texture2D:
+	if _dtl != null:
+		return _dtl
+	var n := FastNoiseLite.new()
+	n.noise_type = FastNoiseLite.TYPE_CELLULAR
+	n.cellular_return_type = FastNoiseLite.RETURN_DISTANCE2_SUB
+	n.frequency = 0.055
+	n.fractal_type = FastNoiseLite.FRACTAL_FBM
+	n.fractal_octaves = 3
+	var im := n.get_seamless_image(256, 256)
+	im.generate_mipmaps()
+	_dtl = ImageTexture.create_from_image(im)
+	return _dtl
+
 static func mat(nm: String, ghost: bool = false) -> ShaderMaterial:
 	var k := nm + ("#g" if ghost else "")
 	if _mat.has(k):
@@ -112,6 +146,10 @@ static func mat(nm: String, ghost: bool = false) -> ShaderMaterial:
 	m.shader = _gsh if ghost else _csh
 	for s in ["a", "n", "p"]:
 		m.set_shader_parameter("t" + s, _res(DIR + nm + "_" + s + ".webp"))
+	if not ghost:
+		m.set_shader_parameter("dtl", _detail())
+		if not (nm.begins_with("n_") or nm.begins_with("v_") or nm.begins_with("h") or _kinds.has(nm)):
+			m.set_shader_parameter("soft", 0.0 if nm.begins_with("g_") or not MonVar.BASE.has(nm) and not MonVar.BASE.values().has(nm) else 1.0)
 	if nm.begins_with("g_"):
 		m.set_shader_parameter("em", 1.15)     # 宝石が白く飛ばない明るさ
 	if nm == "crystal":
@@ -123,11 +161,11 @@ static func mat(nm: String, ghost: bool = false) -> ShaderMaterial:
 static func trim(keep: Array) -> void:
 	for d in [_scn, _want]:
 		for k in d.keys():
-			if not keep.has(k) and (String(k).begins_with("v_") or String(k).begins_with("g_") or String(k).begins_with("boss_") or _kinds.has(k)):
+			if not keep.has(k) and (String(k).begins_with("v_") or String(k).begins_with("n_") or String(k).begins_with("g_") or String(k).begins_with("boss_") or _kinds.has(k)):
 				d.erase(k)
 	for k in _mat.keys():
 		var b := String(k).split("#")[0]
-		if not keep.has(b) and (b.begins_with("v_") or b.begins_with("g_") or b.begins_with("boss_") or _kinds.has(b)):
+		if not keep.has(b) and (b.begins_with("v_") or b.begins_with("n_") or b.begins_with("g_") or b.begins_with("boss_") or _kinds.has(b)):
 			_mat.erase(k)
 
 static func _meshes(n: Node, out: Array) -> void:
@@ -207,6 +245,9 @@ const SIZE := {"x_drag": 1.0, "x_bridge": 1.0, "x_smile": 1.0, "x_sewn": 1.0, "x
 const GH := ["wraith", "nightghost", "bloodghost", "banshee", "frostwraith", "stormling", "prism"]
 const CAST := ["mage", "hexer", "necro", "warded", "barriermage", "frostherald", "sunpriest", "necrolord", "priest", "archer", "soulleech", "manaeater", "voidwalker", "spider", "plant", "stormling", "prism"]
 static func mon(t: String) -> Array:
+	if NM.N.has(t):
+		var d: Dictionary = NM.N[t]
+		return [t, float(d["sz"]) * 1.12, bool(d["gh"]), bool(d["cast"])]
 	var b: String = MonVar.BASE.get(t, t)
 	var gh := GH.has(b)
 	var sc: float = float(SIZE.get(t, SIZE.get(b, 1.0)))
@@ -433,3 +474,26 @@ static func wall_mat(f: int, cave: bool, expl: Texture2D) -> ShaderMaterial:
 	m.set_shader_parameter("tint", Color(1, 1, 1) if cave else WALLT.get(f, Color(1, 1, 1)))
 	m.set_shader_parameter("expl", expl)
 	return m
+
+
+## 近くの相手へ、顔を向ける（体の向きとの差 dy だけ、頭の骨を回す）
+static func look(r: Dictionary, dy: float, dt: float) -> void:
+	if not r.has("sk"):
+		var sk = (r["root"] as Node).find_child("Skeleton3D", true, false)
+		r["sk"] = sk
+		r["hb"] = (sk as Skeleton3D).find_bone("head") if sk != null else -1
+		r["nb"] = (sk as Skeleton3D).find_bone("neck") if sk != null else -1
+		r["ly"] = 0.0
+	if int(r["hb"]) < 0:
+		return
+	var sk2: Skeleton3D = r["sk"]
+	r["ly"] = lerpf(float(r["ly"]), clampf(dy, -0.95, 0.95) if absf(dy) < 1.9 else 0.0, 1.0 - exp(-5.0 * dt))
+	if absf(float(r["ly"])) < 0.02 or float(r["acc"]) != 0.0:
+		return      # 間引いて動かしていない回は、前の姿勢のまま
+	for e in [[int(r["nb"]), 0.4], [int(r["hb"]), 0.6]]:
+		if int(e[0]) < 0:
+			continue
+		# 体の上下の軸まわりに回す
+		var g := sk2.get_bone_global_pose(int(e[0])).basis.orthonormalized()
+		var ax := (g.inverse() * Vector3.UP).normalized()
+		sk2.set_bone_pose_rotation(int(e[0]), sk2.get_bone_pose_rotation(int(e[0])) * Quaternion(ax, float(r["ly"]) * float(e[1])))

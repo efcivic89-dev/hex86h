@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://ou6i8swjguta"
-path.s3tc="res://.godot/imported/bloodghost_p.webp-5c89063bf36c126bb21b1bd62ad0a9cf.s3tc.ctex"
-path.etc2="res://.godot/imported/bloodghost_p.webp-5c89063bf36c126bb21b1bd62ad0a9cf.etc2.ctex"
+path="res://.godot/imported/bloodghost_p.webp-5c89063bf36c126bb21b1bd62ad0a9cf.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/m4/bloodghost_p.webp"
-dest_files=["res://.godot/imported/bloodghost_p.webp-5c89063bf36c126bb21b1bd62ad0a9cf.s3tc.ctex", "res://.godot/imported/bloodghost_p.webp-5c89063bf36c126bb21b1bd62ad0a9cf.etc2.ctex"]
+dest_files=["res://.godot/imported/bloodghost_p.webp-5c89063bf36c126bb21b1bd62ad0a9cf.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.72
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

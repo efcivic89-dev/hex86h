@@ -33,6 +33,7 @@ func go() -> void:
 			await w(0.5)
 			if i==10:
 				for u in N.rem: say("host->guest vil %s hp %s/%s"%[N.rem[u]["vil"],N.rem[u]["hp"],N.rem[u]["max"]]); N.rem[u]["vil"]=false; m.aid.give(N.rem[u],50.0,0.2); N.bless(u,"h_all",5)
+			if i==13: m.ppos=m._safe_pos(m.village_c+Vector2(0,26)); m.g5.start("sm_sky",2); say("host summons")
 			if i%3==0: say("host bufs %s pb %s php %d merc %s"%[m.bufs,m.mact[0].get("pb",{}),m.php,str(m.mact.filter(func(a): return not a.has("remote")).map(func(a): return int(100*a["hp"]/a["max"])))])
 		N.leave(); await w(1); say("done")
 	else:
@@ -51,6 +52,7 @@ func go() -> void:
 			await w(0.5)
 			if i==6:
 				for u in N.rem: say("guest-> %s vil %s %s/%s"%[u,N.rem[u]["vil"],N.rem[u]["hp"],N.rem[u]["max"]]); N.rem[u]["vil"]=false; m.aid.give(N.rem[u],100.0 if u=="uidH" else 0.0,0.1); N.bless(u,"h_rise",4)
+			if m.g5.busy(): say("GUEST SEES ", m.g5.cur["id"], " ", m.g5.cur["t"], " rem ", m.g5.cur.has("rem"))
 			if i%3==0: say("guest php %d bufs %s lv %s"%[m.php,m.bufs,m.buf_lv])
 	quit()
 func alive():

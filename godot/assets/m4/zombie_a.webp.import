@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bcwtycb1mf6ty"
-path.s3tc="res://.godot/imported/zombie_a.webp-b7a6e674810f71e5404fee102af7ab35.s3tc.ctex"
-path.etc2="res://.godot/imported/zombie_a.webp-b7a6e674810f71e5404fee102af7ab35.etc2.ctex"
+path="res://.godot/imported/zombie_a.webp-b7a6e674810f71e5404fee102af7ab35.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/m4/zombie_a.webp"
-dest_files=["res://.godot/imported/zombie_a.webp-b7a6e674810f71e5404fee102af7ab35.s3tc.ctex", "res://.godot/imported/zombie_a.webp-b7a6e674810f71e5404fee102af7ab35.etc2.ctex"]
+dest_files=["res://.godot/imported/zombie_a.webp-b7a6e674810f71e5404fee102af7ab35.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.72
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

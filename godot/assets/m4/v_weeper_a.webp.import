@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bobhbpiuv3qu"
-path.s3tc="res://.godot/imported/v_weeper_a.webp-2f73600bf1d13eb8fac251a8d7664be0.s3tc.ctex"
-path.etc2="res://.godot/imported/v_weeper_a.webp-2f73600bf1d13eb8fac251a8d7664be0.etc2.ctex"
+path="res://.godot/imported/v_weeper_a.webp-2f73600bf1d13eb8fac251a8d7664be0.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/m4/v_weeper_a.webp"
-dest_files=["res://.godot/imported/v_weeper_a.webp-2f73600bf1d13eb8fac251a8d7664be0.s3tc.ctex", "res://.godot/imported/v_weeper_a.webp-2f73600bf1d13eb8fac251a8d7664be0.etc2.ctex"]
+dest_files=["res://.godot/imported/v_weeper_a.webp-2f73600bf1d13eb8fac251a8d7664be0.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.72
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

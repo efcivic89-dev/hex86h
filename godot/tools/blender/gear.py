@@ -303,7 +303,7 @@ def item(t, i):
         try: finish(S, nm, '/tmp/gx', 600, 64, blood=0, ground=0, dirt=.35, seed=i)
         except Stop: print('ICON', nm, flush=True)
         return
-    finish(S, nm, OUT, {'shield': 1500, 'orb': 1300, 'quiver': 1500}.get(t, 1500), 512, blood=0, ground=0, dirt=.38, seed=i)
+    finish(S, nm, OUT, {'shield': 3000, 'orb': 2400, 'quiver': 2600}.get(t, 2800), 512, blood=0, ground=0, dirt=.38, seed=i)
 def sheet(names, out, w=128, cols=12):
     from PIL import Image
     import math as m_; W_ = Image.new('RGB', (w * cols, w * m_.ceil(len(names) / cols)), (26, 21, 18))
@@ -470,7 +470,7 @@ def wear(t, i):
         try: finish(S, nm, '/tmp/gx', 600, 64, blood=0, ground=0, dirt=.35, seed=i)
         except Stop: print('ICON', nm, flush=True)
         return
-    finish(S, nm, OUT, tri, 512, make_arm(S.B), None, blood=.0, ground=0, dirt=.38, seed=i)
+    finish(S, nm, OUT, int(tri * 1.7), 512, make_arm(S.B), None, blood=.0, ground=0, dirt=.38, seed=i)
 CNT.update({k: v[1] for k, v in FB.items()})
 # ================================================= 素の体（装備の下）と、職業ごとの髪・ローブ・マント
 import cat

@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://ckjgtf8afpdhb"
-path.s3tc="res://.godot/imported/v_gravearcher_n.webp-7adff10202930af96341d7ae188910fe.s3tc.ctex"
-path.etc2="res://.godot/imported/v_gravearcher_n.webp-7adff10202930af96341d7ae188910fe.etc2.ctex"
+path="res://.godot/imported/v_gravearcher_n.webp-7adff10202930af96341d7ae188910fe.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/m4/v_gravearcher_n.webp"
-dest_files=["res://.godot/imported/v_gravearcher_n.webp-7adff10202930af96341d7ae188910fe.s3tc.ctex", "res://.godot/imported/v_gravearcher_n.webp-7adff10202930af96341d7ae188910fe.etc2.ctex"]
+dest_files=["res://.godot/imported/v_gravearcher_n.webp-7adff10202930af96341d7ae188910fe.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.72
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

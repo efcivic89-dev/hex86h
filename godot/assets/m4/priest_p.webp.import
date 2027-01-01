@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://hvdo2pq87q6e"
-path.s3tc="res://.godot/imported/priest_p.webp-5a19403ab4d1d083a29cc8e1f36aedd8.s3tc.ctex"
-path.etc2="res://.godot/imported/priest_p.webp-5a19403ab4d1d083a29cc8e1f36aedd8.etc2.ctex"
+path="res://.godot/imported/priest_p.webp-5a19403ab4d1d083a29cc8e1f36aedd8.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/m4/priest_p.webp"
-dest_files=["res://.godot/imported/priest_p.webp-5a19403ab4d1d083a29cc8e1f36aedd8.s3tc.ctex", "res://.godot/imported/priest_p.webp-5a19403ab4d1d083a29cc8e1f36aedd8.etc2.ctex"]
+dest_files=["res://.godot/imported/priest_p.webp-5a19403ab4d1d083a29cc8e1f36aedd8.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.72
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

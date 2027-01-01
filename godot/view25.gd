@@ -701,7 +701,7 @@ func update(dt: float) -> void:
 ## 見下ろしのカメラ
 func _cam_top(vs: Vector2, zoom: float) -> void:
 	var f3 := Vector3(foc.x, foc_h, foc.y)
-	var pit: float = cpitch if hq else PITCH
+	var pit: float = main.g5.cam_pitch(cpitch) if hq else PITCH
 	var az: float = deg_to_rad(45.0) + (cyaw if hq else 0.0)
 	var hdist: float = L * cos(deg_to_rad(pit))
 	var hh: float = L * sin(deg_to_rad(pit))
@@ -709,7 +709,7 @@ func _cam_top(vs: Vector2, zoom: float) -> void:
 	# 1マス=BASE_PX*zoom ピクセル（論理座標）になる縦画角
 	var ppu: float = BASE_PX * zoom
 	var tanh: float = vs.y / (2.0 * L * ppu)
-	cam3.fov = rad_to_deg(2.0 * atan(tanh))
+	cam3.fov = rad_to_deg(2.0 * atan(tanh * (main.g5.cam_wide() if hq else 1.0)))
 
 func proj(p: Vector2, h: float = 0.0) -> Vector2:
 	var vs: Vector2 = main.get_viewport().get_visible_rect().size
@@ -860,6 +860,7 @@ func _light4(dt: float) -> void:
 		env.ambient_light_color = Color(0.7, 0.72, 0.8)
 		env.ambient_light_energy = 1.0
 	env.background_color = bg
+	main.g5.light(self)
 	if mist == null:
 		mist = MeshInstance3D.new()
 		var pm := PlaneMesh.new()

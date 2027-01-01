@@ -141,7 +141,7 @@ var p_freeze := 0.0            # 呪縛の残り秒（動けない）
 var p_amp := 0.0               # 弱体の呪い（被ダメージ1.35倍）
 var p_cimm := 0.0              # 呪縛が解けた直後の抵抗時間
 var p_pull := {}               # 鎖で引き寄せられている {i, t}
-const AIK := {"charge": 1, "flit": 2, "blink": 3, "bomb": 4, "stare": 5, "keeper": 10}
+const AIK := {"charge": 1, "flit": 2, "blink": 3, "bomb": 4, "stare": 5, "keeper": 10, "burrow": 11, "leap": 12, "spin": 13, "mimic": 14, "trail": 15, "howl": 16, "vortex": 17, "quake": 18}
 var p_slow := 0.0              # 鈍足の残り秒
 var p_pois_t := 0.0            # 毒の残り秒
 var p_pois_dps := 0.0
@@ -492,7 +492,7 @@ var act_d := 0.0
 var beams: Array = []
 const SkData = preload("res://skdata.gd")
 const SK_KINDS := ["buff", "passive", "aura", "melee", "proj", "meteor", "nova", "beam", "cone", "chain", "cry", "quake", "leap", "tele", "heal", "arrow", "smite", "divine", "gx", "zone", "skelwar", "raise", "cexp", "curse", "drain", "chaos"]
-const GX_KINDS := ["volley", "nova", "cleave", "aoe", "rush", "field", "heal", "summon", "sac", "pull", "beam", "vortex"]
+const GX_KINDS := ["volley", "nova", "cleave", "aoe", "rush", "field", "heal", "summon", "sac", "pull", "beam", "vortex", "god"]
 const MELEE_CLS := ["karate", "ninja", "samurai", "lancer", "warrior", "assassin", "healer"]
 const EL_OVR := {"fire": "fire", "meteor": "fire", "inferno": "fire", "frost": "cold", "light": "light", "chain": "light"}
 const EL_COL := {"phys": Color(1, 1, 1), "fire": Color(1.0, 0.6, 0.24), "cold": Color(0.56, 0.84, 1.0), "light": Color(1.0, 0.93, 0.4), "psn": Color(0.56, 0.88, 0.35), "arcane": Color(0.85, 0.66, 1.0)}
@@ -597,6 +597,8 @@ var coach_show = null       # 悪魔の馬車で運ばれる場面
 var wu                       # みんなとつながる画面・村の人との話
 var rush                     # 突撃
 var chs = Chaos.new(self)
+var f5 = preload("res://foe5.gd").new(self)      # 新しい敵の動きと撃ち方
+var g5 = preload("res://god5.gd").new(self)      # 神々の召喚
 var page := ""               # wu.gd の、開いている画面
 var maps := {}               # 買った地図 {"難易度:階": true}
 var map_ex := PackedByteArray()   # 捜索隊が調べた場所
@@ -628,6 +630,7 @@ var terr
 var hor
 var tac = Tactics.new()      # 護衛と敵の戦いの判断
 var doll: Node = null       # 装備画面の人物
+var insp: Node = null       # 品物を立体で見せる
 const ICO_RAR := ["normal", "magic", "rare", "unique", "set", "elite", "class"]
 
 func stat_icons():
@@ -1036,6 +1039,8 @@ func _ready() -> void:
 	doll = preload("res://doll.gd").new()
 	doll.main = self
 	add_child(doll)
+	insp = preload("res://insp.gd").new()
+	add_child(insp)
 	bag.resize(BAG_N)
 	stash.resize(BAG_N)
 	if not testing or test_ui == "cloud":
@@ -5522,7 +5527,7 @@ func _enemy_texture() -> Texture2D:
 func _build_enemies() -> void:
 	if mmi:
 		mmi.queue_free()
-	e_count = int(700.0 * (float(gs["mnum"]) if net == null or net.rid == "" else 1.0)) if not testing else maxi(BASE_ENEMIES * mult, 260)
+	e_count = int(1000.0 * (float(gs["mnum"]) if net == null or net.rid == "" else 1.0)) if not testing else maxi(BASE_ENEMIES * mult, 260)
 	if mode == "cow":
 		e_count = 420
 	elif mode == "ghost":
@@ -5547,6 +5552,8 @@ func _build_enemies() -> void:
 	allies.clear()
 	chs.reset()
 	hill.reset()
+	f5.reset()
+	g5.stop()
 	corpses.clear()
 	e_rng.resize(e_count + 64)
 	e_dmg.resize(e_count + 64)
@@ -5557,7 +5564,7 @@ func _build_enemies() -> void:
 	elif mode == "ghost":
 		mon_types = MonData.GHOST
 	else:
-		mon_types = MonData.FAM[floor_no - 1]
+		mon_types = f5.pick(MonData.FAM[floor_no - 1], floor_no, rng)
 	e_pos.resize(e_count + 64)
 	e_hp.resize(e_count + 64)
 	e_alive.resize(e_count + 64)
@@ -5599,7 +5606,7 @@ func _build_enemies() -> void:
 		if mode != "" and Vector2(cx, cy).distance_to(ppos) < (7.0 if mode == "cave" else 12.0):
 			continue
 		var ti: int = rng.randi() % mon_types.size()
-		var cnt := rng.randi_range(3, 7) + (2 if floor_no > 3 else 0)
+		var cnt := rng.randi_range(4, 9) + (3 if floor_no > 3 else 0)
 		var champ_mod := (1 + rng.randi() % 4) if rng.randf() < 0.2 else 0
 		var pack_vi := -1
 		for q in cnt + (1 if champ_mod > 0 else 0):
@@ -5760,6 +5767,7 @@ func spawn_enemy(tname: String, at: Vector2, hp_m: float, tr = null, src: int = 
 	e_tr[idx] = tr
 	e_aik[idx] = int(AIK.get(String(MonTr.X.get(tname, {}).get("ai", "")), 10 if tname == "keeper" else 0))
 	e_st.erase(idx)
+	f5.gone(idx)
 	tac.born(idx)
 	e_stun[idx] = 0.3
 	e_slow[idx] = 0.0
@@ -5846,6 +5854,8 @@ func _enemy_ai(i: int, kind: int, sdt: float, pd: float, tm = null) -> bool:
 		_dark_tick(st, ["dread"], sdt, pd)
 	elif tn0 == "faceless":
 		_dark_tick(st, ["blackout"], sdt, pd)
+	if kind >= 11:
+		return f5.ai(i, kind, st, sdt, d, tp, tm)
 	if kind == 10:
 		# 時の番人：近くで倒れて5秒以内の死体を巻き戻して甦らせる
 		st["rwt"] = float(st.get("rwt", 0.0)) - sdt
@@ -5973,7 +5983,7 @@ func _enemy_ai(i: int, kind: int, sdt: float, pd: float, tm = null) -> bool:
 				_enemy_hit(e_type[i], e_dmg[i])
 			return true
 		var a := t_total * 2.7 + float(st["ph"])
-		var rr := 0.0 if d > 5.0 else 2.2
+		var rr := 0.0 if d > 5.0 or e_cd[i] <= 0.0 else 2.2      # 間合いを回り、攻撃できるようになったら急降下
 		if d > 2.0 and not tac.see(i, p, tp):
 			# 壁や崖の向こうなら、道なりに回り込む
 			var fw: Vector2 = nv.way(p)
@@ -6005,6 +6015,8 @@ func _enemy_shoot(i: int, d: Vector2, l0: float) -> void:
 	var p := e_pos[i]
 	var u := d / maxf(l0, 0.01)
 	var dm := e_dmg[i] * rng.randf_range(0.7, 1.3)
+	if f5.shoot(i, d, l0, dm):
+		return
 	if tn == "spider":
 		eprojs.append({"p": p, "v": u * 8.0, "life": 2.4, "dmg": dm * 0.7, "t": e_type[i], "el": "phys", "fx": "web"})
 	elif tn == "plant":
@@ -6127,6 +6139,8 @@ func poison_player(dm: float) -> void:
 func _mon_take(i: int, d: float, el: String, melee: bool, crit: bool) -> float:
 	if e_alive[i] == 0:
 		return 0.0
+	if float(f5.hide.get(i, 0.0)) > 0.5:
+		return 0.0      # 地中にいる敵には当たらない
 	var tr = e_tr[i] if i < e_tr.size() else null
 	if tr != null and not cheat("one"):
 		if tr.has("evade") and rng.randf() < float(tr["evade"]):
@@ -6309,6 +6323,7 @@ func hurt(i: int, dmg: float) -> void:
 		kills += 1
 		wu.cq_kill(false, e_el.size() > i and e_el[i] == 1)
 		chs.dead(i)
+		f5.gone(i)
 		corpses.append({"p": e_pos[i], "hp": e_max[i], "t": 20.0, "type": e_type[i]})
 		if corpses.size() > 30:
 			corpses.remove_at(0)
@@ -6420,7 +6435,7 @@ func use_skill(slot: int, target: Vector2) -> void:
 			msg_t = 1.0
 			sfx("err")
 		return
-	if is_w and aid.blocked(String(sk["id"])):
+	if is_w and (aid.blocked(String(sk["id"])) or g5.blocked(String(sk["id"]))):
 		cds[slot] = 0.3
 		return
 	cds[slot] = sk["cd"]
@@ -10161,6 +10176,8 @@ func _cast(sk: Dictionary, target: Vector2, dir: Vector2, ang: float) -> void:
 	var col: Color = sk["col"]
 	cast_at = target
 	_cast_sfx(id)
+	if id != "attack" and a4():
+		fx_ev("cast", ppos, 1.0, sk_el(id), col)
 	if id == "attack":
 		var awt: String = pst.get("wt", "fist")
 		if awt == "bow" or awt == "xbow":
@@ -10605,6 +10622,9 @@ func _cast(sk: Dictionary, target: Vector2, dir: Vector2, ang: float) -> void:
 								e_stun[i] = maxf(e_stun[i], float(g.get("ft", 0.5)))
 					_others(ppos + dir * 3.0, 2.0, rng.randf_range(gd[0], gd[1]))
 					beams.append({"a": ppos, "b": ppos + dir * bl, "t": 0.34, "col": col, "k": "beam", "w": float(g.get("w", 1)), "el": el})
+				"god":
+					anim("cast", 0.9)
+					g5.start(id, l)
 				"vortex":
 					var vc := clamp_target(ppos, target, float(g.get("rng", 10)))
 					aoes.append({"p": vc, "t": float(g.get("pt", 1.4)), "r": float(g["R"]), "lo": gd[0], "hi": gd[1], "el": el, "col": col, "stun": float(g.get("ft", 1.0)), "pull": true})
@@ -10781,6 +10801,8 @@ func _update_fields(dt: float) -> void:
 		if e_curse[k] > 0.0:
 			e_curse[k] -= dt
 	chs.update(dt)
+	f5.tick(dt)
+	g5.update(dt)
 	hill.tick(dt)
 	i = allies.size() - 1
 	while i >= 0:
@@ -12756,7 +12778,8 @@ func _draw_boss(n: Node2D, font: Font) -> void:
 			else:
 				bc = v25.proj(boss["p"], 3.7) + Vector2(0, 268.0 if mode == "" or mode == "cave" else 185.0)
 	for ma in maoes:
-		_draw_dread_circle(n, ma)
+		if float(ma["r"]) > 1.72 or not a4():      # 雑魚の小さな予告は、地面の輪だけにする
+			_draw_dread_circle(n, ma)
 	if false:
 		n.draw_set_transform(bc, 0.0, Vector2(1.0, 0.5))
 		n.draw_circle(Vector2.ZERO, 5.0 * 45.25, Color(1.0, 0.2, 0.1, 0.18 + 0.12 * sin(t_total * 20.0)))
@@ -13157,6 +13180,15 @@ class Hud extends Control:
 		var tx: Texture2D = main.hud_tex("skico")
 		if tx != null:
 			draw_texture_rect_region(tx, r, main.ico_sk(id), mod)
+		var gl: float = main.g5.left(id)
+		if gl > 0.0:
+			var gk: float = clampf(gl / float(main.g5.D[id]["cd"]), 0.0, 1.0)
+			draw_rect(Rect2(r.position + Vector2(0, r.size.y * (1.0 - gk)), Vector2(r.size.x, r.size.y * gk)), Color(0, 0, 0, 0.68))
+			var gf: Font = ThemeDB.fallback_font
+			var gs2 := int(clampf(r.size.y * 0.42, 11.0, 30.0))
+			draw_string_outline(gf, r.position + Vector2(0, r.size.y * 0.5 + float(gs2) * 0.36), str(int(ceil(gl))), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, gs2, 4, Color(0, 0, 0, 0.9))
+			draw_string(gf, r.position + Vector2(0, r.size.y * 0.5 + float(gs2) * 0.36), str(int(ceil(gl))), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, gs2, Color(1, 0.95, 0.8))
+
 	## 完全3Dの照準と、話しかける案内
 	func _aim_mark(vs: Vector2, font: Font) -> void:
 		var c := vs * 0.5
@@ -13221,7 +13253,7 @@ class Hud extends Control:
 	func _draw_target(vs: Vector2, font: Font) -> void:
 		if plate == null:
 			plate = Plate.new(main)
-		if not main.title_open and not main._ui_blocks():
+		if not main.title_open and not main._ui_blocks() and not main.g5.busy():
 			plate.draw(self, vs, font, get_process_delta_time())
 	## 開いている画面の右上に、閉じるボタン
 	func _close_x() -> void:
@@ -13968,19 +14000,38 @@ class Hud extends Control:
 		draw_string(font, o + Vector2(398, 440), "命中 %d　ブロック %d%%　攻撃 %.2f秒　移動 +%d%%" % [int(ps["ar"]), int(ps.get("block", 0)), float(ps["atkT"]), int(ps.get("mspd", 0))], HORIZONTAL_ALIGNMENT_LEFT, 370, 12, Color(0.75, 0.7, 0.6))
 		if tip != null:
 			_tip(font, tip)
+	## 回る立体の見本：うしろに、品の格の色の光
+	func inspect(r: Rect2, it: Dictionary, ic: Color) -> void:
+		var c := r.get_center()
+		for k in 7:
+			draw_circle(c, r.size.x * (0.52 - 0.055 * float(k)), Color(ic.r, ic.g, ic.b, 0.030))
+		var t0: float = main.t_total * 0.25
+		for k in 10:
+			var a := t0 + float(k) * TAU / 10.0
+			var d := Vector2(cos(a), sin(a))
+			var n := Vector2(-d.y, d.x) * r.size.x * 0.05
+			draw_colored_polygon(PackedVector2Array([c, c + d * r.size.x * 0.5 + n, c + d * r.size.x * 0.5 - n]), Color(ic.r, ic.g, ic.b, 0.035))
+		draw_texture_rect(main.insp.tex(it), r, false)
 	func _tip(font: Font, it: Dictionary) -> void:
 		var ls: Array = Items.lines(it)
 		var gt: String = main.gain_text(it)
 		if gt != "":
 			ls.append(gt)
 		var w := 300.0 if gt != "" else 230.0
-		var h := 48.0 + float(ls.size()) * 20.0
+		var sh3 := 0.0
+		if main.insp.has(it):
+			sh3 = 168.0      # 立体の見本を上に出す
+			w = maxf(w, 260.0)
+		var h := 48.0 + float(ls.size()) * 20.0 + sh3
 		var p: Vector2 = main.hover_pos + Vector2(16, 16)
 		var vs := get_viewport_rect().size
 		p.x = minf(p.x, vs.x - w - 6.0)
 		p.y = minf(p.y, vs.y - h - 6.0)
 		var ic: Color = Items.color_of(it)
 		_stone(Rect2(p, Vector2(w, h)), Color(0.03, 0.02, 0.02, 0.97), ic, 2.0, true)
+		if sh3 > 0.0:
+			inspect(Rect2(p + Vector2((w - 164.0) * 0.5, 4.0), Vector2(164.0, 164.0)), it, ic)
+			p.y += sh3
 		draw_string(font, p + Vector2(10, 22), it["name"], HORIZONTAL_ALIGNMENT_LEFT, w - 14, 15, ic)
 		draw_string(font, p + Vector2(10, 40), Items.RAR[it["rar"]]["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, ic.darkened(0.15))
 		for q in ls.size():

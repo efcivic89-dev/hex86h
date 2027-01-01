@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://jf3k5ssf5d83"
-path.s3tc="res://.godot/imported/mage_p.webp-079bd459551654c590763a6014b018ce.s3tc.ctex"
-path.etc2="res://.godot/imported/mage_p.webp-079bd459551654c590763a6014b018ce.etc2.ctex"
+path="res://.godot/imported/mage_p.webp-079bd459551654c590763a6014b018ce.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/m4/mage_p.webp"
-dest_files=["res://.godot/imported/mage_p.webp-079bd459551654c590763a6014b018ce.s3tc.ctex", "res://.godot/imported/mage_p.webp-079bd459551654c590763a6014b018ce.etc2.ctex"]
+dest_files=["res://.godot/imported/mage_p.webp-079bd459551654c590763a6014b018ce.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.72
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

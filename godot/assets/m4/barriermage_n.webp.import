@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c37sign15wtk5"
-path.s3tc="res://.godot/imported/barriermage_n.webp-aaa6b54956b481c2e17b91e69d24f36c.s3tc.ctex"
-path.etc2="res://.godot/imported/barriermage_n.webp-aaa6b54956b481c2e17b91e69d24f36c.etc2.ctex"
+path="res://.godot/imported/barriermage_n.webp-aaa6b54956b481c2e17b91e69d24f36c.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/m4/barriermage_n.webp"
-dest_files=["res://.godot/imported/barriermage_n.webp-aaa6b54956b481c2e17b91e69d24f36c.s3tc.ctex", "res://.godot/imported/barriermage_n.webp-aaa6b54956b481c2e17b91e69d24f36c.etc2.ctex"]
+dest_files=["res://.godot/imported/barriermage_n.webp-aaa6b54956b481c2e17b91e69d24f36c.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.72
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c2askrgm85s8p"
-path.s3tc="res://.godot/imported/v_sandmummy_n.webp-ae8d26cba937f6b19c200f06bf1b2408.s3tc.ctex"
-path.etc2="res://.godot/imported/v_sandmummy_n.webp-ae8d26cba937f6b19c200f06bf1b2408.etc2.ctex"
+path="res://.godot/imported/v_sandmummy_n.webp-ae8d26cba937f6b19c200f06bf1b2408.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/m4/v_sandmummy_n.webp"
-dest_files=["res://.godot/imported/v_sandmummy_n.webp-ae8d26cba937f6b19c200f06bf1b2408.s3tc.ctex", "res://.godot/imported/v_sandmummy_n.webp-ae8d26cba937f6b19c200f06bf1b2408.etc2.ctex"]
+dest_files=["res://.godot/imported/v_sandmummy_n.webp-ae8d26cba937f6b19c200f06bf1b2408.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.72
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

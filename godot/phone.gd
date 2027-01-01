@@ -520,9 +520,14 @@ func detail(it, acts: Array, note: String) -> void:
 		cur = main.eq[sl]
 	var cl: Array = main.Items.lines(cur) if cur != null else []
 	var ch := 78.0 + float(ls.size()) * 31.0 + ((56.0 + float(cl.size()) * 29.0) if cur != null else 0.0)
+	var d3: bool = main.insp != null and main.insp.has(it)
+	if d3:
+		ch += 196.0
 	var y := region("dt", x, TOP + 12.0, DW, bot - TOP - 16.0, ch) + 4.0
 	var ic: Color = main.Items.color_of(it)
 	var ln := [[it["name"], 27.0, ic, 38.0], [main.Items.RAR[it["rar"]]["name"], 22.0, ic.darkened(0.12), 32.0]]
+	if d3:
+		ln.append(["@3d", 0.0, ic, 196.0])
 	for q in ls.size():
 		ln.append([ls[q], 22.0, h.dur_col(it) if String(ls[q]).begins_with("耐久力") else (((Color(0.55, 1.0, 0.6) if not String(ls[q]).contains("総合 -") else Color(1.0, 0.55, 0.45)) if String(ls[q]).begins_with("替えると") else (Color(0.76, 0.8, 1.0) if q > 0 else TXT))), 31.0])
 	if cur != null:
@@ -530,6 +535,11 @@ func detail(it, acts: Array, note: String) -> void:
 		for q in cl:
 			ln.append([q, 20.0, DIM, 29.0])
 	for e in ln:
+		if String(e[0]) == "@3d":
+			if y > TOP - 4.0 and y + 196.0 < bot + 6.0:
+				h.inspect(R(x + DW * 0.5 - 98.0, y, 196.0, 196.0), it, ic)
+			y += 196.0
+			continue
 		if y > TOP + 4.0 and y + e[3] < bot + 6.0:
 			T(e[0], x + 18.0, y + e[3] * 0.5, DW - 36.0, e[1], e[2])
 		y += e[3]

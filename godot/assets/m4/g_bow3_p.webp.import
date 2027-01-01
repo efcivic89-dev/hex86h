@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dfs7mqohv4q75"
-path.s3tc="res://.godot/imported/g_bow3_p.webp-35e8cc4df5d86c9c3cd7003b5c783917.s3tc.ctex"
-path.etc2="res://.godot/imported/g_bow3_p.webp-35e8cc4df5d86c9c3cd7003b5c783917.etc2.ctex"
+path="res://.godot/imported/g_bow3_p.webp-35e8cc4df5d86c9c3cd7003b5c783917.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/m4/g_bow3_p.webp"
-dest_files=["res://.godot/imported/g_bow3_p.webp-35e8cc4df5d86c9c3cd7003b5c783917.s3tc.ctex", "res://.godot/imported/g_bow3_p.webp-35e8cc4df5d86c9c3cd7003b5c783917.etc2.ctex"]
+dest_files=["res://.godot/imported/g_bow3_p.webp-35e8cc4df5d86c9c3cd7003b5c783917.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.72
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

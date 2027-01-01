@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://coi47iom5xyk1"
-path.s3tc="res://.godot/imported/x_drag_n.webp-d8d417150a30e30ac9a263613be4f26a.s3tc.ctex"
-path.etc2="res://.godot/imported/x_drag_n.webp-d8d417150a30e30ac9a263613be4f26a.etc2.ctex"
+path="res://.godot/imported/x_drag_n.webp-d8d417150a30e30ac9a263613be4f26a.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/m4/x_drag_n.webp"
-dest_files=["res://.godot/imported/x_drag_n.webp-d8d417150a30e30ac9a263613be4f26a.s3tc.ctex", "res://.godot/imported/x_drag_n.webp-d8d417150a30e30ac9a263613be4f26a.etc2.ctex"]
+dest_files=["res://.godot/imported/x_drag_n.webp-d8d417150a30e30ac9a263613be4f26a.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.72
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

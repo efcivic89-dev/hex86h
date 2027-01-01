@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b6gsqah3eonl"
-path.s3tc="res://.godot/imported/sunpriest_a.webp-98cd30219f931c0d17a4e98c549118e4.s3tc.ctex"
-path.etc2="res://.godot/imported/sunpriest_a.webp-98cd30219f931c0d17a4e98c549118e4.etc2.ctex"
+path="res://.godot/imported/sunpriest_a.webp-98cd30219f931c0d17a4e98c549118e4.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/m4/sunpriest_a.webp"
-dest_files=["res://.godot/imported/sunpriest_a.webp-98cd30219f931c0d17a4e98c549118e4.s3tc.ctex", "res://.godot/imported/sunpriest_a.webp-98cd30219f931c0d17a4e98c549118e4.etc2.ctex"]
+dest_files=["res://.godot/imported/sunpriest_a.webp-98cd30219f931c0d17a4e98c549118e4.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.72
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

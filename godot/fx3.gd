@@ -8,7 +8,8 @@ var st            # stage4
 var v
 var root: Node3D
 var ps: Array = []            # 粒 {k:0爆発 1煙 2炎 3火花, p, vel, t, life, s0, s1, col, a, rot, tint, g}
-const MAXP := 420
+const MAXP := 760
+var den := 1.0                # 粒の濃さ（重いときは自動で減らす）
 var mm := {}                  # 板のまとまり {種類: MultiMesh}
 var dec: MultiMesh            # 地面の紋様
 var dl: Array = []            # このフレームの紋様
@@ -73,6 +74,24 @@ void fragment() {
 		float w = texture(noise, vec2(a * 0.3183 + log(r + 0.05) * 1.1 + TIME * 0.7, r * 0.5 + TIME * 0.9)).r; float w2 = texture(noise, vec2(-a * 0.159 + log(r + 0.05) * 1.6 + TIME * 0.4, r + TIME * 0.5)).r; float e = smoothstep(1.0, 0.7, r); o = c * (pow(w, 2.4) * 2.2 + pow(w2, 3.0) * 1.6) * e * smoothstep(0.10, 0.35, r) * al; m = e * (0.45 + 0.55 * smoothstep(0.35, 0.05, r)) * al;
 	} else if (k == 8) { // やわらかい光
 		float e = pow(1.0 - r, 2.0); o = c * e * al; m = 0.0;
+	} else if (k == 9) { // 大いなる陣：三重の輪・六芒星・回る文字・満ちる光
+		float t = TIME * 0.35; float aa = 0.006 + fwidth(r) * 1.2; float g = ring(r, 0.965, aa * 2.0) + ring(r, 0.90, aa) + ring(r, 0.74, aa * 1.5) + ring(r, 0.70, aa) + ring(r, 0.36, aa * 1.5) + ring(r, 0.33, aa) * 0.7;
+		float s = 0.0; for (int i = 0; i < 6; i++) { float a0 = float(i) * 1.0471976 + t; float a1 = a0 + 2.0943951; s = max(s, seg(p, vec2(cos(a0), sin(a0)) * 0.70, vec2(cos(a1), sin(a1)) * 0.70, 0.010 + aa)); float b0 = float(i) * 1.0471976 - t * 1.6; s = max(s, seg(p, vec2(cos(b0), sin(b0)) * 0.36, vec2(cos(b0), sin(b0)) * 0.70, 0.006 + aa) * 0.6); }
+		for (int i = 0; i < 6; i++) { float a0 = float(i) * 1.0471976 - t * 0.7; s = max(s, ring(length(p - vec2(cos(a0), sin(a0)) * 0.82), 0.070, 0.008 + aa)); }
+		float q = (a + t * 1.3) * 7.6394; vec2 h = vec2(floor(q), step(0.82, r)); float rn = fract(sin(dot(h, vec2(12.9898, 78.233))) * 43758.55); vec2 lc = vec2(fract(q), (r - 0.745) / 0.15); float gl2 = step(0.74, r) * step(r, 0.895) * step(0.15, lc.x) * step(lc.x, 0.85) * step(0.14, lc.y) * step(lc.y, 0.86) * step(0.48, fract(sin(dot(floor(lc * vec2(4.0, 5.0)) + rn * 37.0, vec2(41.3, 289.1))) * 23421.6));
+		float q2 = (a - t * 2.0) * 5.0929; float gl3 = step(0.39, r) * step(r, 0.47) * step(0.5, fract(sin(dot(floor(vec2(q2 * 4.0, (r - 0.39) * 50.0)), vec2(41.3, 289.1))) * 23421.6));
+		float pulse = 0.8 + 0.2 * sin(TIME * 3.0 - r * 9.0); float glow = pow(1.0 - r, 1.4) * 0.34 + 0.05 + 0.10 * smoothstep(0.6, 0.95, n2);
+		o = (c * (g * 1.3 + s * 1.15 + gl2 * 0.85 + gl3 * 0.6 + glow) + vec3(1.0) * (g + s) * 0.28) * al * pulse; m = (g + s) * 0.12 * al;
+	} else if (k == 10) { // 地を走る稲妻の網
+		float an = a * 2.5465 + (n - 0.5) * 2.2; float w = abs(fract(an) - 0.5); float ln = smoothstep(0.10 + 0.10 * r, 0.0, w * r * 1.6 + (n2 - 0.5) * 0.10); float e = smoothstep(u * 1.25, u * 1.25 - 0.35, r) * smoothstep(1.0, 0.6, r); float fk = 0.6 + 0.4 * sin(TIME * 60.0 + r * 9.0);
+		o = (c * ln * 1.5 + vec3(1.0) * pow(ln, 5.0) + c * pow(1.0 - r, 2.5) * 0.7) * e * (1.0 - u) * fk; m = 0.0;
+	} else if (k == 11) { // 四方へ伸びる閃光
+		float sp = pow(abs(cos(a * 4.0 + n * 0.5)), 24.0) + 0.5 * pow(abs(cos(a * 6.5 + 1.3)), 40.0); float e = pow(1.0 - r, 1.6); float gq = smoothstep(u * 1.5 - 0.5, u * 1.5, r + 0.25);
+		o = (mix(c, vec3(1.0), 0.45) * sp * e * 1.9 + c * e * e * 0.9) * (1.0 - u) * gq * al; m = 0.0;
+	} else if (k == 12) { // 雪の結晶
+		float sa = abs(mod(a + 0.5236, 1.0471976) - 0.5235988); vec2 q = vec2(cos(sa), sin(sa)) * r; float aa = 0.010; float s = smoothstep(aa * 1.8, 0.0, q.y) * step(q.x, 0.95);
+		for (int i = 1; i < 5; i++) { float x0 = 0.18 * float(i) + 0.06; s = max(s, seg(q, vec2(x0, 0.0), vec2(x0 + 0.15 - 0.018 * float(i), 0.15 - 0.018 * float(i)), aa * 1.7)); }
+		float gq = smoothstep(0.0, 0.25, u) ; o = (mix(c, vec3(1.0), 0.55) * s * 1.35 * step(r, gq) + c * pow(1.0 - r, 2.0) * 0.35) * (1.0 - u) * al; m = s * 0.15 * (1.0 - u) * al;
 	} }
 	float q = clamp(max(m, max(o.r, max(o.g, o.b))), 0.0, 1.0); ALBEDO = o / max(q, 0.004); ALPHA = q;
 }
@@ -102,7 +121,7 @@ func setup(m, s) -> void:
 		x.use_custom_data = true
 		var q := QuadMesh.new()
 		x.mesh = q
-		x.instance_count = [90, 130, 130, 300][k]
+		x.instance_count = [150, 190, 170, 620][k]
 		x.visible_instance_count = 0
 		var sh := Shader.new()
 		var body: String = SPARK if k == 3 else SHEET % ("4.0" if k == 2 else "8.0")
@@ -123,7 +142,7 @@ func setup(m, s) -> void:
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(2, 2)
 	dec.mesh = pm
-	dec.instance_count = 90
+	dec.instance_count = 130
 	dec.visible_instance_count = 0
 	var ds := Shader.new()
 	ds.code = DEC
@@ -161,21 +180,30 @@ func v3(p: Vector2, y: float) -> Vector3:
 
 # ================================================= 粒を出す
 func puff(k: int, p: Vector3, s0: float, s1: float, life: float, col: Color, tint: float = 0.0, vel: Vector3 = Vector3.ZERO, gain: float = 1.0, f0: float = 0.0) -> void:
-	if ps.size() >= MAXP:
+	if ps.size() >= MAXP or (den < 1.0 and rg.randf() > den):
 		return
 	ps.append({"k": k, "p": p, "v": vel, "t": 0.0, "life": life, "s0": s0, "s1": s1, "c": col, "tint": tint, "rot": rg.randf_range(-3.1, 3.1) if k < 2 else 0.0, "gain": gain, "f0": f0})
 
 func spark(p: Vector3, vel: Vector3, life: float, s: float, col: Color, g: float = 6.0) -> void:
-	if ps.size() >= MAXP:
+	if ps.size() >= MAXP or (den < 1.0 and rg.randf() > den):
 		return
 	ps.append({"k": 3, "p": p, "v": vel, "t": 0.0, "life": life, "s0": s, "s1": s * 0.3, "c": col, "tint": 0.0, "rot": 0.0, "gain": 1.6, "f0": 0.0, "g": g})
+
+## 強い閃き（短く光って消える大きな玉）と、立ちのぼる光の帯
+var shafts: Array = []     # {p, t, life, h, w, col}
+func flare(p: Vector3, s: float, col: Color, life: float = 0.16) -> void:
+	if ps.size() < MAXP + 40:
+		ps.append({"k": 3, "p": p, "v": Vector3.ZERO, "t": 0.0, "life": life, "s0": s * 0.55, "s1": s, "c": col, "tint": 0.0, "rot": 0.0, "gain": 1.5, "f0": 0.0})
+func shaft(p: Vector2, h: float, w: float, col: Color, life: float = 0.5) -> void:
+	if shafts.size() < 40:
+		shafts.append({"p": v3(p, 0.0), "t": 0.0, "life": life, "h": h, "w": w, "col": col})
 
 func rnd3(h: float, up: float) -> Vector3:
 	var a := rg.randf() * TAU
 	return Vector3(cos(a) * h, rg.randf_range(0.2, 1.0) * up, sin(a) * h)
 
 func decal(k: int, p: Vector2, r: float, life: float, col: Color, u: float = -1.0) -> void:
-	if decs.size() > 46:
+	if decs.size() > 72:
 		decs.remove_at(0)
 	decs.append({"k": k, "p": p, "r": r, "t": 0.0, "life": life, "c": col, "a": rg.randf() * TAU})
 
@@ -183,8 +211,20 @@ func decal(k: int, p: Vector2, r: float, life: float, col: Color, u: float = -1.
 func boom(p: Vector2, r: float, el: String, col: Color, big: bool = false) -> void:
 	var c := v3(p, 0.35)
 	var q := clampf(r / 2.2, 0.5, 2.2)
+	var near2: bool = p.distance_squared_to(main.ppos) < 196.0
+	if near2 and q > 0.55:
+		var lc2: Color = {"fire": Color(1.0, 0.62, 0.22), "cold": Color(0.55, 0.85, 1.0), "light": Color(0.80, 0.86, 1.0), "arcane": col, "psn": Color(0.55, 0.95, 0.3)}.get(el, Color(1.0, 0.85, 0.6))
+		flare(c + Vector3(0, 0.35, 0), 3.2 * q, Color(lc2.r, lc2.g, lc2.b, 0.42), 0.16)
+		flare(c + Vector3(0, 0.35, 0), 1.0 * q, Color(1, 1, 1, 0.6), 0.10)
+		decal(11, p, r * 1.9, 0.38, lc2)
+		st.lights.append([p, lc2, 4.5 * q, 7.0, 1.6])
 	match el:
 		"fire":
+			if q > 0.7:
+				shaft(p, 3.6 * q, 0.9 * q, Color(1.0, 0.42, 0.10), 0.45)
+				for i in int(7.0 * q):      # 尾を引いて飛ぶ火の玉
+					var em := rnd3(5.5 * q, 7.5)
+					spark(c, em, rg.randf_range(0.7, 1.3), 0.17, Color(1.0, 0.72, 0.28), 8.0)
 			puff(0, c + Vector3(0, 0.55 * q, 0), 2.6 * q, 3.9 * q, 0.85 + 0.25 * q, Color.WHITE, 0.0, Vector3(0, 0.6, 0), 1.35)
 			if q > 0.8:
 				for i in 3:
@@ -201,7 +241,18 @@ func boom(p: Vector2, r: float, el: String, col: Color, big: bool = false) -> vo
 			for i in int(8.0 * q):
 				spark(c, rnd3(3.0 * q, 4.0), rg.randf_range(0.4, 0.8), 0.09, Color(0.65, 0.9, 1.0))
 			decal(3, p, r, 3.0, Color(0.55, 0.8, 1.0))
+			decal(12, p, r * 1.25, 0.85, Color(0.6, 0.88, 1.0))
+			if q > 0.7:
+				shaft(p, 2.6 * q, 0.7 * q, Color(0.45, 0.78, 1.0), 0.45)
+				for i in int(5.0 * q):
+					var ca := float(i) / (5.0 * q) * TAU + 0.3
+					shards.append({"p": v3(p + Vector2(cos(ca), sin(ca)) * r * 0.62, -0.05), "t": -0.05, "life": 1.0, "s": 0.34 * q, "rot": ca, "nm": "fx_spikes"})
 		"light":
+			decal(10, p, r * 1.5, 0.40, Color(0.70, 0.80, 1.0))
+			if q > 0.6:
+				shaft(p, 9.0, 0.7 * q, Color(0.62, 0.74, 1.0), 0.28)
+				for i in 2:
+					bolts.append({"p": c + rnd3(0.7 * q, 0.1), "t": -0.05 * float(i + 1), "col": col, "s": rg.randi(), "w": 0.16 * q})
 			bolts.append({"p": c, "t": 0.0, "col": col, "s": rg.randi(), "w": 0.30 * q})
 			puff(0, c + Vector3(0, 0.3, 0), 1.3 * q, 2.2 * q, 0.35, col.lerp(Color(0.8, 0.88, 1.0), 0.4), 1.0, Vector3.ZERO, 1.6)
 			for i in int(9.0 * q):
@@ -214,6 +265,12 @@ func boom(p: Vector2, r: float, el: String, col: Color, big: bool = false) -> vo
 			for i in int(8.0 * q):
 				spark(c, rnd3(3.0 * q, 4.0), rg.randf_range(0.4, 0.9), 0.10, col.lightened(0.3), 1.0)
 			decal(0, p, r * 1.2, 0.5, col)
+			if q > 0.6:
+				decal(9, p, r * 1.15, 0.7, Color(col.r, col.g, col.b, 0.8))
+				shaft(p, 4.2 * q, 0.9 * q, col, 0.5)
+				for i in int(10.0 * q):     # 吸い込まれるように渦を巻く光
+					var va := float(i) / (10.0 * q) * TAU
+					spark(c + Vector3(cos(va), 0.2, sin(va)) * r * 0.9, Vector3(-cos(va) * 1.6 - sin(va) * 3.6, 1.2, -sin(va) * 1.6 + cos(va) * 3.6), 0.6, 0.13, col.lightened(0.35), 0.0)
 		"psn":
 			for i in 3:
 				puff(1, c + rnd3(0.6 * q, 0.4), 1.2 * q, 2.8 * q, 1.4, Color(0.42, 0.72, 0.18, 0.55), 0.0, rnd3(0.3, 0.6), 0.6)
@@ -333,6 +390,7 @@ func sync(dt: float) -> void:
 		models[k][1] = 0
 	acc += dt
 	var tick := acc > 0.045
+	den = [1.0, 0.85, 0.65, 0.45, 0.3][clampi(int(v.aq), 0, 4)] * (0.7 if OS.has_feature("mobile") else 1.0)
 	if tick:
 		acc = 0.0
 	var pp: Vector2 = main.ppos
@@ -364,6 +422,18 @@ func sync(dt: float) -> void:
 		var top: Vector3 = Vector3(b["p"]) + Vector3(-1.2, 9.0, -1.2)
 		bolt(top, b["p"], float(b["w"]) * (1.3 - 0.6 * u), Color(b["col"]).lerp(Color(0.7, 0.82, 1.0), 0.35), int(b["s"]) + int(u * 5.0), 1.0 - u * u)
 		st.lights.append([Vector2(b["p"].x, b["p"].z), Color(0.7, 0.8, 1.0), 6.0 * (1.0 - u), 8.0, 1.5])
+	for i in range(shafts.size() - 1, -1, -1):
+		var h3: Dictionary = shafts[i]
+		h3["t"] = float(h3["t"]) + dt
+		var u: float = float(h3["t"]) / float(h3["life"])
+		if u >= 1.0:
+			shafts.remove_at(i)
+			continue
+		var b3: Vector3 = h3["p"]
+		var c3: Color = h3["col"]
+		var hh: float = float(h3["h"]) * (0.55 + 0.45 * sqrt(u))
+		strip([b3, b3 + Vector3(0, hh * 0.33, 0), b3 + Vector3(0, hh * 0.66, 0), b3 + Vector3(0, hh, 0)], float(h3["w"]) * 2.4 * (1.0 - 0.6 * u), Color(c3.r, c3.g, c3.b, 1.1 * (1.0 - u)), 2.0)
+	main.g5.draw(self, dt)
 	_flush(dt)
 
 func _flush(dt: float) -> void:
@@ -461,14 +531,68 @@ func _event(q: Dictionary) -> void:
 			decal(1, p, 1.7, 0.9, Color(q["col"].r, q["col"].g, q["col"].b, 0.8))
 			for i in 14:
 				spark(v3(p, 0.1) + rnd3(0.8, 0.3), Vector3(0, rg.randf_range(1.2, 2.6), 0), rg.randf_range(0.7, 1.3), 0.11, q["col"], -0.4)
+		"cast":
+			_cast_fx(p, float(q["r"]), String(q["w"]), q["col"])
+		"godring":
+			# 神の裁きの輪：幾重にも広がる光と、地を走る筋
+			var gc: Color = q["col"]
+			decal(0, p, float(q["r"]) * 1.1, 1.1, gc)
+			decal(0, p, float(q["r"]) * 0.8, 0.8, Color.WHITE)
+			decal(11, p, float(q["r"]) * 1.2, 0.9, gc)
+			for i in 26:
+				var ra := float(i) / 26.0 * TAU
+				var rd := Vector3(cos(ra), 0, sin(ra))
+				puff(0, v3(p, 0.4) + rd * 1.5, 0.9, 2.0, 0.7, Color(gc.r, gc.g, gc.b, 0.6), 1.0, rd * float(q["r"]) * 1.0 + Vector3(0, 0.6, 0), 0.8)
+				spark(v3(p, 0.6) + rd * 2.0, rd * rg.randf_range(8.0, 15.0) + Vector3(0, rg.randf_range(1.0, 5.0), 0), 1.1, 0.18, gc.lightened(0.45), 3.0)
+			flare(v3(p, 1.0), 8.0, Color(gc.r, gc.g, gc.b, 0.5), 0.3)
+		"godice":
+			decal(12, p, float(q["r"]), 1.9, q["col"])
+			decal(3, p, float(q["r"]), 6.0, Color(0.6, 0.85, 1.0))
+			flare(v3(p, 1.0), 12.0, q["col"], 0.35)
+			for i in 34:
+				var ia := float(i) * 2.399
+				var idd := float(q["r"]) * sqrt(float(i + 1) / 34.0)
+				shards.append({"p": v3(p + Vector2(cos(ia), sin(ia)) * idd, -0.05), "t": -idd * 0.045, "life": 2.6, "s": rg.randf_range(0.7, 1.5), "rot": ia, "nm": "fx_spikes"})
+				if i % 3 == 0:
+					puff(1, v3(p + Vector2(cos(ia), sin(ia)) * idd, 0.4), 1.5, 4.5, 1.6, Color(0.75, 0.9, 1.0, 0.5), 0.0, rnd3(1.5, 0.8), 0.9)
 		"nova":
 			_nova(p, float(q["r"]), String(q["w"]), q["col"])
 		"hit":
 			for i in 3:
 				spark(v3(p, 1.0), rnd3(3.0, 2.0), 0.25, 0.08, q["col"])
 
+## 技を放つ瞬間：足元の陣・渦を巻いて集まる光・立ちのぼる粒
+func _cast_fx(p: Vector2, r: float, el: String, col: Color) -> void:
+	decal(9, p, 1.55 * r, 0.75, Color(col.r, col.g, col.b, 0.9))
+	decal(8, p, 2.3 * r, 0.5, Color(col.r, col.g, col.b, 0.6))
+	flare(v3(p, 1.1), 1.8 * r, Color(col.r, col.g, col.b, 0.5), 0.18)
+	for i in 14:
+		var a := float(i) / 14.0 * TAU
+		var o := Vector3(cos(a), 0.05, sin(a)) * 1.3 * r
+		spark(v3(p, 0.1) + o, Vector3(-sin(a) * 3.2 - cos(a) * 1.2, rg.randf_range(1.6, 3.4), cos(a) * 3.2 - sin(a) * 1.2), rg.randf_range(0.45, 0.85), 0.11, col.lightened(0.35), -0.3)
+	match el:
+		"fire":
+			for i in 4:
+				puff(2, v3(p, 0.6) + rnd3(0.8, 0.1), 0.45, 0.7, 0.55, Color(1, 1, 1, 0.9), 0.0, Vector3(0, 0.6, 0), 1.1, rg.randf() * 30.0)
+		"cold":
+			for i in 3:
+				puff(1, v3(p, 0.3) + rnd3(0.7, 0.1), 0.6, 1.9, 0.8, Color(0.72, 0.9, 1.0, 0.4), 0.0, rnd3(0.8, 0.4), 0.9)
+		"light":
+			decal(10, p, 1.8 * r, 0.35, col)
+
 func _nova(p: Vector2, r: float, el: String, col: Color) -> void:
 	decal(0, p, r * 1.1, 0.55, col)
+	decal(0, p, r * 0.75, 0.40, col.lerp(Color.WHITE, 0.5))
+	decal(11, p, r * 1.35, 0.5, col)
+	decal(9, p, r * 0.95, 0.85, Color(col.r, col.g, col.b, 0.8))
+	flare(v3(p, 0.9), r * 0.9, Color(col.r, col.g, col.b, 0.35), 0.18)
+	if el == "cold":
+		decal(12, p, r * 1.1, 1.1, Color(0.6, 0.88, 1.0))
+	elif el == "light":
+		decal(10, p, r * 1.15, 0.5, col)
+	for i in int(clampf(r * 7.0, 12.0, 42.0)):
+		var sa := rg.randf() * TAU
+		spark(v3(p, 0.5), Vector3(cos(sa) * r * 2.6, rg.randf_range(0.5, 3.5), sin(sa) * r * 2.6), rg.randf_range(0.4, 0.8), 0.12, col.lightened(0.35), 3.0)
 	var n := int(clampf(r * 3.0, 7.0, 18.0))
 	for i in n:
 		var a := float(i) / float(n) * TAU + rg.randf() * 0.2
@@ -507,6 +631,26 @@ func _projs(pp: Vector2, tick: bool) -> void:
 		var d := Vector3(q["v"].x, 0, q["v"].y).normalized()
 		var yaw := atan2(d.x, d.z)
 		var big: bool = main.SkData.SK.get(sk, {}).get("g", {}).has("big")
+		if not q.has("tr"):
+			q["tr"] = []
+			flare(c, 1.5, col, 0.14)
+		var trl: Array = q["tr"]
+		if trl.is_empty() or c.distance_squared_to(trl[-1]) > 0.05:
+			trl.append(c)
+			if trl.size() > 11:
+				trl.remove_at(0)
+		if trl.size() > 2 and el != "phys":
+			strip(trl, 0.85 if not big else 1.7, Color(col.r, col.g, col.b, 0.85), 3.0, true)
+			strip(trl, 0.26 if not big else 0.5, Color(1, 1, 1, 0.8), 3.0, true)
+			# 弾のまわりを二重にめぐる光の糸
+			for h2 in 2:
+				var hx: Array = []
+				for z in trl.size():
+					var pz: Vector3 = trl[z]
+					var ha: float = main.t_total * 16.0 - float(trl.size() - z) * 0.75 + PI * float(h2)
+					var sd := Vector3(-d.z, 0, d.x)
+					hx.append(pz + (sd * cos(ha) + Vector3.UP * sin(ha)) * (0.26 if not big else 0.55))
+				strip(hx, 0.10 if not big else 0.18, Color(col.r, col.g, col.b, 0.9).lightened(0.3), 3.0, true)
 		if q.has("pm") or (el == "phys" and not sk in ["bonespear"]):
 			# 矢・手裏剣・刃の風
 			if sk in ["fan", "z_throwknives", "n_kunai", "n_shuriken"] or String(main.pst.get("wt", "")) in ["katana", "dagger"] and sk != "s_kamaitachi":
@@ -651,6 +795,31 @@ func _areas(pp: Vector2, tick: bool) -> void:
 			dl.append([4, p, float(z["r"]), u, Color(1.0, 0.16, 0.10, 1.0), 0.0])
 			if u > 0.75 and tick:
 				puff(1, v3(p, 0.2) + rnd3(float(z["r"]) * 0.6, 0.1), 0.4, 1.0, 0.5, Color(0.5, 0.15, 0.1, 0.4), 0.0, Vector3(0, 1.4, 0), 0.6)
+	for z in main.f5.pools:
+		var p: Vector2 = z["p"]
+		if not _near(p, 20.0):
+			continue
+		var r: float = z["r"]
+		var al := clampf(float(z["t"]) / 0.8, 0.0, 1.0)
+		var el := String(z["el"])
+		var q := p + Vector2.from_angle(rg.randf() * TAU) * sqrt(rg.randf()) * r * 0.85
+		match el:
+			"fire":
+				dl.append([5, p, r, 0.0, Color(1, 1, 1, al), 0.0])
+				if tick and rg.randf() < 0.5:
+					puff(2, v3(q, 0.5), 0.34, 0.5, 0.8, Color(1, 1, 1, 0.85), 0.0, Vector3(0, 0.15, 0), 1.0, rg.randf() * 30.0)
+			"cold":
+				dl.append([3, p, r, 0.2, Color(0.6, 0.85, 1.0, al), 0.0])
+				if tick and rg.randf() < 0.3:
+					puff(1, v3(q, 0.3), 0.4, 1.2, 1.0, Color(0.72, 0.88, 1.0, 0.28), 0.0, rnd3(0.3, 0.3), 0.8)
+			"light":
+				dl.append([6, p, r, 0.0, Color(0.75, 0.6, 1.0, al), 0.0])
+				if tick and rg.randf() < 0.4:
+					spark(v3(q, 0.1), Vector3(0, rg.randf_range(0.8, 1.9), 0), 0.9, 0.08, Color(0.85, 0.7, 1.0), -0.3)
+			_:
+				dl.append([6, p, r, 0.0, Color(0.5, 0.85, 0.2, al), 0.0])
+				if tick and rg.randf() < 0.35:
+					puff(1, v3(q, 0.25), 0.5, 1.4, 1.3, Color(0.36, 0.62, 0.16, 0.38), 0.0, rnd3(0.3, 0.3), 0.55)
 	for r in main.rings:
 		if _near(r["p"], 20.0):
 			var arc: float = r["arc"]
@@ -855,6 +1024,7 @@ func _slashes(dt: float) -> void:
 		var n := 26 if full else 14
 		var tilt := 0.0 if full else 0.22 * sg * (1.0 if int(s["i"]) % 4 < 2 else -0.6)
 		var head := u * 1.7
+		var ech := Color.from_hsv(fposmod(col.h + 0.09, 1.0), minf(1.0, col.s + 0.15), 1.0)
 		var a0 := a - arc * 0.5 * sg if not full else a
 		var side := Vector3(-sin(a), 0, cos(a))
 		for q in n:
@@ -872,10 +1042,22 @@ func _slashes(dt: float) -> void:
 			d1.y = d1.dot(side) * tilt
 			var inn := 0.56 + 0.26 * u
 			quad(c + d0 * r * inn, c + d0 * r, c + d1 * r * inn, c + d1 * r, x0, x1, Color(col.r, col.g, col.b, g0), Color(col.r, col.g, col.b, g1), 1.0, float(s["i"]) * 0.37 + a)
+			# 残像：少し遅れて広がる色ちがいの刃と、細く鋭い白い縁
+			var gg := Vector3(0, 0.16, 0)
+			var k0 := g0 * 0.55
+			var k1 := g1 * 0.55
+			quad(c + gg + d0 * r * (inn - 0.16), c + gg + d0 * r * 0.86, c + gg + d1 * r * (inn - 0.16), c + gg + d1 * r * 0.86, x0, x1, Color(ech.r, ech.g, ech.b, k0), Color(ech.r, ech.g, ech.b, k1), 1.0, float(s["i"]) * 0.61 + a + 2.0)
+			quad(c - gg * 0.6 + d0 * r * 0.90, c - gg * 0.6 + d0 * r * (1.10 + 0.10 * u), c - gg * 0.6 + d1 * r * 0.90, c - gg * 0.6 + d1 * r * (1.10 + 0.10 * u), x0, x1, Color(1, 1, 1, g0 * 0.8), Color(1, 1, 1, g1 * 0.8), 1.0, float(s["i"]) * 0.17 + a + 5.0)
 		if not s.has("d"):
 			s["d"] = true
 			if w == "kick" or full:
 				decal(0, s["p"], r * 1.1, 0.35, col.darkened(0.2))
+			flare(c + Vector3(cos(a), 0, sin(a)) * r * 0.5, r * 0.9, Color(col.r, col.g, col.b, 0.45), 0.12)
+			st.lights.append([s["p"], col, 4.0, r * 2.6, 1.3])
+			for q4 in (16 if full else 9):
+				var tq := a + (rg.randf() - 0.5) * arc
+				var dq := Vector3(cos(tq), 0, sin(tq))
+				spark(c + dq * r * 0.8, dq * rg.randf_range(1.0, 4.5) + Vector3(-sin(tq), 0, cos(tq)) * 5.0 * sg + Vector3(0, rg.randf_range(0.3, 2.2), 0), rg.randf_range(0.25, 0.55), 0.10, (col if q4 % 2 == 0 else ech).lightened(0.3), 4.0)
 		if u < 0.5 and rg.randf() < 0.6:
 			var th := a0 + arc * minf(1.0, head) * sg
 			spark(c + Vector3(cos(th), 0, sin(th)) * r * 0.9, Vector3(-sin(th), 0.3, cos(th)) * 4.0 * sg, 0.25, 0.07, col.lightened(0.4))

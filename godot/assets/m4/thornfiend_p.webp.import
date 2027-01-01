@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://m0mdvw7twkky"
-path.s3tc="res://.godot/imported/thornfiend_p.webp-9d7d33b4bab74c9ebd6584914cabdd4c.s3tc.ctex"
-path.etc2="res://.godot/imported/thornfiend_p.webp-9d7d33b4bab74c9ebd6584914cabdd4c.etc2.ctex"
+path="res://.godot/imported/thornfiend_p.webp-9d7d33b4bab74c9ebd6584914cabdd4c.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/m4/thornfiend_p.webp"
-dest_files=["res://.godot/imported/thornfiend_p.webp-9d7d33b4bab74c9ebd6584914cabdd4c.s3tc.ctex", "res://.godot/imported/thornfiend_p.webp-9d7d33b4bab74c9ebd6584914cabdd4c.etc2.ctex"]
+dest_files=["res://.godot/imported/thornfiend_p.webp-9d7d33b4bab74c9ebd6584914cabdd4c.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.72
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

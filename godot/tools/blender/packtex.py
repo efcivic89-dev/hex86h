@@ -6,13 +6,15 @@ def imp(f, n):
     if not os.path.exists(f + '.import'): open(f + '.import', 'w').write(T % ('res://assets/m4/' + os.path.basename(f), 1 if n else 2))
 k = 0
 for f in sorted(glob.glob(D + '*.png')):
-    if not os.path.exists(f.rsplit('_', 1)[0] + '.glb'): continue   # 生成中
+    if not os.path.exists(f.rsplit('_', 1)[0] + '.glb') or not re.match(os.environ.get('ONLY', ''), os.path.basename(f)): continue   # 生成中
     s = f[-5]; im = cv2.imread(f); w = im.shape[0]
     if s == 'p' or (s == 'n' and w >= 1024 and not re.match(r'(hellcoach|nightmare)_', os.path.basename(f))): im = cv2.resize(im, (w // 2, w // 2), interpolation=cv2.INTER_AREA)
     b = os.path.basename(f); w = im.shape[0]   # SMALL
-    if re.match(r'(g_|hw_|hp_|fx_)', b): lim = 512 if s == 'a' and re.match(r'g_(armor|helm|shield)', b) else 256
+    if re.match(r'g_', b): lim = 512 if s != 'p' else 256
+    elif re.match(r'(hw_|hp_|fx_)', b): lim = 256
     elif s == 'p' and re.match(r'(hb_|hero_|boss_)', b): lim = 256
     elif re.match(r'hero_', b): lim = 512
+    elif re.match(r'n_', b) and s == 'p': lim = 128
     elif re.match(r'(hellcoach|nightmare)_', b): lim = 1024 if s == 'n' else 2048
     elif s == 'n': lim = 512
     else: lim = 2048
@@ -31,3 +33,9 @@ for f in glob.glob(D + '*_n.webp.import'):
 for f in glob.glob(D + '*.webp.import'):
     if re.match(r'(hellcoach|nightmare|hellwheel)_', os.path.basename(f)):
         q = open(f).read(); q = q.replace('compress/mode=2', 'compress/mode=1').replace('lossy_quality=0.7', 'lossy_quality=0.82'); open(f, 'w').write(q)
+
+# 敵と装備：数が多いので、ファイルの小さい形式で（読み込む時にほどく）
+MN = set(re.findall(r'^\t"(\w+)": \{"n"', open('/home/claude/hex86h/godot/mondata.gd').read(), re.M))
+for f in [f for f in glob.glob(D + '*.webp.import') if os.path.basename(f).rsplit('_', 1)[0] in MN and '/n_' not in f] + glob.glob(D + 'n_*.webp.import') + glob.glob(D + 'gd_*.webp.import') + glob.glob(D + 'g_*.webp.import'):
+    q = open(f).read()
+    if 'compress/mode=2' in q: open(f, 'w').write(q.replace('compress/mode=2', 'compress/mode=1').replace('lossy_quality=0.7', 'lossy_quality=0.72'))

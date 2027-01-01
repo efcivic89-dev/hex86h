@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bl8eccamac44p"
-path.s3tc="res://.godot/imported/v_bloodgargoyle_n.webp-cb890f06607704862c839457d1c48f0a.s3tc.ctex"
-path.etc2="res://.godot/imported/v_bloodgargoyle_n.webp-cb890f06607704862c839457d1c48f0a.etc2.ctex"
+path="res://.godot/imported/v_bloodgargoyle_n.webp-cb890f06607704862c839457d1c48f0a.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/m4/v_bloodgargoyle_n.webp"
-dest_files=["res://.godot/imported/v_bloodgargoyle_n.webp-cb890f06607704862c839457d1c48f0a.s3tc.ctex", "res://.godot/imported/v_bloodgargoyle_n.webp-cb890f06607704862c839457d1c48f0a.etc2.ctex"]
+dest_files=["res://.godot/imported/v_bloodgargoyle_n.webp-cb890f06607704862c839457d1c48f0a.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.72
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

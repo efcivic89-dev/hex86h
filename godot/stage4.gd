@@ -179,6 +179,9 @@ func build(geo: Node3D) -> void:
 	var want: Array = ["ev_shadow", "ev_girl", "ev_onryo", "ev_mimic", "ev_cultist", "ev_stalker", "well", "maw", "pram", "forge", "ev_lantern", "ev_wander", "ev_ancestor", "ev_horse", "ev_headless", "chest0", "chest1", "shrine", "coffin", "hand", "portal", "stairs", "spikes", "trapF", "trapS", "trapG", "station", "track", "loco", "coach", "hero_" + String(main.cls)]
 	for t in main.mon_types:
 		want.append(t)
+	for t in main.g5.D:
+		if main.sk_level(t) > 0:
+			want.append(main.g5.D[t]["md"])
 	want.append(boss_name())
 	want.append_array(Gear.names(String(main.cls), main.eq))
 	for m in main.mact:
@@ -726,6 +729,17 @@ func _put(e: Dictionary, pos: Vector2, yaw: float, y: float, mv: bool, sw: float
 	e["sp"] = lerpf(float(e["sp"]), vp.distance_to(vp0) / maxf(dt, 0.0001), 1.0 - exp(-9.0 * dt))
 	rt.position = Vector3(vp.x, y + main._ground_z(vp) / 45.0, vp.y)
 	rt.rotation.y = lerp_angle(rt.rotation.y, yaw, 1.0 - exp(-13.0 * dt))
+	# 体の動き：走ると前へ傾き、曲がると内側へ倒れ、打たれるとのけぞる
+	var spn: float = float(e["sp"])
+	var ac2 := clampf((spn - float(e.get("sp0", spn))) / maxf(dt, 0.001), -30.0, 30.0)
+	e["sp0"] = spn
+	var tr2 := wrapf(rt.rotation.y - float(e.get("yw0", rt.rotation.y)), -PI, PI) / maxf(dt, 0.001)
+	e["yw0"] = rt.rotation.y
+	var kl := 1.0 - exp(-9.0 * dt)
+	e["lx"] = lerpf(float(e.get("lx", 0.0)), clampf(spn * 0.026, 0.0, 0.15) + clampf(ac2 * 0.007, -0.12, 0.10), kl)
+	e["lz"] = lerpf(float(e.get("lz", 0.0)), clampf(-tr2 * 0.030 * minf(1.0, spn * 0.4), -0.16, 0.16), kl)
+	rt.rotation.x = float(e["lx"]) - 0.30 * float(e.get("fl", 0.0))
+	rt.rotation.z = float(e["lz"])
 	rt.scale = Vector3.ONE * sc
 	# 画面の外は描かない・動かさない
 	var on: bool = v.on_screen(rt.position, 2.6 * sc)
@@ -738,6 +752,11 @@ func _put(e: Dictionary, pos: Vector2, yaw: float, y: float, mv: bool, sw: float
 		r["mat"].set_shader_parameter("melt", melt)
 	r["stride"] = sc * float(e["sc"])
 	A4.animate(r, mv or float(e["sp"]) > 0.35, sw, dt, float(e["sp"]), vp.distance_squared_to(main.ppos) > 64.0)
+	# 顔は相手を追う（近くだけ）
+	if e.has("look") and float(r["atk"]) <= 0.0:
+		var lt: Vector2 = Vector2(e["look"]) - vp
+		if lt.length() > 0.5:
+			A4.look(r, wrapf(atan2(lt.x, lt.y) - rt.rotation.y, -PI, PI), dt)
 
 ## 近い敵が打たれた瞬間、体が白く光る
 func _flash(e: Dictionary, k: int, hp: float, dt: float) -> void:
@@ -804,6 +823,18 @@ func sync(dt: float) -> void:
 	# 主人公
 	var pe := _hero()
 	var lift: float = (main.pz - main._ground_z(main.ppos) + (sin((1.0 - main.leap_t / 0.28) * PI) * 46.0 if main.leap_t > 0.0 else 0.0)) / 45.0
+	if fr % 12 == 0 and not pe.is_empty():
+		var nb := -1
+		var nd2 := 64.0
+		for i in main.query(main.ppos, 8.0):
+			var dd2: float = main.e_pos[i].distance_squared_to(main.ppos)
+			if dd2 < nd2:
+				nd2 = dd2
+				nb = i
+		if nb >= 0:
+			pe["look"] = main.e_pos[nb]
+		else:
+			pe.erase("look")
 	_put(pe, main.ppos, v._yaw_screen(main.face), lift, main.moving, main.swing_t / 0.25 if main.swing_t > 0.0 else 0.0, dt)
 	if v.tp and v.t3.fp() and not pe.is_empty():
 		pe["rig"]["root"].visible = false      # いちばん寄ったら一人称
@@ -835,11 +866,16 @@ func sync(dt: float) -> void:
 		if e.is_empty():
 			continue
 		var mvf: int = main.e_mv[i]
+		if ep.distance_squared_to(main.ppos) < 90.0:
+			e["look"] = main.ppos
+		elif e.has("look"):
+			e.erase("look")
 		var ln := _lunge(i, mvf)
 		var fl: float = 0.18 + 0.12 * sin(main.t_total * 2.2 + main.e_ph[i]) if info[2] else 0.0
 		fl += float(main.hill.air.get(i, 0.0))
 		_put(e, ep, v._yaw_world(main.e_face[i]), fl, mvf == 1, ln, dt, 1.22 if (main.e_el.size() > i and main.e_el[i] == 1) else 1.0)
 		main.hill.pose(i, e, ter, dt)
+		main.f5.show(i, e)
 		_flash(e, i, main.e_hp[i], dt)
 	# ボス
 	if not main.boss.is_empty() and main.boss["alive"]:
@@ -863,7 +899,7 @@ func sync(dt: float) -> void:
 		var inf := A4.mon(String(a["type"]))
 		if a.has("cl"):
 			inf = ["hero_" + String(main.cls), 1.08, true, false]
-		var ae := _take("a%d" % ai, inf[0], float(inf[1]) * float(a.get("sz", 1.0)), true, inf[3])
+		var ae := _take("a%d" % ai, inf[0], float(inf[1]) * float(a.get("sz", 1.0)), not a.has("solid"), inf[3])
 		_put(ae, a["p"], v._yaw_world(float(a["face"])), 0.0, int(a["mv"]) == 1, 1.0 if (int(a["mv"]) == 2 or float(a["cd"]) > float(a["acd"]) - 0.25) else 0.0, dt)
 	if OS.get_environment("ZOO") != "":
 		var zi := 0

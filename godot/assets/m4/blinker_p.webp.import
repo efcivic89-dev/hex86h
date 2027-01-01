@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://d2k2gulol34lu"
-path.s3tc="res://.godot/imported/blinker_p.webp-cf3bfdb21ea80478c5df04e136c0d0b3.s3tc.ctex"
-path.etc2="res://.godot/imported/blinker_p.webp-cf3bfdb21ea80478c5df04e136c0d0b3.etc2.ctex"
+path="res://.godot/imported/blinker_p.webp-cf3bfdb21ea80478c5df04e136c0d0b3.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/m4/blinker_p.webp"
-dest_files=["res://.godot/imported/blinker_p.webp-cf3bfdb21ea80478c5df04e136c0d0b3.s3tc.ctex", "res://.godot/imported/blinker_p.webp-cf3bfdb21ea80478c5df04e136c0d0b3.etc2.ctex"]
+dest_files=["res://.godot/imported/blinker_p.webp-cf3bfdb21ea80478c5df04e136c0d0b3.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.72
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

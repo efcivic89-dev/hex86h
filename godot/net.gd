@@ -1037,10 +1037,12 @@ func bless(u: String, id: String, l: int) -> void:
 		bufq.append([u, id, l])
 
 func _bless_to(u: String, id: String, l: int) -> void:
-	if not main.aid.SHARE.has(id):
+	if not main.aid.SHARE.has(id) and not main.g5.D.has(id):
 		return
 	l = clampi(l, 1, 30)
-	if u == cl.uid:
+	if u == cl.uid and main.g5.D.has(id):
+		main.g5.watch(id, l)      # 仲間が神を呼んだ：こちらの画面にも現れる
+	elif u == cl.uid:
 		main.aid.recv_buff(id, l)
 	elif u.begins_with("#"):
 		var q := int(u.substr(1))
@@ -1194,6 +1196,8 @@ func _snap(s: Dictionary) -> void:
 			"g":
 				if String(e[2]) == cl.uid and main.aid.SHARE.has(String(e[3])):
 					main.aid.recv_buff(String(e[3]), clampi(int(e[4]), 1, 30))
+				elif String(e[2]) == cl.uid and main.g5.D.has(String(e[3])):
+					main.g5.watch(String(e[3]), clampi(int(e[4]), 1, 30))
 			"l":
 				if String(e[2]) == cl.uid:
 					main.aid.recv(float(e[3]), float(e[4]))

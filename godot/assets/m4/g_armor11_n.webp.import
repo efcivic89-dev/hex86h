@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dhljebwbgwf7l"
-path.s3tc="res://.godot/imported/g_armor11_n.webp-c7ee9ccd0eac10f6d686b872365dcf5e.s3tc.ctex"
-path.etc2="res://.godot/imported/g_armor11_n.webp-c7ee9ccd0eac10f6d686b872365dcf5e.etc2.ctex"
+path="res://.godot/imported/g_armor11_n.webp-c7ee9ccd0eac10f6d686b872365dcf5e.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/m4/g_armor11_n.webp"
-dest_files=["res://.godot/imported/g_armor11_n.webp-c7ee9ccd0eac10f6d686b872365dcf5e.s3tc.ctex", "res://.godot/imported/g_armor11_n.webp-c7ee9ccd0eac10f6d686b872365dcf5e.etc2.ctex"]
+dest_files=["res://.godot/imported/g_armor11_n.webp-c7ee9ccd0eac10f6d686b872365dcf5e.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.72
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

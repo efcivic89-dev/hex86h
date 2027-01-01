@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cusl335gssmna"
-path.s3tc="res://.godot/imported/plant_p.webp-8bb723e20c7b1a658af1236e38ab03fc.s3tc.ctex"
-path.etc2="res://.godot/imported/plant_p.webp-8bb723e20c7b1a658af1236e38ab03fc.etc2.ctex"
+path="res://.godot/imported/plant_p.webp-8bb723e20c7b1a658af1236e38ab03fc.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/m4/plant_p.webp"
-dest_files=["res://.godot/imported/plant_p.webp-8bb723e20c7b1a658af1236e38ab03fc.s3tc.ctex", "res://.godot/imported/plant_p.webp-8bb723e20c7b1a658af1236e38ab03fc.etc2.ctex"]
+dest_files=["res://.godot/imported/plant_p.webp-8bb723e20c7b1a658af1236e38ab03fc.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.72
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

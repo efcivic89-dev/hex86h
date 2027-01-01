@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bn3s66uwi42s1"
-path.s3tc="res://.godot/imported/plaguedoc_n.webp-792d6df327d68c3b53fdcbd43fc55bdc.s3tc.ctex"
-path.etc2="res://.godot/imported/plaguedoc_n.webp-792d6df327d68c3b53fdcbd43fc55bdc.etc2.ctex"
+path="res://.godot/imported/plaguedoc_n.webp-792d6df327d68c3b53fdcbd43fc55bdc.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/m4/plaguedoc_n.webp"
-dest_files=["res://.godot/imported/plaguedoc_n.webp-792d6df327d68c3b53fdcbd43fc55bdc.s3tc.ctex", "res://.godot/imported/plaguedoc_n.webp-792d6df327d68c3b53fdcbd43fc55bdc.etc2.ctex"]
+dest_files=["res://.godot/imported/plaguedoc_n.webp-792d6df327d68c3b53fdcbd43fc55bdc.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.72
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0
