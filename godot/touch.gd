@@ -45,6 +45,10 @@ func sk_c(k: int) -> Vector2:
 	var a: float = deg_to_rad(176.0 + float(k) * 32.5) if k < 4 else deg_to_rad(188.0 + float(k - 4) * 23.0)
 	return atk_c() + Vector2.from_angle(a) * (166.0 if k < 4 else 262.0)
 
+## 骸の鎖のボタン（近接の武器のとき）
+func ch_c() -> Vector2:
+	return atk_c() + Vector2(62.0, -242.0)
+
 func pot_c(k: int) -> Vector2:
 	var v := vs()
 	return Vector2(v.x - main.ph.inr - 462.0 - float(k % 2) * 88.0, v.y - 54.0 - float(k / 2) * 86.0)
@@ -137,6 +141,9 @@ func _down(id: int, p: Vector2) -> void:
 		else:
 			main._npc_click(cx["p"])
 		reset()
+		return
+	if main.hill.has_chain() and p.distance_to(ch_c()) <= 48.0:
+		main.hill.chain(auto_target(9.0))
 		return
 	if p.distance_to(atk_c()) <= ATK_R + 8.0:
 		f["role"] = "atk"
@@ -447,6 +454,8 @@ func draw(h: Control, v: Vector2, font: Font) -> void:
 	_round(h, ac, ATK_R, held.has("atk"), Color(0.95, 0.72, 0.36))
 	h._skico(Rect2(ac - Vector2(46, 46), Vector2(92, 92)), String(main.skills[0]["id"]))
 	_cool(h, ac, ATK_R, 0)
+	if main.hill.has_chain():
+		h._chain_ico(ch_c(), 42.0, font, "鎖")
 	var sl := sk_list()
 	for k in sl.size():
 		var c := sk_c(k)

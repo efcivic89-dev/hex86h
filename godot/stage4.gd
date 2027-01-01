@@ -493,6 +493,7 @@ func _sync_objs() -> void:
 			"cave":
 				_obj("k%d" % i, "cave", p + Vector2(-0.5, -0.5), 0.0, PI * 0.25, 1.0)
 				lights.append([p, Color(1.0, 0.15, 0.1), 1.4, 4.5, 1.6])
+	main.hill.props(self)
 	# 罠
 	for i in main.traps.size():
 		var tp: Dictionary = main.traps[i]
@@ -836,7 +837,9 @@ func sync(dt: float) -> void:
 		var mvf: int = main.e_mv[i]
 		var ln := _lunge(i, mvf)
 		var fl: float = 0.18 + 0.12 * sin(main.t_total * 2.2 + main.e_ph[i]) if info[2] else 0.0
+		fl += float(main.hill.air.get(i, 0.0))
 		_put(e, ep, v._yaw_world(main.e_face[i]), fl, mvf == 1, ln, dt, 1.22 if (main.e_el.size() > i and main.e_el[i] == 1) else 1.0)
+		main.hill.pose(i, e, ter, dt)
 		_flash(e, i, main.e_hp[i], dt)
 	# ボス
 	if not main.boss.is_empty() and main.boss["alive"]:

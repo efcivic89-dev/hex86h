@@ -1,0 +1,1 @@
+cd /home/claude/hex86h/godot; rm -rf /tmp/ut/dL; XDG_DATA_HOME=/tmp/ut/dL timeout -s KILL ${T:-280} /home/claude/gd/godot --headless --fixed-fps 60 --path . -s /tmp/ut/hl.gd 2>&1 | grep "OK\|NG\|FAILS\|SCRIPT\|  at.*gd\|stat" | awk "!x[\$0]++" | head -50

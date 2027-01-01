@@ -554,6 +554,17 @@ func _phantoms(dt: float) -> void:
 				mv = not stp
 				if fposmod(t, 0.22) < dt and not stp:
 					_at("bone", p, 1.5, -2.0)
+			"ledge":
+				# 丘のふちの人影：近づかれるか時間がくると、いっせいに消える
+				if not o.has("d0"):
+					o["d0"] = d
+				if t < life - 0.35 and (d < float(o["d0"]) * 0.62 or t > 5.2):
+					for z in ph:
+						if String(z["k"]) == "ledge":
+							z["life"] = minf(float(z["life"]), float(z["t"]) + 0.3)
+					_at("whisper", p, 0.8, 7.0)
+					_at("bone", pp - look() * 2.0, 0.8, 4.0)
+				y = 0.02
 			"watch":
 				if d < 4.0 and t < life - 0.5:
 					o["life"] = t + 0.5

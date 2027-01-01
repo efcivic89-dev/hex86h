@@ -75,6 +75,7 @@ func want() -> float:
 		w = maxf(w, 0.55)
 	if main.hor.busy():
 		w = maxf(w, 0.7)
+	w = maxf(w, main.hill.eyes * 0.85)
 	if not main.specials.is_empty():
 		w = maxf(w, 0.5)
 	return w

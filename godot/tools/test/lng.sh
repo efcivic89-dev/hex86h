@@ -1,0 +1,1 @@
+cd /home/claude/hex86h/godot; rm -rf /tmp/ut/dN; XDG_DATA_HOME=/tmp/ut/dN timeout -s KILL 400 /home/claude/gd/godot --headless --fixed-fps 60 --path . -s /tmp/ut/lng.gd 2>&1 | grep "LNG\|SCRIPT\|at:.*gd:" | awk '!x[$0]++' | head -20

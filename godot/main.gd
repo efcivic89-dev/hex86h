@@ -251,7 +251,7 @@ var chests_n := 0         # 開けた宝箱の数（クエスト用）
 const HELP_T := [["2本の指でつまむ", "引く・寄る（距離は保存される）"], ["右上の地図", "下のゲージで縮尺を変える"], ["左側をなぞる", "移動（指を置いた所がスティックになる）"], ["地面をタップ", "そこまで歩く。押したままなら、指についていく"], ["敵をタップ", "近づいて、倒すまで攻撃"], ["右下の大きいボタン", "いちばん近い敵を攻撃。押したままで連続"],
 	["技のボタン", "タップ＝近い敵へ、押したまま＝連発、引っぱって離す＝狙った所へ"], ["2本の指", "広げる・せばめる＝拡大縮小、ひねる＝視点の回転"], ["完全3D", "設定の「画面」→「表示モード」で切替。左下の輪で移動。ほかの場所を押したまま指を動かすと、その方向へ向きが変わる。2本の指で寄る・引く"], ["村人・倉庫・ワープ", "近づくと画面の下に出るボタンを押す"],
 	["持ち物・店", "品物をタップ＝説明。下のボタンで装備・売る・捨てる（もう一度タップでも可）"], ["能力・技", "技をタップして「ボタンに置く」と、1番目のボタンに入る"], ["閉じる", "右上の×、または画面の外をタップ"], ["メニュー", "傭兵・自動設定・切符・一時停止・設定"]]
-const HELP := [["左クリック", "移動（壁は自動でよける）／ 敵を攻撃 ／ 村人・倉庫を使う（長押しで続ける）"], ["右クリック ／ E", "技を使う（長押しで連発。敵の体のどこを指しても狙える）"], ["W A S D ／ 矢印", "移動。動きながら左クリックで攻撃（設定で矢印だけにもできる）"], ["Shift＋左クリック", "その場で攻撃"], ["ホイール ／ 中ボタン", "引く・寄る（距離は保存）。中ボタンを押しながら動かすと回転（Homeで戻す）"], ["Tab ／ 地図のゲージ", "地図を 小→大→しまう。下のゲージか、地図の上でホイールすると縮尺が変わる"], ["J ／ K", "共同クエスト ／ 取引所・記録・キャラクター・突撃"], ["Z ／ B", "寝返った味方を捜索に出す ／ 見つけた主のもとへ"],
+const HELP := [["左クリック", "移動（壁は自動でよける）／ 敵を攻撃 ／ 村人・倉庫を使う（長押しで続ける）"], ["右クリック ／ E", "技を使う（長押しで連発。敵の体のどこを指しても狙える）"], ["W A S D ／ 矢印", "移動。動きながら左クリックで攻撃（設定で矢印だけにもできる）"], ["Shift＋左クリック", "その場で攻撃"], ["ホイール ／ 中ボタン", "引く・寄る（距離は保存）。中ボタンを押しながら動かすと回転（Homeで戻す）"], ["Tab ／ 地図のゲージ", "地図を 小→大→しまう。下のゲージか、地図の上でホイールすると縮尺が変わる"], ["J ／ K", "共同クエスト ／ 取引所・記録・キャラクター・突撃"], ["F", "骸の鎖（近接の武器）：離れた敵や崖の上の敵を、足もとへ引きずる。主には自分が飛びこむ"], ["Z ／ B", "寝返った味方を捜索に出す ／ 見つけた主のもとへ"],
 	["F1〜F7", "技を右ボタンに登録（能力・技の画面で行をクリックしても同じ）"], ["1〜4 ／ Q", "ベルトのポーション（1生命・2マナ・3活力・4大生命。Q=生命）"],
 	["I ／ C", "持ち物 ／ 能力・技"], ["X", "武器セットの切替（持ち物で Shift+クリックで予備に装備）"], ["T", "タウンポータルの巻物を使う"], ["5〜8", "精霊の品を使う（SLチケット・霊馬の手綱・妖精の粉・剣霊の護符）"], ["G", "切符を使う（牛の牧場）"],
 	["V", "見下ろし ⇔ 完全3D（右ボタンを押しながら動かすと、向きが変わる）"], ["完全3Dのとき", "左クリック＝その場所へ歩く・攻撃 ／ 右を短く押す＝技 ／ F＝話す・使う ／ ホイール＝寄る・引く"], ["Enter", "チャットに書く（Tabで送り先を変更。名前を押すと直接話せる）"], ["Esc", "画面を閉じる ／ 一時停止"], ["H", "この操作方法"], ["F9", "FPS などの表示"]]
@@ -572,6 +572,8 @@ const Wu = preload("res://wu.gd")
 const Rush = preload("res://rush.gd")
 const Chaos = preload("res://chaos.gd")
 const HellRide = preload("res://hellride.gd")
+const Hill = preload("res://hill.gd")
+var hill = Hill.new(self)   # 高低差の狩り・骸の鎖・見張りの鐘
 var coach_show = null       # 悪魔の馬車で運ばれる場面
 var wu                       # みんなとつながる画面・村の人との話
 var rush                     # 突撃
@@ -5393,6 +5395,7 @@ func _build_enemies() -> void:
 	fields.clear()
 	allies.clear()
 	chs.reset()
+	hill.reset()
 	corpses.clear()
 	e_rng.resize(e_count + 64)
 	e_dmg.resize(e_count + 64)
@@ -6143,8 +6146,12 @@ func hurt(i: int, dmg: float) -> void:
 		net.hit(i, gd)
 		e_hp[i] = maxf(1.0, e_hp[i] - gd)
 		return
+	if terr.hills:
+		dmg *= hill.edge(i)
 	if cheat("one"):
 		e_hp[i] = 0.0
+	if e_alive[i] == 0:
+		return
 	e_hp[i] -= dmg * dmg_mult * (1.27 if (e_curse.size() > i and e_curse[i] > 0.0) else 1.0)
 	if e_hp[i] <= 0.0:
 		e_alive[i] = 0
@@ -6532,6 +6539,10 @@ func _unhandled_input(ev: InputEvent) -> void:
 			var tcx: Dictionary = tch.context()
 			if not tcx.is_empty():
 				_npc_click(tcx["p"])
+			else:
+				hill.chain(_aim())
+		elif ev.keycode == KEY_F:
+			hill.chain(_aim())
 		elif ev.keycode == KEY_I:
 			inv_open = not inv_open
 			if inv_open:
@@ -6640,7 +6651,7 @@ func _pick_tp(ms: Vector2) -> int:
 		var d := ms.distance_to(Geometry2D.get_closest_point_to_segment(ms, f, hd)) / maxf(26.0, h * 0.42)
 		if d < 1.0:
 			d = d * 0.7 + c.distance_to(e_pos[i]) * 0.02
-			if d < bd and _los(ppos, e_pos[i]):
+			if d < bd and (_los(ppos, e_pos[i]) or (terr.hills and hill.sight(ppos, e_pos[i]))):
 				bd = d
 				best = i
 	if best < 0 and not boss.is_empty() and boss["alive"]:
@@ -6812,7 +6823,7 @@ func _update_mouse(dt: float, kb: bool) -> void:
 	if (atk_target >= 0 or atk_boss) and (held or atk_once):
 		var tp: Vector2 = boss["p"] if atk_boss else e_pos[atk_target]
 		var rg := attack_range() + (1.0 if atk_boss else 0.0)
-		if ppos.distance_to(tp) <= rg and _los(ppos, tp):
+		if ppos.distance_to(tp) <= rg and hill.aim_ok(tp):
 			moving = false
 			nav.clear()
 			if cds[0] <= 0.0:
@@ -8211,7 +8222,7 @@ func _update_effects(dt: float) -> void:
 		var p: Dictionary = projs[i]
 		p["p"] += p["v"] * dt
 		p["life"] -= dt
-		var dead: bool = p["life"] <= 0.0 or not flyable(p["p"].x, p["p"].y)
+		var dead: bool = p["life"] <= 0.0 or not (flyable(p["p"].x, p["p"].y) or hill.cliff(p["p"].x, p["p"].y))
 		if not dead and not boss.is_empty() and boss["alive"] and not p["hit"].has("boss") and p["p"].distance_to(boss["p"]) <= p["r"] + 1.0:
 			p["hit"]["boss"] = true
 			boss_hurt(p["dmg"])
@@ -8373,6 +8384,9 @@ func _enemies_ai(dt: float) -> void:
 				e_stun[i] -= sdt
 				i += ENEMY_SLICES
 				continue
+			if terr.hills and hill.foe(i, p, sqrt(l2), sp, sdt):
+				i += ENEMY_SLICES
+				continue
 			if e_tr[i] != null and l2 < a2:
 				_trait_tick(i, e_tr[i], sdt, sqrt(l2))
 			var tm = tac.foe_target(i, p, a2) if l2 < a2 * 1.6 else null
@@ -8391,6 +8405,8 @@ func _enemies_ai(dt: float) -> void:
 			var sees := true
 			# 一度気づいた敵は、回り道で少し離れても追うのをやめない（道のりが長すぎる敵は、はじめから動かない）
 			var a3: float = tac.chase(i, p, l2, a2)
+			if l2 < a3 and not _in_village() and tm == null:
+				hill.aware(i)
 			if l2 < a3 and not _in_village():
 				sees = tac.see(i, p, p + d)
 				if sees and tac.foe_move(i, p, d, sqrt(l2), sp, sdt):
@@ -8472,7 +8488,7 @@ func _enemies_rest(dt: float) -> void:
 		var pr: Dictionary = eprojs[pi]
 		pr["p"] += pr["v"] * dt
 		pr["life"] -= dt
-		var gone: bool = pr["life"] <= 0.0 or not flyable(pr["p"].x, pr["p"].y)
+		var gone: bool = pr["life"] <= 0.0 or not (flyable(pr["p"].x, pr["p"].y) or (pr.has("hi") and hill.cliff(pr["p"].x, pr["p"].y)))
 		if not gone and pr["p"].distance_to(ppos) >= 0.55:
 			for mm_a in mact:
 				if not mm_a["dead"] and not mm_a.has("remote") and Vector2(mm_a["p"]).distance_to(pr["p"]) < 0.6:
@@ -8733,6 +8749,7 @@ func draw_actors(n: Node2D) -> void:
 	_draw_pet(n)
 	_draw_wobjs(n, false)
 	_npc_marks(n)
+	hill.draw(n)
 	_draw_village(n, false)
 	for fd in ([] if f3 else fields):
 		var fcc: Vector2 = iso(fd["p"])
@@ -10576,6 +10593,7 @@ func _update_fields(dt: float) -> void:
 		if e_curse[k] > 0.0:
 			e_curse[k] -= dt
 	chs.update(dt)
+	hill.tick(dt)
 	i = allies.size() - 1
 	while i >= 0:
 		var a: Dictionary = allies[i]
@@ -12020,6 +12038,8 @@ func _imm_magic(i: int) -> bool:
 
 ## 近くの敵と戦う。相手がいなければ false
 func _auto_fight(dt: float, am: int) -> bool:
+	if hill.auto():
+		return true
 	var rr: float = [0.0, 9.0, 6.5, 13.0][am]
 	var tgt := -1
 	var bs := 999.0
@@ -12031,7 +12051,7 @@ func _auto_fight(dt: float, am: int) -> bool:
 		if d > rr or d >= bs or (mag and _imm_magic(e)):
 			continue
 		# 壁の向こうの敵は、すぐそばまで来たものだけ相手にする
-		if not _los(ppos, e_pos[e]):
+		if not hill.aim_ok(e_pos[e]):
 			# 見えない敵は、実際に歩く道のりで考える（崖の上など、遠回りになる相手は後回し）
 			var stp: int = nv.steps(e_pos[e])
 			if stp < 0 or stp > (26 if am == 3 else 12) + (14 if e == au_tid else 0):
@@ -12083,7 +12103,7 @@ func _auto_fight(dt: float, am: int) -> bool:
 			_auto_wander()
 		return true
 	var dist := ppos.distance_to(tp)
-	var see := _los(ppos, tp)
+	var see: bool = hill.aim_ok(tp)
 	if _auto_support():
 		return true
 	var weak := au_tt > 3.0
@@ -12904,6 +12924,27 @@ class Hud extends Control:
 		draw_rect(r.grow(-bw - 1.0), Color(0, 0, 0, 0.30 * fill.a), false, 1.0)
 		draw_rect(r.grow(-w * 0.5 + 0.5), edge, false, w)
 		draw_rect(r.grow(0.5), Color(0, 0, 0, 0.6 * fill.a), false, 1.0)
+	## 骸の鎖のボタン：骨の爪と鎖の輪。残り時間は円で示す
+	func _chain_ico(c: Vector2, r: float, font: Font, label: String) -> void:
+		var cd: float = main.hill.ch_cd
+		var a := 1.0 if cd <= 0.0 else 0.45
+		draw_circle(c, r, Color(0.05, 0.035, 0.03, 0.94))
+		draw_circle(c, r * 0.86, Color(0.20, 0.07, 0.05, 0.9 * a))
+		draw_arc(c, r, 0.0, TAU, 40, Color(0.72, 0.56, 0.32), 2.0, true)
+		var u := Vector2(1, -1).normalized()
+		for z in 4:
+			draw_set_transform(c - u * r * (0.55 - 0.26 * float(z)), u.angle(), Vector2(1.0, 0.62 if z % 2 == 0 else 0.32))
+			draw_arc(Vector2.ZERO, r * 0.17, 0.0, TAU, 14, Color(0.78, 0.74, 0.66, a), maxf(1.6, r * 0.07))
+		draw_set_transform(c + u * r * 0.40, u.angle(), Vector2.ONE)
+		for z in [-0.75, 0.0, 0.75]:
+			draw_line(Vector2.ZERO, Vector2.from_angle(z) * r * 0.40, Color(0.95, 0.86, 0.68, a), maxf(2.0, r * 0.09))
+		draw_set_transform(Vector2.ZERO)
+		if cd > 0.0:
+			draw_arc(c, r - 3.0, -PI * 0.5, -PI * 0.5 + TAU * clampf(cd / Hill.CH_CD, 0.0, 1.0), 40, Color(0.55, 0.75, 1.0, 0.9), maxf(2.5, r * 0.12))
+		var fs := int(maxf(11.0, r * 0.40))
+		draw_string_outline(font, c + Vector2(-60, r + 2.0), label, HORIZONTAL_ALIGNMENT_CENTER, 120, fs, 5, Color(0, 0, 0, 0.9))
+		draw_string(font, c + Vector2(-60, r + 2.0), label, HORIZONTAL_ALIGNMENT_CENTER, 120, fs, Color(1.0, 0.90, 0.70))
+
 	func _skico(r: Rect2, id: String, mod: Color = Color(1, 1, 1)) -> void:
 		var tx: Texture2D = main.hud_tex("skico")
 		if tx != null:
@@ -13201,6 +13242,8 @@ class Hud extends Control:
 			if cdv > 0.0:
 				var k: float = clampf(cdv / sk["cd"], 0.0, 1.0)
 				draw_rect(Rect2(sr.position.x, sr.position.y + sr.size.y * (1.0 - k), sr.size.x, sr.size.y * k), Color(0, 0, 0, 0.6))
+		if main.hill.has_chain():
+			_chain_ico(Vector2(ox + 1000.0, oy + 575.0), 22.0, font, "F")
 		for bi in 4:
 			var br := Rect2(ox + 743.8 + float(bi) * 53.5, oy + 625.9, 48.9, 48.9)
 			var bt: String = main.POT_T[bi]
