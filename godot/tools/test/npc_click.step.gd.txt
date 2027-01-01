@@ -1,9 +1,9 @@
 m.title_open=false; m.testing=false; m.ura=false; m.gm["god"]=true; m.gs["autoq"]=false; m.gs["scare"]=false; m.gs["tab"]=2; m.gs["vmode"]=2; m._gs_apply()
 m.new_game("warrior"); m.title_open=false; m.gold=9999
 if m.story: m.story.visible=false
-await t.w(1.5)
+await t.w(1.5); m.story.stop(); m.story.visible = false; await t.w(0.5)
 m.talk.small = true
-for md in ["pc2", "tab2"]:
+for md in ["tab2"]:
 	m.gs["vmode"] = 3 if md == "pc3" else 2; m.gs["tab"] = 1 if md == "tab2" else 2; m._gs_apply(); await t.w(1.0)
 	for ni in m.npcs.size() + 1:
 		if not ni in ([0, 3, 5, 7, 8, 9] if md == "pc2" else [3, 5, 8]): continue

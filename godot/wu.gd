@@ -174,8 +174,13 @@ func edit(k: String, x: float, y: float, w: float, hh: float, ph: String, num: b
 		eds[k] = e
 	var r: Rect2 = p.R(x, y, w, hh)
 	e.add_theme_font_size_override("font_size", int(22.0 * p.S))
-	e.position = r.position
 	e.size = r.size
+	# 画面のキーボードに隠れるときは、そのすぐ上へ逃がす
+	var kb := float(DisplayServer.virtual_keyboard_get_height())
+	if e.has_focus() and kb > 0.0:
+		var vh: float = m.get_viewport().get_visible_rect().size.y
+		r.position.y = minf(r.position.y, maxf(4.0, vh - kb * vh / maxf(1.0, float(DisplayServer.window_get_size().y)) - r.size.y - 8.0))
+	e.position = r.position
 	e.visible = true
 	e.set_meta("f", Engine.get_process_frames())
 	p.hit(x, y, w, hh, func(): e.grab_focus())
@@ -207,7 +212,7 @@ static func comma(v) -> String:
 
 # ================================================= 入り口
 func _s_hub() -> void:
-	var it := [["ワールド取引所", "mk", Color(0.36, 0.23, 0.08)], ["共同クエスト　[J]", "cq", Color(0.30, 0.20, 0.08)], ["ランキング", "rank", p.DARK],
+	var it := [["ワールド取引所", "mk", Color(0.36, 0.23, 0.08)], [m.kt("共同クエスト　[J]"), "cq", Color(0.30, 0.20, 0.08)], ["ランキング", "rank", p.DARK],
 		["キャラクター", "chars", Color(0.14, 0.24, 0.42)], ["紹介コード", "code", p.DARK], ["仲間とトレード", "trade", Color(0.14, 0.32, 0.18)],
 		["突撃（やり込み）", "rushm", Color(0.34, 0.10, 0.07)], ["持ち物をまとめて整理", "bagm", p.DARK]]
 	var bw: float = (p.W - 40.0) / 2.0
@@ -1128,7 +1133,7 @@ func tr_tick(_dt: float) -> void:
 				if u != uid() and n is Dictionary and String(n.get("w", "")) == uid() and not n.has("dec") and int(_n(n.get("v", 0))) == 1 and int(_n(n.get("res", 0))) == 0:
 					tr_inv = u
 		if tr_inv != "" and tr_inv != tr_said:
-			m.talk.sys("%s からトレードの申し込み！ （[K]かメニューの「つながり」→「仲間とトレード」）" % tr_name(tr_inv), "ally")
+			m.talk.sys("%s からトレードの申し込み！ （[K]かメニューの「取引所・記録など」→「仲間とトレード」）" % tr_name(tr_inv), "ally")
 			m.sfx("equip")
 		tr_said = tr_inv
 		return

@@ -53,10 +53,87 @@ func pot_c(k: int) -> Vector2:
 	var v := vs()
 	return Vector2(v.x - main.ph.inr - 462.0 - float(k % 2) * 88.0, v.y - 54.0 - float(k / 2) * 86.0)
 
-func top_btn(k: int) -> Rect2:
-	return Rect2(14.0 + main.ph.inl + float(k) * 102.0, 126.0, 96.0, 64.0)
+## 文字の大きさの設定に合わせて、左上の表示も大きさを変える
+func K() -> float:
+	return clampf(main.ph.S, 0.9, 1.35)
 
-const TOP := ["持ち物", "能力・技", "オート", "門", "メニュー"]
+func st_rect() -> Rect2:
+	return Rect2(6.0 + main.ph.inl, 6.0, 180.0 * K(), 44.0 * K())
+
+func _mercs() -> Array:
+	var o: Array = []
+	for a in main.mact:
+		if not a.has("remote") and o.size() < 4:
+			o.append(a)
+	return o
+
+func merc_rect(i: int) -> Rect2:
+	var r := st_rect()
+	return Rect2(r.position.x, r.end.y + 3.0 + float(i) * 19.0 * K(), r.size.x, 18.0 * K())
+
+## 三本線（メニュー）と、ふきだし（チャット）
+func ham() -> Rect2:
+	return Rect2(st_rect().end.x + 8.0, 6.0, 56.0, 48.0)
+func say_btn() -> Rect2:
+	return Rect2(ham().end.x + 8.0, 6.0, 56.0, 48.0)
+
+## チャットの窓の上の端：傭兵と、精霊の品のボタンの下
+func chat_y() -> float:
+	var y := st_rect().end.y + 8.0
+	var n := _mercs().size()
+	if n > 0:
+		y = merc_rect(n - 1).end.y + 6.0
+	return maxf(y, 62.0 + float(evi_n()) * 40.0)
+
+func evi_n() -> int:
+	var n := 0
+	for k in main.EVI_K:
+		if int(main.evi[k]) > 0 or float(main.ev3t.get(k, 0.0)) > 0.0:
+			n += 1
+	return n
+
+func evi_rect(k: int) -> Rect2:
+	var n := 0
+	for i in k:
+		if int(main.evi[main.EVI_K[i]]) > 0 or float(main.ev3t.get(main.EVI_K[i], 0.0)) > 0.0:
+			n += 1
+	return Rect2(ham().position.x, 60.0 + float(n) * 40.0, 210.0, 36.0)
+
+# ---- 三本線を押すと出るメニュー
+var menu := false
+func menu_list() -> Array:
+	var tp: bool = main.tp_on()
+	return [["持ち物", func(): main.inv_open = true], ["能力・技" + ("（点あり）" if main.stat_pts > 0 or main.skill_pts > 0 else ""), func(): main.char_open = true],
+		["傭兵", func(): main.merc_open = true], ["オート：" + String(main.AUTO_N[main.auto_mode]), func(): main._auto_cycle()],
+		["門（村と行き来）", func(): main.use_portal()], ["取引所・記録など", func(): main.wu.open("hub")],
+		["地図：" + ["小", "大", "なし"][main.mm_big], func(): main.mm_big = (main.mm_big + 1) % 3], ["視点：" + ("完全3D" if tp else "見下ろし"), func(): main.view_toggle()],
+		["視点を正面に戻す", func(): main.view_reset()], ["設定・そのほか", func(): main.pause_open = true]]
+
+func menu_rect() -> Rect2:
+	return Rect2(ham().position.x, 60.0, 452.0, 5.0 * 62.0 + 74.0)
+func menu_btn(i: int) -> Rect2:
+	var r := menu_rect()
+	return Rect2(r.position.x + 10.0 + float(i % 2) * 218.0, r.position.y + 10.0 + float(i / 2) * 62.0, 212.0, 56.0)
+func menu_x() -> Rect2:
+	var r := menu_rect()
+	return Rect2(r.position.x + 10.0, r.end.y - 62.0, r.size.x - 22.0, 52.0)
+
+## メニューが開いている間の1回の指。外側を押しても閉じる
+func _menu_tap(p: Vector2) -> void:
+	var l := menu_list()
+	for i in l.size():
+		if menu_btn(i).grow(3.0).has_point(p):
+			if not i in [3, 6]:        # オートと地図は、続けて切り替えられるように開いたまま
+				menu = false
+			(l[i][1] as Callable).call()
+			if main.snd != null:
+				main.sfx("equip")
+			if main._ui_blocks():
+				main.moving = false
+				reset()
+			return
+	if not menu_rect().has_point(p) or menu_x().has_point(p):
+		menu = false
 
 func ctx_rect() -> Rect2:
 	var v := vs()
@@ -90,6 +167,7 @@ func sk_front(id: String) -> void:
 	main._class_skills()
 
 func close_all() -> void:
+	menu = false
 	main.wp_open = false
 	main.merc_open = false
 	main.acfg_open = false
@@ -114,10 +192,18 @@ func input(ev: InputEvent) -> void:
 func _down(id: int, p: Vector2) -> void:
 	fg[id] = {"role": "ui", "o": p, "p": p, "t": 0.0}
 	var f: Dictionary = fg[id]
-	for k in TOP.size():
-		if top_btn(k).grow(3.0).has_point(p):
-			_top(k)
-			return
+	if ham().grow(4.0).has_point(p):
+		menu = not menu
+		return
+	if menu:
+		_menu_tap(p)
+		return
+	if say_btn().grow(4.0).has_point(p):
+		if main.talk.shown() and bool(main.gs.get("chatfade", true)):
+			main.talk.sleep()
+		else:
+			main.talk.wake()
+		return
 	for k in 4:
 		if (k < 2 or int(main.pots[main.POT_T[k]]) > 0) and p.distance_to(pot_c(k)) <= POT_R + 6.0:
 			main.drink_pot(main.POT_T[k])
@@ -131,6 +217,10 @@ func _down(id: int, p: Vector2) -> void:
 		if main.sc_btn(k).has_point(p):
 			sb[k][1].call()
 			return
+	if main.talk.shown() and main.talk.grip_r().has_point(p):
+		f["role"] = "grip"
+		main.talk.grip = true
+		return
 	if main.talk.hit(p):
 		f["role"] = "chat"        # なぞるとさかのぼる、すぐ離せば押す
 		return
@@ -174,6 +264,9 @@ func _down(id: int, p: Vector2) -> void:
 	if main.stick_id == -1 and (p.x < v.x * 0.42 if not main.tp_on() else (p.x < v.x * 0.34 and p.y > v.y * 0.42)):
 		f["role"] = "wait"      # なぞればスティック、すぐ離せばタップ
 		return
+	if not main.tp_on() and main.stick_id == -1 and main.talk.rect().has_point(p):
+		f["role"] = "wait"
+		return
 	if main.tp_on():
 		f["role"] = "look"       # なぞると見回す、すぐ離せばタップ
 		return
@@ -211,6 +304,8 @@ func _drag(id: int, p: Vector2) -> void:
 		"map":
 			if main.mm_drag:
 				main.mm_slide(p)
+		"grip":
+			main.talk.grip_to(p)
 		"chat":
 			main.talk.wheel(f["o"], (p.y - float(f.get("cy", f["o"].y))) / 24.0)
 			f["cy"] = p.y
@@ -252,8 +347,12 @@ func _up(id: int, p: Vector2, canceled: bool) -> void:
 		"chat":
 			if not canceled and p.distance_to(f["o"]) < 14.0:
 				main.talk.click(p)
+		"grip":
+			main.talk.grip_end()
 		"wait", "look":
-			if not canceled and float(f["t"]) < 0.35 and not f.has("mv"):
+			if not canceled and float(f["t"]) < 0.35 and not f.has("mv") and main.talk.rect().has_point(p) and main._npc_at(main.get_canvas_transform().affine_inverse() * p).is_empty() and main._pick_at(main.get_canvas_transform().affine_inverse() * p) == -1:
+				main.talk.wake()         # 消えているチャットの所を押したら、見せる
+			elif not canceled and float(f["t"]) < 0.35 and not f.has("mv"):
 				ptr = p
 				main._left_press(world(p))
 				main.hold_l = false
@@ -274,23 +373,6 @@ func _up(id: int, p: Vector2, canceled: bool) -> void:
 				if fg[o]["role"] == "pinch":
 					fg[o]["role"] = "ui"
 			pin_on = false
-
-func _top(k: int) -> void:
-	match k:
-		0:
-			main.inv_open = true
-		1:
-			main.char_open = true
-		2:
-			main._auto_cycle()
-			return
-		3:
-			main.use_portal()
-			return
-		4:
-			main.pause_open = true
-	main.moving = false
-	reset()
 
 # ---------- 狙いと技 ----------
 ## いちばん近い、壁の向こうでない敵。いなければ向いている方向
@@ -400,15 +482,6 @@ func _btn(h: Control, r: Rect2, t: String, on: bool, font: Font, fs: int = 14) -
 	h._stone(r, Color(0.3, 0.19, 0.07, 0.96) if on else Color(0.12, 0.09, 0.07, 0.92), Color(1.0, 0.72, 0.3) if on else Color(0.5, 0.38, 0.2), 2.0)
 	h.draw_string(font, Vector2(r.position.x, r.get_center().y + float(fs) * 0.36), t, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, fs, Color(1.0, 0.92, 0.74))
 
-func _bar(h: Control, r: Rect2, k: float, c: Color, t: String, font: Font) -> void:
-	h.draw_rect(r, Color(0.03, 0.02, 0.02, 0.9))
-	h.draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(k, 0.0, 1.0), r.size.y)), c)
-	h.draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(k, 0.0, 1.0), r.size.y * 0.4)), Color(1, 1, 1, 0.12))
-	h.draw_rect(r, Color(0.5, 0.38, 0.2), false, 1.5)
-	if t != "":
-		h.draw_string_outline(font, Vector2(r.position.x, r.get_center().y + 7.0), t, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 20, 5, Color(0, 0, 0, 0.9))
-		h.draw_string(font, Vector2(r.position.x, r.get_center().y + 7.0), t, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 20, Color(1, 0.96, 0.9))
-
 func _round(h: Control, c: Vector2, r: float, on: bool, edge: Color) -> void:
 	h.draw_circle(c, r + 3.0, Color(0, 0, 0, 0.45))
 	h.draw_circle(c, r, Color(0.24, 0.15, 0.07, 0.95) if on else Color(0.09, 0.065, 0.05, 0.82))
@@ -416,19 +489,41 @@ func _round(h: Control, c: Vector2, r: float, on: bool, edge: Color) -> void:
 
 ## 遊んでいる間の画面（PC版の下のパネルの代わり）
 func draw(h: Control, v: Vector2, font: Font) -> void:
-	# 左上：名前・体力・魔力・経験値
-	var L: float = main.ph.inl
-	h._stone(Rect2(8 + L, 8, 404, 112), Color(0.05, 0.04, 0.035, 0.88), Color(0.42, 0.32, 0.18), 2.0)
-	h.draw_string(font, Vector2(20 + L, 32), "%s  Lv %d" % [main.Heroes.CLASSES[main.cls]["name"], main.plvl], HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.97, 0.88, 0.66))
-	h.draw_string(font, Vector2(210 + L, 32), "%dG" % main.gold, HORIZONTAL_ALIGNMENT_RIGHT, 190, 20, Color(0.91, 0.75, 0.42))
-	_bar(h, Rect2(18 + L, 40, 384, 31), main.php / maxf(1.0, main.pmaxhp), Color(0.66, 0.09, 0.07), "%d / %d" % [mini(int(ceil(main.php)), int(main.pmaxhp)), int(main.pmaxhp)], font)
-	_bar(h, Rect2(18 + L, 74, 384, 26), main.pmp / maxf(1.0, main.pmaxmp), Color(0.12, 0.27, 0.72), "%d / %d" % [int(main.pmp), int(main.pmaxmp)], font)
-	_bar(h, Rect2(18 + L, 104, 384, 8), main.pxp / maxf(1.0, main.xp_need(main.plvl)), Color(0.82, 0.65, 0.3), "", font)
-	var pts: bool = main.stat_pts > 0 or main.skill_pts > 0
-	for k in TOP.size():
-		_btn(h, top_btn(k), TOP[k], k == 2 and main.auto_mode > 0, font, 21)
-	if pts:
-		h.draw_circle(top_btn(1).position + Vector2(88, 7), 10.0, Color(1.0, 0.82, 0.2))
+	# 左上のすみ：体力・魔力・経験値と、傭兵の体力（小さく）
+	var kk := K()
+	var r := st_rect()
+	h.draw_rect(r, Color(0.03, 0.022, 0.018, 0.62))
+	h.draw_rect(r, Color(0.42, 0.32, 0.18, 0.8), false, 1.5)
+	var fs := int(13.0 * kk)
+	_txt(h, font, r.position + Vector2(5.0, 12.5 * kk), "Lv %d" % main.plvl, fs, Color(0.97, 0.88, 0.66), 0.0, 0)
+	_txt(h, font, r.position + Vector2(0.0, 12.5 * kk), "%dG" % main.gold, fs, Color(0.91, 0.75, 0.42), r.size.x - 5.0, 2)
+	_mini(h, font, Rect2(r.position + Vector2(4, 16.0 * kk), Vector2(r.size.x - 8.0, 13.0 * kk)), main.php / maxf(1.0, main.pmaxhp), Color(0.70, 0.10, 0.08), "%d / %d" % [mini(int(ceil(main.php)), int(main.pmaxhp)), int(main.pmaxhp)], int(12.0 * kk))
+	_mini(h, font, Rect2(r.position + Vector2(4, 30.0 * kk), Vector2(r.size.x - 8.0, 8.0 * kk)), main.pmp / maxf(1.0, main.pmaxmp), Color(0.16, 0.34, 0.85), "", fs)
+	_mini(h, font, Rect2(r.position + Vector2(4, 39.5 * kk), Vector2(r.size.x - 8.0, 2.5 * kk)), main.pxp / maxf(1.0, main.xp_need(main.plvl)), Color(0.82, 0.65, 0.3), "", fs)
+	var ms := _mercs()
+	for i in ms.size():
+		var q := merc_rect(i)
+		var a: Dictionary = ms[i]
+		var dead: bool = a["dead"]
+		h.draw_rect(q, Color(0.03, 0.022, 0.018, 0.55))
+		_txt(h, font, q.position + Vector2(5.0, 13.0 * kk), String(a["name"]), int(12.0 * kk), Color(0.6, 0.5, 0.46) if dead else Color(0.93, 0.87, 0.74), 84.0 * kk, 0)
+		_mini(h, font, Rect2(q.position + Vector2(90.0 * kk, 4.0 * kk), Vector2(q.size.x - 94.0 * kk, 10.0 * kk)), 0.0 if dead else float(a["hp"]) / maxf(1.0, float(a["max"])), Color(0.24, 0.58, 0.24), "復帰まち" if dead else "", int(10.0 * kk))
+	# 三本線と、ふきだし
+	var hb := ham()
+	_btn(h, hb, "", menu, font)
+	for i in 3:
+		h.draw_rect(Rect2(hb.position + Vector2(14, 13 + i * 10), Vector2(28, 4)), Color(0.97, 0.87, 0.62))
+	if main.stat_pts > 0 or main.skill_pts > 0:
+		h.draw_circle(hb.position + Vector2(50, 7), 7.0, Color(1.0, 0.82, 0.2))
+	var sb := say_btn()
+	_btn(h, sb, "", main.talk.shown(), font)
+	var sc0 := Color(0.97, 0.87, 0.62)
+	h.draw_rect(Rect2(sb.position + Vector2(13, 11), Vector2(30, 19)), sc0)
+	h.draw_colored_polygon(PackedVector2Array([sb.position + Vector2(18, 29), sb.position + Vector2(28, 29), sb.position + Vector2(18, 38)]), sc0)
+	for i in 3:
+		h.draw_circle(sb.position + Vector2(21 + i * 7, 20.5), 2.0, Color(0.15, 0.1, 0.06))
+	if main.talk.news():
+		h.draw_circle(sb.position + Vector2(50, 7), 7.0, Color(1.0, 0.35, 0.25))
 	if main._ui_blocks():
 		return
 	# スティック
@@ -502,6 +597,29 @@ func draw(h: Control, v: Vector2, font: Font) -> void:
 		for l in [["左側をなぞる：移動", Vector2(20 + main.ph.inl, v.y - 236.0), 260.0], ["ほかの場所をなぞる：向きを変える" if main.tp_on() else "地面や敵をタップ：歩く・攻撃", Vector2(v.x * 0.5 - 200.0, v.y - 262.0), 400.0], ["技ボタンは引っぱると狙える", Vector2(v.x - 420.0, v.y - 440.0), 400.0]]:
 			h.draw_string_outline(font, l[1], l[0], HORIZONTAL_ALIGNMENT_CENTER, l[2], 21, 6, Color(0, 0, 0, 0.85 * al))
 			h.draw_string(font, l[1], l[0], HORIZONTAL_ALIGNMENT_CENTER, l[2], 21, Color(1.0, 0.9, 0.62, al))
+
+## ほかの物より手前に描く：開いたメニュー
+func draw_menu(h: Control, font: Font) -> void:
+	if not menu or main._ui_blocks():
+		return
+	var r := menu_rect()
+	main.skin.panel(h, r, Color(0.07, 0.05, 0.04, 0.97), Color(0.52, 0.4, 0.22), true)
+	var l := menu_list()
+	for i in l.size():
+		_btn(h, menu_btn(i), l[i][0], i == 3 and main.auto_mode > 0, font, 21)
+	h._stone(menu_x(), Color(0.42, 0.1, 0.07, 0.97), Color(0.8, 0.6, 0.32), 2.0)
+	h.draw_string(font, Vector2(menu_x().position.x, menu_x().get_center().y + 8.0), "✕ 閉じる", HORIZONTAL_ALIGNMENT_CENTER, menu_x().size.x, 23, Color(1.0, 0.92, 0.74))
+
+func _txt(h: Control, font: Font, p: Vector2, t: String, fs: int, c: Color, w: float, al: int) -> void:
+	h.draw_string_outline(font, p, t, al as HorizontalAlignment, w if w > 0.0 else -1.0, fs, 4, Color(0, 0, 0, 0.9))
+	h.draw_string(font, p, t, al as HorizontalAlignment, w if w > 0.0 else -1.0, fs, c)
+
+func _mini(h: Control, font: Font, r: Rect2, k: float, c: Color, t: String, fs: int) -> void:
+	h.draw_rect(r, Color(0.02, 0.014, 0.012, 0.9))
+	h.draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(k, 0.0, 1.0), r.size.y)), c)
+	h.draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(k, 0.0, 1.0), r.size.y * 0.4)), Color(1, 1, 1, 0.14))
+	if t != "":
+		_txt(h, font, Vector2(r.position.x, r.get_center().y + float(fs) * 0.36), t, fs, Color(1, 0.96, 0.9), r.size.x, 1)
 
 func _cool(h: Control, c: Vector2, r: float, slot: int) -> void:
 	if main.cds[slot] > 0.0:

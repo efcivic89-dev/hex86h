@@ -120,6 +120,8 @@ func close() -> void:
 # ---------- 指 ----------
 func input(ev: InputEvent) -> void:
 	if ev is InputEventScreenTouch:
+		if ev.pressed and main.wu != null and main.wu.editing():
+			main.wu.unfocus()          # 文字の欄の外を押したら、キーボードをしまう（欄の上なら、離したときにまた出る）
 		if ev.pressed and fid == -1:
 			fid = ev.index
 			f0 = ev.position
@@ -301,6 +303,8 @@ func _s_title() -> void:
 	var sv: Dictionary = main.title_sv
 	var bw := minf(540.0, W * 0.46)
 	var x := W * 0.5 + (W * 0.5 - bw) * 0.5
+	if Time.get_ticks_msec() - int(main.back_ms) < 3000:
+		T("もう一度「戻る」で、ゲームを終わります", 0, H - 40.0, tw, 24, Color(1.0, 0.85, 0.5), 1)
 	hit(0, H * 0.2, tw, H * 0.32, func(): main.ura_tap())
 	if main.ura_n >= 3:
 		T("あと%d回…" % (7 - main.ura_n), 0, H * 0.34 + 180.0, tw, 24, Color(0.9, 0.3, 0.25), 1)
@@ -501,7 +505,7 @@ func detail(it, acts: Array, note: String) -> void:
 		ML(note, x + 24.0, TOP + 34.0, DW - 48.0, 24, DIM)
 		return
 	var bot := H - 16.0 - float(acts.size()) * 72.0
-	var ls: Array = main.Items.lines(it)
+	var ls: Array = main.Items.lines(it).map(func(q): return main.kt(String(q)))
 	var pk := String(pick.get("k", ""))
 	var gt: String = main.gain_text(it) if not (pk in ["eq", "me", "mb", "trm"]) else ""
 	if gt != "":

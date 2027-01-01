@@ -21,8 +21,17 @@ var dm := {}                 # 直接の相手 {u, n}
 var mute := {}
 var unread := {}
 var scr := 0.0               # さかのぼっている行数
-var small := false
-var wide := false
+var small := false           # 新しい発言があっても、自動では出さない
+var sz := {"t": Vector2(380, 210), "p": Vector2(392, 212)}      # 窓の広さ（タブレット・PC）
+var act := 0.0               # 窓ぜんたいを見せておく残り秒（0なら、新しい発言だけが浮かんで消える）
+var grip := false            # 角をつまんで広さを変えている
+var hov_t := 0.0
+var draft := ""              # 書きかけの文
+var kb_up := false
+const ACT := 9.0             # 触ってから消えはじめるまで
+const FADE := 3.0
+const LIFE := 7.0            # 新しい発言が、はっきり見えている秒
+const LFADE := 6.0           # そのあと、だんだん透けて消えるまで
 var lines: Array = []        # 今描いている行 [枠, 項目]
 var big_q: Array = []        # 豪華な窓の順番待ち
 var big := {}
@@ -47,6 +56,7 @@ func setup(main) -> void:
 	cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(cv)
 	cv.draw.connect(_draw_big)
+	cv.draw.connect(_draw_type)
 	ed = LineEdit.new()
 	ed.visible = false
 	ed.max_length = 100
@@ -66,18 +76,38 @@ func setup(main) -> void:
 	var cf := ConfigFile.new()
 	if cf.load("user://chat.cfg") == OK:
 		mute = cf.get_value("c", "mute", {})
-		small = bool(cf.get_value("c", "small", false))
-		wide = bool(cf.get_value("c", "wide", false))
+		small = bool(cf.get_value("c", "quiet", false))
+		for k in sz:
+			var v = cf.get_value("c", "sz_" + k, sz[k])
+			if v is Vector2:
+				sz[k] = v
 
 func _keep() -> void:
 	var cf := ConfigFile.new()
 	cf.set_value("c", "mute", mute)
-	cf.set_value("c", "small", small)
-	cf.set_value("c", "wide", wide)
+	cf.set_value("c", "quiet", small)
+	for k in sz:
+		cf.set_value("c", "sz_" + k, sz[k])
 	cf.save("user://chat.cfg")
 
 func typing() -> bool:
 	return ed != null and ed.visible
+
+## 窓を見せる・しまう
+func wake() -> void:
+	act = ACT + FADE
+func sleep() -> void:
+	act = 0.0
+	scr = 0.0
+## 窓ぜんたいの濃さ
+func alpha() -> float:
+	return 1.0 if not bool(m.gs.get("chatfade", true)) else clampf(act / FADE, 0.0, 1.0)
+func shown() -> bool:
+	return alpha() > 0.08
+## 1つの発言の濃さ。新しいものほど濃い
+func _age_a(e: Dictionary) -> float:
+	var s := float(Time.get_ticks_msec() - int(e["ms"])) / 1000.0
+	return 0.0 if small else clampf(1.0 - (s - LIFE) / LFADE, 0.0, 1.0)
 
 # ================================================= 書きこむ
 ## 文から、知らせの種類を見分ける
@@ -97,6 +127,7 @@ func classify(t: String) -> String:
 func sys(t: String, k: String = "") -> void:
 	if t.strip_edges() == "":
 		return
+	t = m.kt(t)
 	var now := Time.get_ticks_msec()
 	for i in range(log.size() - 1, maxi(-1, log.size() - 5), -1):
 		if log[i]["c"] == "sys" and log[i]["t"] == t and now - int(log[i]["ms"]) < 4000:
@@ -131,6 +162,17 @@ func _push(e: Dictionary) -> void:
 func _shows(e: Dictionary) -> bool:
 	return tab == "all" or e["c"] == tab
 
+## しまっている間に、人からの発言が届いたか
+var seen_ms := 0
+func news() -> bool:
+	if shown():
+		seen_ms = Time.get_ticks_msec()
+		return false
+	for i in range(log.size() - 1, maxi(-1, log.size() - 30), -1):
+		if log[i]["c"] != "sys" and not bool(log[i].get("me", false)):
+			return int(log[i]["ms"]) > seen_ms
+	return false
+
 # ================================================= 送る
 func _room() -> bool:
 	return m.net != null and m.net.rid != "" and m.net.joined
@@ -139,25 +181,105 @@ func _in() -> bool:
 	return m.cloud != null and m.cloud.logged_in()
 
 func open_input() -> void:
-	if small:
-		small = false
+	wake()
+	kb_up = false
 	if tab in ["w", "pt", "g", "dm"]:
 		send = tab
 	elif not _room() and send in ["pt", "g"]:
 		send = "w"
 	ed.visible = true
-	ed.text = ""
+	ed.text = draft
+	ed.placeholder_text = "ここに書いて「送る」を押す" if m.tab_on() else "ここに書いて Enter で送る"
+	if m.tab_on():
+		m.tch.reset()
+		m.tch.menu = false
 	_fit()
 	ed.grab_focus()
+	ed.caret_column = ed.text.length()
 	m.hold_l = false
 	m.hold_r = false
 	m.moving = m.moving and m.auto_mode > 0
 
 func close_input() -> void:
+	if not typing():
+		return
+	draft = ed.text
 	ed.release_focus()
 	ed.visible = false
+	DisplayServer.virtual_keyboard_hide()
+
+# ---- タブレットの書きこみ画面：送り先・送る・閉じる
+func _tp_r() -> Rect2:
+	var v := cv.get_viewport_rect().size
+	var w := minf(880.0, v.x - m.ph.inl - m.ph.inr - 24.0)
+	return Rect2(m.ph.inl + (v.x - m.ph.inl - m.ph.inr - w) * 0.5, 6.0, w, 136.0)
+func _tp_to(i: int) -> Rect2:
+	var r := _tp_r()
+	return Rect2(r.position.x + 12.0 + float(i) * 142.0, r.position.y + 10.0, 134.0, 50.0)
+func _tp_x() -> Rect2:
+	var r := _tp_r()
+	return Rect2(r.end.x - 152.0, r.position.y + 10.0, 140.0, 50.0)
+func _tp_ok() -> Rect2:
+	var r := _tp_r()
+	return Rect2(r.end.x - 152.0, r.position.y + 70.0, 140.0, 56.0)
+
+## 書いている間の指。欄の外を押したら閉じる
+func type_touch(ev: InputEvent) -> void:
+	if not (ev is InputEventScreenTouch) or not ev.pressed:
+		return
+	var p: Vector2 = ev.position
+	for i in 4:
+		if _tp_to(i).grow(3.0).has_point(p):
+			send = ["w", "pt", "g", "dm"][i]
+			if tab != "all" and tab != "sys":
+				tab = send
+			return
+	if _tp_ok().grow(4.0).has_point(p):
+		_submit(ed.text)
+	elif ed.get_rect().grow(4.0).has_point(p):
+		_rekey()
+	elif _tp_x().grow(4.0).has_point(p) or not _tp_r().has_point(p):
+		close_input()
+
+## 一度しまったキーボードを、もう一度出す
+func _rekey() -> void:
+	ed.release_focus()
+	ed.grab_focus()
+	kb_up = false
+
+func _draw_type() -> void:
+	if not typing() or not m.tab_on():
+		return
+	var f := ThemeDB.fallback_font
+	var v := cv.get_viewport_rect().size
+	cv.draw_rect(Rect2(Vector2.ZERO, v), Color(0, 0, 0, 0.45))
+	var r := _tp_r()
+	cv.draw_rect(r, Color(0.05, 0.035, 0.028, 0.98))
+	cv.draw_rect(r, Color(0.62, 0.46, 0.24), false, 2.0)
+	for i in 4:
+		var k: String = ["w", "pt", "g", "dm"][i]
+		var q := _tp_to(i)
+		var c: Color = CC[k]
+		var on := send == k
+		cv.draw_rect(q, Color(c.r * 0.34, c.g * 0.34, c.b * 0.34) if on else Color(0.11, 0.085, 0.065))
+		cv.draw_rect(q, c if on else Color(0.38, 0.3, 0.18), false, 3.0 if on else 1.5)
+		_tx(cv, f, q.position + Vector2(maxf(4.0, (q.size.x - f.get_string_size(TAGN[k], HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x) * 0.5), 33.0), TAGN[k], 22, c if on else Color(0.74, 0.68, 0.56), q.size.x - 6.0)
+	for b in [[_tp_x(), "✕ 閉じる", Color(0.42, 0.10, 0.07)], [_tp_ok(), "送る", Color(0.16, 0.34, 0.13)]]:
+		cv.draw_rect(b[0], b[2])
+		cv.draw_rect(b[0], Color(0.8, 0.62, 0.32), false, 2.0)
+		cv.draw_string(f, Vector2(b[0].position.x, b[0].get_center().y + 9.0), b[1], HORIZONTAL_ALIGNMENT_CENTER, b[0].size.x, 25, Color(1.0, 0.94, 0.8))
+	var hint := "送り先：ワールド（遊んでいる全員）"
+	match send:
+		"pt": hint = "送り先：PT（同じ部屋の仲間）"
+		"g": hint = "送り先：一般（近くにいる人）"
+		"dm": hint = ("送り先：%s さんだけ" % dm["n"]) if not dm.is_empty() else "送り先の人が、まだ決まっていません（会話の名前を押すと選べます）"
+	cv.draw_rect(Rect2(r.position.x, r.end.y, r.size.x, 40.0), Color(0.03, 0.022, 0.018, 0.92))
+	_tx(cv, f, Vector2(r.position.x + 12.0, r.end.y + 28.0), hint + "　　外側を押すと閉じます", 20, Color(0.95, 0.88, 0.7), r.size.x - 20.0)
 
 func _ed_in(ev: InputEvent) -> void:
+	if ev is InputEventScreenTouch and ev.pressed:
+		_rekey.call_deferred()
+		return
 	if ev is InputEventKey and ev.pressed:
 		if ev.keycode == KEY_ESCAPE:
 			close_input()
@@ -177,6 +299,8 @@ func cycle() -> void:
 func _submit(t0: String) -> void:
 	var t := t0.strip_edges().left(100)
 	close_input()
+	draft = ""
+	wake()
 	if t == "":
 		return
 	if not _in():
@@ -328,10 +452,24 @@ func _process(dt: float) -> void:
 		return
 	_net(minf(dt, 0.25))
 	if typing():
-		if m.title_open or (m.story != null and m.story.visible) or (m.cloud != null and m.cloud.is_open()):
+		act = maxf(act, ACT)
+		# 画面のキーボードだけ先にしまわれたら、何も書いていないときは欄も閉じる
+		var kb := DisplayServer.virtual_keyboard_get_height() > 0
+		var gone := kb_up and not kb and ed.text == ""
+		kb_up = kb_up or kb
+		if gone or m.title_open or m._ui_blocks() or m.coach_t >= 0.0 or (m.cloud != null and m.cloud.is_open()):
 			close_input()
 		else:
 			_fit()
+	elif grip:
+		act = maxf(act, ACT)
+	else:
+		act = maxf(0.0, act - dt)
+		if not m.tab_on() and m.hover_pos.x > -900.0 and not m._ui_blocks():
+			# PC：窓の所でマウスを止めると、全体が見える
+			hov_t = hov_t + dt if rect().has_point(m.hover_pos) and not m.hold_l and not m._panel_at(m.hover_pos) else 0.0
+			if hov_t > 0.5 or (hov_t > 0.0 and act > 0.0):
+				act = maxf(act, FADE + 1.0)
 	if m.title_open:
 		big_q.clear()
 		big = {}
@@ -352,24 +490,50 @@ func _process(dt: float) -> void:
 func rect() -> Rect2:
 	var vs := cv.get_viewport_rect().size
 	if m.tab_on():
-		var h := 34.0 if small else (250.0 if wide else 176.0)
-		return Rect2(14.0 + m.ph.inl, 198.0, 474.0, h)
-	var w := 470.0 if wide else 392.0
-	var hh := 26.0 if small else (330.0 if wide else 212.0)
+		var y0: float = m.tch.chat_y()
+		var z: Vector2 = sz["t"]
+		return Rect2(10.0 + m.ph.inl, y0, clampf(z.x, 290.0, maxf(290.0, vs.x * 0.62)), clampf(z.y, 120.0, maxf(120.0, vs.y - 30.0 - y0)))
 	var y1 := vs.y - 202.0
-	hh = minf(hh, maxf(26.0, y1 - m.menu_panel().end.y - 20.0) if m.menu_open else y1 - 90.0)
-	return Rect2(12.0, y1 - hh, w, hh)
+	var z2: Vector2 = sz["p"]
+	var mx := maxf(26.0, y1 - m.menu_panel().end.y - 20.0) if m.menu_open else y1 - 90.0
+	var hh := minf(clampf(z2.y, 90.0, 900.0), mx)
+	return Rect2(12.0, y1 - hh, clampf(z2.x, 300.0, maxf(300.0, vs.x * 0.6)), hh)
+
+## 広さを変えるつまみ（タブレットは右下、PCは右上の角）
+func grip_r() -> Rect2:
+	var r := rect()
+	if m.tab_on():
+		return Rect2(r.end - Vector2(22, 22), Vector2(52, 52))
+	return Rect2(r.end.x - 8.0, r.position.y - 12.0, 24.0, 24.0)
+
+func grip_to(p: Vector2) -> void:
+	var r := rect()
+	if m.tab_on():
+		sz["t"] = Vector2(clampf(p.x - r.position.x, 290.0, 1400.0), clampf(p.y - r.position.y, 120.0, 1000.0))
+	else:
+		sz["p"] = Vector2(clampf(p.x - r.position.x, 300.0, 1400.0), clampf(r.end.y - p.y, 90.0, 900.0))
+
+func grip_end() -> void:
+	if grip:
+		grip = false
+		# 画面より大きくつまんだ分は、覚えない
+		sz["t" if m.tab_on() else "p"] = rect().size
+		_keep()
 
 func hit(p: Vector2) -> bool:
-	return not m.title_open and (rect().has_point(p) or (typing() and ed.get_rect().has_point(p)))
+	return not m.title_open and ((shown() and (rect().has_point(p) or grip_r().has_point(p))) or (typing() and ed.get_rect().has_point(p)))
 
 func _hh() -> float:
 	return 34.0 if m.tab_on() else 26.0
 
+const TW := [3.4, 4.4, 4.4, 2.4, 2.6, 2.6]      # 見出しの文字数に合わせた幅
 func _tab_r(i: int) -> Rect2:
 	var r := rect()
-	var w := (r.size.x - 3.0 * _hh()) / 6.0
-	return Rect2(r.position.x + float(i) * w, r.position.y, w, _hh())
+	var u := (r.size.x - 3.0 * _hh()) / 19.8
+	var x := r.position.x
+	for k in i:
+		x += float(TW[k]) * u
+	return Rect2(x, r.position.y, float(TW[i]) * u, _hh())
 
 func _btn_r(i: int) -> Rect2:       # 0=濃さ 1=大きさ 2=たたむ
 	var r := rect()
@@ -388,9 +552,10 @@ func _fit() -> void:
 	ed.position = r.position + Vector2(w, -4.0)
 	ed.size = Vector2(maxf(r.size.x - w, 200.0), r.size.y + 6.0)
 	if t:
-		# 画面のキーボードに隠れないよう、上へ逃がす
-		ed.position = Vector2(cv.get_viewport_rect().size.x * 0.22, 64.0)
-		ed.size = Vector2(cv.get_viewport_rect().size.x * 0.56, 52.0)
+		# 画面のキーボードに隠れないよう、いちばん上に置く
+		var q := _tp_r()
+		ed.position = q.position + Vector2(12.0, 70.0)
+		ed.size = Vector2(q.size.x - 176.0, 56.0)
 		ed.add_theme_font_size_override("font_size", 24)
 
 func _tab(k: String) -> void:
@@ -408,7 +573,9 @@ func click(p: Vector2) -> bool:
 		if typing():
 			close_input()
 		return false
-	if m.tab_on() and typing() and ed.get_rect().has_point(p):
+	wake()
+	if grip_r().has_point(p):
+		grip = true
 		return true
 	for i in 3:
 		if _btn_r(i).has_point(p):
@@ -417,21 +584,17 @@ func click(p: Vector2) -> bool:
 				m.gs["chatop"] = 0.1 if a > 1.0 else snappedf(a, 0.1)
 				m._gs_save()
 			elif i == 1:
-				wide = not wide
-				small = false
-				_keep()
-			else:
 				small = not small
 				_keep()
+				m.say("新しい知らせを、自動で表示%s" % ("しない" if small else "する"))
+			else:
+				close_input()
+				sleep()
 			return true
 	for i in 6:
 		if _tab_r(i).has_point(p):
 			_tab(TABS[i][0])
-			if small:
-				small = false
 			return true
-	if small:
-		return true
 	var ir := _in_r()
 	if ir.has_point(p):
 		if p.x < ir.position.x + 78.0 * (1.23 if m.tab_on() else 1.0):
@@ -457,8 +620,9 @@ func click(p: Vector2) -> bool:
 	return true
 
 func wheel(p: Vector2, d: float) -> bool:
-	if small or not hit(p):
+	if not hit(p):
 		return false
+	wake()
 	scr = maxf(0.0, scr + d)
 	return true
 
@@ -466,53 +630,58 @@ func wheel(p: Vector2, d: float) -> bool:
 func draw(h: Control, vs: Vector2, f: Font) -> void:
 	var r := rect()
 	var t: bool = m.tab_on()
-	var op: float = clampf(float(m.gs.get("chatop", 0.5)), 0.0, 1.0)
+	var ga := alpha()
+	var on_w := shown()
+	var op: float = clampf(float(m.gs.get("chatop", 0.5)), 0.0, 1.0) * ga
 	var fs := 17 if t else 13
 	var hh := _hh()
 	hv = m.hover_pos
-	h.draw_rect(r, Color(0.02, 0.016, 0.014, op))
-	h.draw_rect(Rect2(r.position, Vector2(r.size.x, hh)), Color(0.09, 0.065, 0.045, minf(1.0, op + 0.25)))
-	for i in 6:
-		var q := _tab_r(i)
-		var k: String = TABS[i][0]
-		var on := tab == k
-		if on:
-			h.draw_rect(q, Color(0.36, 0.23, 0.09, 0.92))
-			h.draw_rect(Rect2(q.position.x, q.end.y - 2.0, q.size.x, 2.0), Color(1.0, 0.80, 0.42))
-		elif q.has_point(hv):
-			h.draw_rect(q, Color(0.24, 0.16, 0.08, 0.8))
-		h.draw_string_outline(f, Vector2(q.position.x, q.get_center().y + float(fs) * 0.36), TABS[i][1], HORIZONTAL_ALIGNMENT_CENTER, q.size.x, fs - (2 if TABS[i][1].length() > 3 else 0), 3, Color(0, 0, 0, 0.8))
-		h.draw_string(f, Vector2(q.position.x, q.get_center().y + float(fs) * 0.36), TABS[i][1], HORIZONTAL_ALIGNMENT_CENTER, q.size.x, fs - (2 if TABS[i][1].length() > 3 else 0), Color(1.0, 0.92, 0.72) if on else Color(0.74, 0.68, 0.56))
-		if unread.has(k) and not on:
-			h.draw_circle(Vector2(q.end.x - 6.0, q.position.y + 6.0), 3.5, Color(1.0, 0.35, 0.25))
-	for i in 3:
-		var b := _btn_r(i)
-		var c := b.get_center()
-		var cc := Color(1.0, 0.9, 0.65) if b.has_point(hv) else Color(0.78, 0.66, 0.44)
-		var u := hh * 0.22
-		if i == 0:          # 半分ぬった丸＝濃さ
-			h.draw_arc(c, u * 1.2, 0.0, TAU, 20, cc, 1.6, true)
-			var pts := PackedVector2Array()
-			for a in 11:
-				pts.append(c + Vector2.from_angle(PI * 0.5 + PI * float(a) / 10.0) * u * 1.2)
-			h.draw_colored_polygon(pts, cc)
-		elif i == 1:        # 四角＝大きさ
-			h.draw_rect(Rect2(c - Vector2(u, u) * (0.8 if wide else 1.2), Vector2(u, u) * (1.6 if wide else 2.4)), cc, false, 1.8)
-		else:               # 線＝たたむ・ひらく
-			h.draw_line(c - Vector2(u * 1.2, 0), c + Vector2(u * 1.2, 0), cc, 2.0)
-			if small:
-				h.draw_line(c - Vector2(0, u * 1.2), c + Vector2(0, u * 1.2), cc, 2.0)
-	m.skin.rim(h, r, 17.0 if t else 15.0, minf(1.0, 0.5 + op))
+	if on_w:
+		h.draw_rect(r, Color(0.02, 0.016, 0.014, op))
+		h.draw_rect(Rect2(r.position, Vector2(r.size.x, hh)), Color(0.09, 0.065, 0.045, minf(1.0, op + 0.25) * ga))
+		var tfs := mini(fs, int((r.size.x - 3.0 * hh) / 19.8))
+		for i in 6:
+			var q := _tab_r(i)
+			var k: String = TABS[i][0]
+			var on := tab == k
+			if on:
+				h.draw_rect(q, Color(0.36, 0.23, 0.09, 0.92 * ga))
+				h.draw_rect(Rect2(q.position.x, q.end.y - 2.0, q.size.x, 2.0), Color(1.0, 0.80, 0.42, ga))
+			elif q.has_point(hv):
+				h.draw_rect(q, Color(0.24, 0.16, 0.08, 0.8 * ga))
+			h.draw_string_outline(f, Vector2(q.position.x, q.get_center().y + float(tfs) * 0.36), TABS[i][1], HORIZONTAL_ALIGNMENT_CENTER, q.size.x, tfs, 3, Color(0, 0, 0, 0.8 * ga))
+			h.draw_string(f, Vector2(q.position.x, q.get_center().y + float(tfs) * 0.36), TABS[i][1], HORIZONTAL_ALIGNMENT_CENTER, q.size.x, tfs, Color(1.0, 0.92, 0.72, ga) if on else Color(0.74, 0.68, 0.56, ga))
+			if unread.has(k) and not on:
+				h.draw_circle(Vector2(q.end.x - 6.0, q.position.y + 6.0), 3.5, Color(1.0, 0.35, 0.25, ga))
+		for i in 3:
+			var b := _btn_r(i)
+			var c := b.get_center()
+			var cc := Color(1.0, 0.9, 0.65, ga) if b.has_point(hv) else Color(0.78, 0.66, 0.44, ga)
+			var u := hh * 0.22
+			if i == 0:          # 半分ぬった丸＝濃さ
+				h.draw_arc(c, u * 1.2, 0.0, TAU, 20, cc, 1.6, true)
+				var pts := PackedVector2Array()
+				for a in 11:
+					pts.append(c + Vector2.from_angle(PI * 0.5 + PI * float(a) / 10.0) * u * 1.2)
+				h.draw_colored_polygon(pts, cc)
+			elif i == 1:        # 目の形＝新しい知らせを自動で出すか
+				h.draw_arc(c + Vector2(0, u * 0.9), u * 1.7, PI * 1.2, PI * 1.8, 12, cc, 1.8, true)
+				h.draw_arc(c - Vector2(0, u * 0.9), u * 1.7, PI * 0.2, PI * 0.8, 12, cc, 1.8, true)
+				h.draw_circle(c, u * 0.5, cc)
+				if small:
+					h.draw_line(c + Vector2(-u, u) * 1.2, c + Vector2(u, -u) * 1.2, Color(1.0, 0.4, 0.3, ga), 2.4, true)
+			else:               # ×＝しまう
+				h.draw_line(c - Vector2(u, u), c + Vector2(u, u), cc, 2.2, true)
+				h.draw_line(c + Vector2(-u, u), c + Vector2(u, -u), cc, 2.2, true)
+		m.skin.rim(h, r, 17.0 if t else 15.0, minf(1.0, 0.5 + op) * ga)
 	lines.clear()
-	if small:
-		return
 	# 進行中のできごと：どの項目を見ていても、いちばん上に出しておく
 	var y0 := r.position.y + hh + 3.0
 	var pins: Array = m.evc.pins()
 	for p in pins:
 		var ph := float(fs) * 2.0 + 13.0
 		var col: Color = KD["luck"][1] if p["good"] else KD["danger"][1]
-		h.draw_rect(Rect2(r.position.x + 3.0, y0, r.size.x - 6.0, ph), Color(col.r * 0.20, col.g * 0.12, col.b * 0.10, maxf(0.62, op)))
+		h.draw_rect(Rect2(r.position.x + 3.0, y0, r.size.x - 6.0, ph), Color(col.r * 0.20, col.g * 0.12, col.b * 0.10, maxf(0.55, op)))
 		h.draw_rect(Rect2(r.position.x + 3.0, y0, 4.0, ph), col)
 		_tx(h, f, Vector2(r.position.x + 13.0, y0 + float(fs) + 1.0), "%s%s" % [p["t"], ""], fs + 1, col, r.size.x - 24.0)
 		_tx(h, f, Vector2(r.position.x + 13.0, y0 + float(fs) * 2.0 + 5.0), p["how"], fs, Color(1.0, 0.96, 0.88), r.size.x - 24.0)
@@ -520,6 +689,8 @@ func draw(h: Control, vs: Vector2, f: Font) -> void:
 			h.draw_rect(Rect2(r.position.x + 7.0, y0 + ph - 3.0, (r.size.x - 10.0) * float(p["k"]), 3.0), col)
 		y0 += ph + 3.0
 	var ir := _in_r()
+	if not on_w:
+		scr = 0.0
 	var y := ir.position.y - 5.0
 	var lh := float(fs) + 5.0
 	var skip := int(scr)
@@ -533,6 +704,9 @@ func draw(h: Control, vs: Vector2, f: Font) -> void:
 		tot += 1
 		if tot <= skip:
 			continue
+		var la := maxf(ga, _age_a(e))
+		if la < 0.03:
+			break            # ここから先は、もっと古い
 		var pre := ""
 		var pc := Color.WHITE
 		var bc := Color.WHITE
@@ -550,8 +724,12 @@ func draw(h: Control, vs: Vector2, f: Font) -> void:
 		var hgt := lh * float(wr.size())
 		if y - hgt < y0 - 2.0:
 			break
+		pc.a = la
+		bc.a = la
 		var box := Rect2(r.position.x + 2.0, y - hgt, r.size.x - 4.0, hgt)
-		if e["c"] != "sys" and box.has_point(hv):
+		if ga < 1.0:
+			h.draw_rect(box, Color(0.02, 0.016, 0.014, 0.42 * la * (1.0 - ga)))
+		if on_w and e["c"] != "sys" and box.has_point(hv):
 			h.draw_rect(box, Color(1, 1, 1, 0.08))
 		lines.append([box, e])
 		var fresh := clampf(1.0 - float(Time.get_ticks_msec() - int(e["ms"])) / 1200.0, 0.0, 1.0)
@@ -566,25 +744,40 @@ func draw(h: Control, vs: Vector2, f: Font) -> void:
 			_tx(h, f, Vector2(r.end.x - 84.0, y - 4.0), "非表示にする", fs - 1, Color(1.0, 0.6, 0.5), 80.0)
 		y -= hgt + 1.0
 		n += 1
+	if not on_w:
+		return
 	if n == 0 and pins.is_empty():
 		var g: String = {"w": "ワールド：遊んでいる全員に届きます", "pt": "PT：同じ部屋の仲間に届きます", "g": "一般：同じ部屋の、近くにいる人に届きます", "dm": "直接：名前を押すと、その人だけと話せます"}.get(tab, "")
 		if g != "" and not _in():
 			g = "ログインすると、ほかの人と話せます"
-		_tx(h, f, Vector2(r.position.x + 9.0, y0 + float(fs) + 6.0), g, fs, Color(0.72, 0.68, 0.60), w)
+		_tx(h, f, Vector2(r.position.x + 9.0, y0 + float(fs) + 6.0), g, fs, Color(0.72, 0.68, 0.60, ga), w)
 	if skip > 0:
 		scr = minf(scr, float(maxi(0, tot - 1)))
-		_tx(h, f, Vector2(r.end.x - 118.0, ir.position.y - 6.0), "▼ 新しい知らせへ", fs - 1, Color(1.0, 0.82, 0.45), 114.0)
+		_tx(h, f, Vector2(r.end.x - 118.0, ir.position.y - 6.0), "▼ 新しい知らせへ", fs - 1, Color(1.0, 0.82, 0.45, ga), 114.0)
 	# 入力の欄
-	h.draw_rect(ir, Color(0.05, 0.04, 0.03, minf(1.0, op + 0.2)))
+	h.draw_rect(ir, Color(0.05, 0.04, 0.03, minf(1.0, op + 0.2) * ga))
 	var sw := 96.0 if t else 78.0
 	var sc: Color = CC[send]
-	h.draw_rect(Rect2(ir.position, Vector2(sw - 3.0, ir.size.y)), Color(sc.r * 0.28, sc.g * 0.28, sc.b * 0.28, 0.92))
+	h.draw_rect(Rect2(ir.position, Vector2(sw - 3.0, ir.size.y)), Color(sc.r * 0.28, sc.g * 0.28, sc.b * 0.28, 0.92 * ga))
+	sc.a = ga
 	h.draw_string(f, Vector2(ir.position.x, ir.get_center().y + float(fs) * 0.36), TAGN[send], HORIZONTAL_ALIGNMENT_CENTER, sw - 3.0, fs, sc)
 	if not typing() or t:
 		var hint := "押すと書けます" if t else "Enter で書く（Tab で送り先を変更）"
 		if send == "dm":
 			hint = ("→ %s さんへ" % dm["n"]) if not dm.is_empty() else "名前を押して相手を選ぶ"
-		_tx(h, f, Vector2(ir.position.x + sw + 5.0, ir.get_center().y + float(fs) * 0.36), hint, fs, Color(0.66, 0.60, 0.50), ir.size.x - sw - 10.0)
+		_tx(h, f, Vector2(ir.position.x + sw + 5.0, ir.get_center().y + float(fs) * 0.36), hint, fs, Color(0.66, 0.60, 0.50, ga), ir.size.x - sw - 10.0)
+	# 角のつまみ
+	var gr := grip_r()
+	var gc := Color(1.0, 0.85, 0.5, ga) if grip or gr.has_point(hv) else Color(0.85, 0.68, 0.38, ga)
+	if t:
+		var e0 := r.end + Vector2(8, 8)
+		h.draw_colored_polygon(PackedVector2Array([e0, e0 - Vector2(34, 0), e0 - Vector2(0, 34)]), Color(0.10, 0.07, 0.05, 0.95 * ga))
+		for q in 3:
+			h.draw_line(e0 - Vector2(8.0 + 11.0 * q, 2), e0 - Vector2(2, 8.0 + 11.0 * q), gc, 2.6, true)
+	else:
+		var e1 := Vector2(r.end.x + 3.0, r.position.y - 3.0)
+		for q in 2:
+			h.draw_line(e1 + Vector2(-5.0 - 6.0 * q, 0), e1 + Vector2(0, 5.0 + 6.0 * q), gc, 2.0, true)
 
 func _tx(h: Control, f: Font, p: Vector2, t: String, fs: int, c: Color, w: float, ol: bool = true) -> void:
 	var z := fs
@@ -654,7 +847,7 @@ func _draw_big() -> void:
 	var k := w / 1360.0
 	var o := Vector2((vs.x - w) * 0.5, 100.0 - 24.0 * (1.0 - op))
 	if m.tab_on():         # タブレットは、左の状態と右の地図のあいだに出して、ボタンを隠さない
-		var l0: float = 505.0 + m.ph.inl
+		var l0: float = 400.0 + m.ph.inl
 		var r0: float = vs.x - 252.0 - m.ph.inr
 		w = clampf(r0 - l0, 420.0, 700.0)
 		k = w / 1360.0

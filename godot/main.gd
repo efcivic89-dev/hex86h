@@ -249,8 +249,8 @@ var pause_open := false   # 一時停止（Esc）
 var help_open := false    # 操作方法（H）
 var chests_n := 0         # 開けた宝箱の数（クエスト用）
 const HELP_T := [["2本の指でつまむ", "引く・寄る（距離は保存される）"], ["右上の地図", "下のゲージで縮尺を変える"], ["左側をなぞる", "移動（指を置いた所がスティックになる）"], ["地面をタップ", "そこまで歩く。押したままなら、指についていく"], ["敵をタップ", "近づいて、倒すまで攻撃"], ["右下の大きいボタン", "いちばん近い敵を攻撃。押したままで連続"],
-	["技のボタン", "タップ＝近い敵へ、押したまま＝連発、引っぱって離す＝狙った所へ"], ["2本の指", "広げる・せばめる＝拡大縮小、ひねる＝視点の回転"], ["完全3D", "設定の「画面」→「表示モード」で切替。左下の輪で移動。ほかの場所を押したまま指を動かすと、その方向へ向きが変わる。2本の指で寄る・引く"], ["村人・倉庫・ワープ", "近づくと画面の下に出るボタンを押す"],
-	["持ち物・店", "品物をタップ＝説明。下のボタンで装備・売る・捨てる（もう一度タップでも可）"], ["能力・技", "技をタップして「ボタンに置く」と、1番目のボタンに入る"], ["閉じる", "右上の×、または画面の外をタップ"], ["メニュー", "傭兵・自動設定・切符・一時停止・設定"]]
+	["技のボタン", "タップ＝近い敵へ、押したまま＝連発、引っぱって離す＝狙った所へ"], ["2本の指", "広げる・せばめる＝拡大縮小、ひねる＝視点の回転"], ["完全3D", "設定の「画面」→「表示モード」で切替。左下の輪で移動。ほかの場所を押したまま指を動かすと、その方向へ向きが変わる。2本の指で寄る・引く"], ["村人・倉庫・馬車", "そのままタップ。そばまで歩いて話す"], ["左上の三本線", "メニュー（持ち物・技・傭兵・オート・門・地図・視点・設定）"], ["左上のふきだし", "チャットを見せる・しまう。下の欄で書き、右下の角を引っぱると広さが変わる"],
+	["持ち物・店", "品物をタップ＝説明。下のボタンで装備・売る・捨てる（もう一度タップでも可）"], ["能力・技", "技をタップして「ボタンに置く」と、1番目のボタンに入る"], ["閉じる", "右上の「閉じる」か、端末の「戻る」"]]
 const HELP := [["左クリック", "移動（壁は自動でよける）／ 敵を攻撃 ／ 村人・倉庫を使う（長押しで続ける）"], ["右クリック ／ E", "技を使う（長押しで連発。敵の体のどこを指しても狙える）"], ["W A S D ／ 矢印", "移動。動きながら左クリックで攻撃（設定で矢印だけにもできる）"], ["Shift＋左クリック", "その場で攻撃"], ["ホイール ／ 中ボタン", "引く・寄る（距離は保存）。中ボタンを押しながら動かすと回転（Homeで戻す）"], ["Tab ／ 地図のゲージ", "地図を 小→大→しまう。下のゲージか、地図の上でホイールすると縮尺が変わる"], ["J ／ K", "共同クエスト ／ 取引所・記録・キャラクター・突撃"], ["F", "骸の鎖（近接の武器）：離れた敵や崖の上の敵を、足もとへ引きずる。主には自分が飛びこむ"], ["Z ／ B", "寝返った味方を捜索に出す ／ 見つけた主のもとへ"],
 	["F1〜F7", "技を右ボタンに登録（能力・技の画面で行をクリックしても同じ）"], ["1〜4 ／ Q", "ベルトのポーション（1生命・2マナ・3活力・4大生命。Q=生命）"],
 	["I ／ C", "持ち物 ／ 能力・技"], ["X", "武器セットの切替（持ち物で Shift+クリックで予備に装備）"], ["T", "タウンポータルの巻物を使う"], ["5〜8", "精霊の品を使う（SLチケット・霊馬の手綱・妖精の粉・剣霊の護符）"], ["G", "切符を使う（牛の牧場）"],
@@ -331,7 +331,8 @@ var stairs_on := false
 var banner_t := 0.0
 var msgs: Array = []  # 画面中央下のメッセージ履歴 [文, 出した時刻]（ブラウザ版と同じく数行を積む）
 var msg_text := "":
-	set(v):
+	set(v0):
+		var v := kt(v0) if talk != null else v0
 		msg_text = v
 		if v != "" and talk != null:
 			talk.sys(v, msg_k)
@@ -376,6 +377,19 @@ func tab_on() -> bool:
 ## 指またはマウスが指している場所（ゲーム世界の座標）
 func tw(pc: String, tb: String) -> String:
 	return tb if tab_on() else pc
+
+## キーの名前が入った案内を、タブレットではボタンの名前に言いかえる
+const KT := [["　Vで見下ろしに戻す", "　メニューの「視点」で戻す"], ["右ボタンを押しながら動かすと", "画面をなぞると"], ["（[Z]で捜索隊を出す）", "（右の「捜索に出す」で出す）"], ["[Z]で捜索に出せる", "右の「捜索に出す」で出せる"], ["[B]でその場所へ行ける", "右の「主のもとへ」で行ける"],
+	["[J]で報酬を", "メニューの「取引所・記録など」→「共同クエスト」で報酬を"], ["（[K]かメニューの", "（メニューの"], ["　[J]", ""], [" [Z]", ""], [" [B]", ""], ["5〜8 キーで使う", "左上のボタンで使う"], ["5〜8キーで使う", "左上のボタンで使う"],
+	["村でTキーで", "村でメニューの「門」で"], ["クリック または Tキー", "「使う」か、メニューの「門」"], ["Tキー", "メニューの「門」"], ["（C で技に振る）", ""], ["（持ち物で Shift+クリックで予備に装備）", "（持ち物の「予備に装備」で着けられる）"],
+	["左クリック: 移動・攻撃 ／ 右クリック: 技 ／ X: 武器セット切替　（H: 操作方法）", "左側をなぞる：移動 ／ 敵や地面をタップ：攻撃・歩く ／ 左上の三本線：メニュー"]]
+func kt(t: String) -> String:
+	if not tab_on():
+		return t
+	for q in KT:
+		if t.contains(q[0]):
+			t = t.replace(q[0], q[1])
+	return t
 
 func _ptr() -> Vector2:
 	if tab_on() and touch_mode:
@@ -675,13 +689,13 @@ var set_open := false
 var set_tab := 0
 const SET_PATH := "user://settings.json"
 var gs := {"vmode": 2, "look": 1.0, "looki": false, "bright": 1.0, "dark": 1.0, "bloom": 1.0, "shadow": true, "res3d": 1.0, "autoq": true, "shake": 1.0, "fps": 0,
-	"keymv": 1, "gsv": 2, "tab": 0, "uis": 1.0, "tsk": {}, "dmgin": 1.0, "ehp": 1.0, "xpm": 1.0, "mnum": 1.0, "mmz": 2.4, "zoom": 0.0, "cy": 0.0, "cp": 52.0, "tpd": 5.4, "tod": true, "ghost": true, "vol": 1.0, "musv": 1.0, "sfxv": 1.0, "scare": true, "fear": 2, "chatop": 0.5, "mute": false}
+	"keymv": 1, "gsv": 2, "tab": 0, "uis": 1.0, "tsk": {}, "dmgin": 1.0, "ehp": 1.0, "xpm": 1.0, "mnum": 1.0, "mmz": 2.4, "zoom": 0.0, "cy": 0.0, "cp": 52.0, "tpd": 5.4, "tod": true, "ghost": true, "vol": 1.0, "musv": 1.0, "sfxv": 1.0, "scare": true, "fear": 2, "chatop": 0.5, "chatfade": true, "mute": false}
 const SET_TABS := ["画面", "ゲーム", "音"]
 # [キー, 表示名, 種類(t=ON/OFF n=数値 c=選択), 最小, 最大, 刻み]
 const SET_R := [
 	[["vmode", "表示モード", "c", [0, 1, 2, 3], ["通常（2D）", "2.5D（試験）", "見下ろし3D", "完全3D"]], ["look", "見回す速さ（完全3D）", "n", 0.3, 2.5, 0.1], ["looki", "見回しの上下を逆に", "t"], ["bright", "明るさ", "n", 0.6, 1.6, 0.1], ["dark", "闇の濃さ", "n", 0.4, 1.3, 0.1], ["bloom", "光のにじみ", "n", 0.0, 2.0, 0.25],
 	["shadow", "影", "t"], ["res3d", "描画の細かさ", "n", 0.5, 1.0, 0.25], ["autoq", "重いとき自動で軽くする", "t"], ["shake", "画面の揺れ", "n", 0.0, 1.5, 0.25], ["fps", "フレーム上限", "c", [0, 30, 60, 120, 144]], ["full", "全画面", "t"]],
-	[["tab", "タブレットモード", "c", [0, 1, 2], ["自動（指で触れたら）", "いつもON", "使わない"]], ["keymv", "キーでの移動", "c", [0, 1], ["矢印キーだけ", "WASD と 矢印"]], ["dmgin", "受けるダメージ", "n", 0.5, 2.0, 0.25], ["ehp", "敵の体力", "n", 0.5, 3.0, 0.25], ["xpm", "経験値", "n", 0.5, 3.0, 0.25], ["mnum", "敵の数（次の階から）", "n", 0.5, 2.0, 0.25], ["tod", "昼夜の変化", "t"], ["ghost", "夜の亡霊", "t"], ["scare", "びっくり演出（顔の大写し）", "t"], ["fear", "怖い演出の多さ", "c", [0, 1, 2], ["控えめ", "ふつう", "とても怖い"]], ["chatop", "チャット窓の濃さ", "n", 0.0, 1.0, 0.1]],
+	[["tab", "タブレットモード", "c", [0, 1, 2], ["自動（指で触れたら）", "いつもON", "使わない"]], ["keymv", "キーでの移動", "c", [0, 1], ["矢印キーだけ", "WASD と 矢印"]], ["dmgin", "受けるダメージ", "n", 0.5, 2.0, 0.25], ["ehp", "敵の体力", "n", 0.5, 3.0, 0.25], ["xpm", "経験値", "n", 0.5, 3.0, 0.25], ["mnum", "敵の数（次の階から）", "n", 0.5, 2.0, 0.25], ["tod", "昼夜の変化", "t"], ["ghost", "夜の亡霊", "t"], ["scare", "びっくり演出（顔の大写し）", "t"], ["fear", "怖い演出の多さ", "c", [0, 1, 2], ["控えめ", "ふつう", "とても怖い"]], ["chatop", "チャット窓の濃さ", "n", 0.0, 1.0, 0.1], ["chatfade", "チャットを自動で薄くして消す", "t"]],
 	[["vol", "全体の音量", "n", 0.0, 1.0, 0.1], ["musv", "音楽の大きさ", "n", 0.0, 1.5, 0.1], ["sfxv", "効果音の大きさ", "n", 0.0, 1.5, 0.1], ["mute", "ミュート", "t"]]]
 
 func _gs_load() -> void:
@@ -1887,7 +1901,7 @@ func ev3_curse() -> void:
 func evi_btn(k: int) -> Rect2:
 	var vs := get_viewport().get_visible_rect().size
 	if tab_on():
-		return Rect2(14.0 + ph.inl + float(k % 2) * 232.0, (342.0 if talk == null else talk.rect().end.y + 14.0) + float(k / 2) * 48.0, 224.0, 42.0)
+		return tch.evi_rect(k)
 	return Rect2(vs.x - 150.0, 316.0 + float(k) * 30.0, 136.0, 26.0)
 
 func ev3_fire(kind: String) -> bool:
@@ -3531,14 +3545,54 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
 		save_game()
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		# Androidの「戻る」：開いている画面を閉じる。なければ一時停止
-		if cloud != null and cloud.is_open():
-			cloud.back()
-		elif ph.active():
-			ph.close()
+		go_back()
+
+## Androidの「戻る」：いちばん手前の物を1つだけ閉じる。何も開いていなければメニュー
+var back_ms := -99999
+func go_back() -> void:
+	if talk != null and talk.typing():
+		talk.close_input()
+	elif wu != null and wu.editing():
+		wu.unfocus()
+	elif cloud != null and cloud.is_open():
+		cloud.back()
+	elif coach_t >= 0.0:
+		_coach_skip()
+	elif story != null and story.visible:
+		if story.on:
+			story.stop()
 		else:
-			pause_open = true
-			tch.reset()
+			story.close_book()
+	elif rush != null and rush.on:
+		rush.finish(false, true)
+	elif tab_on() and ph.key() == "title":
+		# タイトルでは、続けて2回でゲームを終える
+		if Time.get_ticks_msec() - back_ms < 3000:
+			save_game()
+			get_tree().quit()
+		else:
+			back_ms = Time.get_ticks_msec()
+	elif ph.active():
+		ph.close()
+	elif tch.menu:
+		tch.menu = false
+	elif menu_open:
+		menu_open = false
+	else:
+		pause_open = true
+		moving = false
+		tch.reset()
+
+## 視点の向きと傾きを、はじめの状態に戻す
+func view_reset() -> void:
+	if v25 == null:
+		return
+	if tp_on():
+		v25.t3.pit = 16.0
+	else:
+		v25.cyaw = 0.0
+		v25.cpitch = 52.0
+	keep_t = 0.8
 
 func set_class(c: String) -> void:
 	cls = c
@@ -6494,6 +6548,10 @@ func _unhandled_input(ev: InputEvent) -> void:
 		tch.last_ms = Time.get_ticks_msec()
 		if ev is InputEventScreenTouch and not ev.pressed:
 			ui_hold = false
+		if talk != null and talk.typing() and not title_open:
+			talk.type_touch(ev)
+			get_viewport().set_input_as_handled()
+			return
 		if ph.active():
 			if ev is InputEventScreenTouch and not ev.pressed and tch.fg.has(ev.index):
 				tch.input(ev)      # 開く前から触っていた指を離した
@@ -6525,12 +6583,17 @@ func _unhandled_input(ev: InputEvent) -> void:
 			ph.close()
 		get_viewport().set_input_as_handled()
 		return
+	if talk != null and talk.grip and ev is InputEventMouseMotion:
+		talk.grip_to(ev.position)
+		return
 	if mm_drag and ev is InputEventMouseMotion:
 		mm_slide(ev.position)
 		return
 	if ev is InputEventMouseButton and not ev.pressed:
 		ui_hold = false
 		mm_drag = false
+		if talk != null:
+			talk.grip_end()
 		if ev.button_index == MOUSE_BUTTON_RIGHT and v25 != null and v25.t3 != null and v25.t3.rot:
 			# 右ボタン：動かさずにすぐ離したら技、押している間は向きを変える
 			if v25.t3.rot_end() and tp_on() and not _ui_blocks():
@@ -13156,7 +13219,7 @@ class Hud extends Control:
 			for sq in scb.size():
 				var sr2: Rect2 = main.sc_btn(sq)
 				_stone(sr2, Color(0.16, 0.08, 0.2, 0.92), Color(0.75, 0.5, 0.95), 2.0)
-				draw_string(font, sr2.position + Vector2(0, sr2.size.y * 0.5 + (8.0 if tab else 5.0)), scb[sq][0], HORIZONTAL_ALIGNMENT_CENTER, sr2.size.x, 22 if tab else 14, Color(0.95, 0.85, 1.0))
+				draw_string(font, sr2.position + Vector2(0, sr2.size.y * 0.5 + (8.0 if tab else 5.0)), main.kt(scb[sq][0]), HORIZONTAL_ALIGNMENT_CENTER, sr2.size.x, 22 if tab else 14, Color(0.95, 0.85, 1.0))
 		if not main.title_open and not (main.story != null and main.story.visible):
 			main.talk.draw(self, vs, font)
 		if not tab:
@@ -13171,7 +13234,9 @@ class Hud extends Control:
 			var eb: Rect2 = main.evi_btn(ek)
 			var ecol: Color = main.EVI_C[kk]
 			_stone(eb, Color(0.07, 0.05, 0.04, 0.85), Color(ecol.r, ecol.g, ecol.b, 0.9 if left > 0.0 else 0.5), 1.5)
-			draw_string(font, eb.position + (Vector2(10, 31) if tab else Vector2(6, 18)), "%s%s ×%d%s" % ["" if tab else "%d " % (ek + 5), String(main.EVI_N[kk]), cnt, ("  %d秒" % int(ceil(left))) if left > 0.0 else ""], HORIZONTAL_ALIGNMENT_LEFT, eb.size.x - 8.0, 19 if tab else 11, ecol)
+			draw_string(font, eb.position + (Vector2(10, 25) if tab else Vector2(6, 18)), "%s%s ×%d%s" % ["" if tab else "%d " % (ek + 5), String(main.EVI_N[kk]), cnt, ("  %d秒" % int(ceil(left))) if left > 0.0 else ""], HORIZONTAL_ALIGNMENT_LEFT, eb.size.x - 8.0, 19 if tab else 11, ecol)
+		if tab:
+			main.tch.draw_menu(self, font)
 		var fq := 18 if tab else 12
 		var rw := 400.0 if tab else 300.0
 		var rx: float = vs.x - 14.0 - rw - (main.ph.inr if tab else 0.0)

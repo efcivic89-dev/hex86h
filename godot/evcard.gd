@@ -64,7 +64,7 @@ func reset() -> void:
 	marks.clear()
 
 func mark(k: String, v: int, t: String) -> void:
-	marks[k] = [v, t]
+	marks[k] = [v, m.kt(t)]
 
 func live() -> Dictionary:
 	var o := {}
