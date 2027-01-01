@@ -1,0 +1,34 @@
+m.title_open=false; m.testing=false; m.ura=false; m.gm["god"]=true; m.gs["autoq"]=false; m.gs["scare"]=false; m.gs["tab"]=2; m.gs["vmode"]=2; m._gs_apply()
+m.new_game("warrior"); m.title_open=false; m.gold=9999
+if m.story: m.story.visible=false
+await t.w(1.5)
+m.talk.small = true
+for md in ["pc2", "tab2"]:
+	m.gs["vmode"] = 3 if md == "pc3" else 2; m.gs["tab"] = 1 if md == "tab2" else 2; m._gs_apply(); await t.w(1.0)
+	for ni in m.npcs.size() + 1:
+		if not ni in ([0, 3, 5, 7, 8, 9] if md == "pc2" else [3, 5, 8]): continue
+		var n: Dictionary = m.npcs[ni] if ni < m.npcs.size() else m.wp_npc()
+		for far in ([5.5] if md != "pc3" else [3.0]):
+			m.smith_open = false; m.shop_open = false; m.stash_open = false; m.quest_open = false; m.tch.close_all(); m.inv_open = false; m.page = ""; m.wp_open = false; m.npc_go = {}; m.msg_text = ""
+			var base: Vector2 = n["p"]
+			var pos: Vector2 = m._safe_pos(base + Vector2(0.6, 1.0).normalized() * far)
+			t.at(pos)
+			if md == "pc3": m.v25.cyaw = 0.0
+			await t.w(0.35)
+			var s: Vector2 = m.get_canvas_transform() * m.top_of(n["p"], 1.0, 45.0)
+			if md == "pc3":
+				var k := InputEventKey.new(); k.keycode = KEY_F; k.pressed = true; Input.parse_input_event(k)
+			elif md == "tab2":
+				for d in [true, false]:
+					var e := InputEventScreenTouch.new(); e.index = 0; e.position = s; e.pressed = d; Input.parse_input_event(e); await t.w(0.05)
+			else:
+				for d in [true, false]:
+					var e := InputEventMouseButton.new(); e.button_index = 1; e.position = s; e.global_position = s; e.pressed = d; m.get_viewport().warp_mouse(s); await t.w(0.05); Input.parse_input_event(e); await t.w(0.05)
+			var z := 0.0; var got := ""
+			while z < 6.0 and got == "":
+				await t.w(0.1); z += 0.1
+				got = "quest" if m.quest_open else "shop" if m.shop_open else "stash" if m.stash_open else "smith" if m.smith_open else "wp" if m.wp_open else ("page " + m.page + " " + m.wu.who) if m.page != "" else "heal" if m.msg_text.begins_with("癒し手") else ""
+			print(">> ", md, " ", n["kind"], " ", "OK " if got != "" else "NG ", got, " %.1f秒 距離%.1f scr %s" % [z, m.npc_dist(n), s])
+			if n["kind"] == "coach" and got != "": await t.w(0.4); await t.tile(Rect2i(0,0,1280,720),0.75)
+m.page = ""; m.tch.close_all(); m.gs["tab"]=2; m._gs_apply(); t.at(m._safe_pos(m.npcs[8]["p"] + Vector2(2.0, 2.4))); await t.w(1.0); await t.tile(Rect2i(0,0,1280,720),0.75)
+t.sheet("v12",2)

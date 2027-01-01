@@ -1413,7 +1413,14 @@ func _s_npc() -> void:
 	var nm := "旅の商人 トーマ"
 	var t := ""
 	var bs: Array = []
-	if who == "guard":
+	if who == "coach":
+		nm = "悪魔の馬車"
+		if m.is_guest():
+			t = "「お前だけでは、乗せられぬ……。主（あるじ）となる者を、連れてこい」\n\n馬車は、ホスト（世界の持ち主）が乗ると出発します。"
+		else:
+			t = "御者が、骨の手をゆっくりと差し出した。二頭の馬が、火の息を吐いてこちらを見ている。\n\n「乗れ……。%sまで、連れて行ってやる」" % m.coach_to()
+			bs.append(["馬車に乗る", func(): close(); m._coach_go(), Color(0.45, 0.13, 0.05), true])
+	elif who == "guard":
 		nm = "見張り ガイル"
 		var bn: String = m.boss.get("name", "") if not m.boss.is_empty() else ""
 		t = "「この地の主、%s は、村から%sの最奥に陣取っている。奴を倒せば、次の地へ進める。」" % [bn, dir_text(m.boss_c - m.village_c)] if m.boss.get("alive", false) else "「この地の主は倒れた。階段が開いている。先へ進め。」"
@@ -1441,7 +1448,7 @@ func _s_npc() -> void:
 	for b in bs:
 		p.B(b[0], x + 60.0, y, bw - 120.0, 76, b[1], b[2], 27, b[3])
 		y += 86.0
-	p.B("閉じる", x + 60.0, y, bw - 120.0, 76, close, Color(0.42, 0.1, 0.07), 27)
+	p.B("閉じる" if who != "coach" or m.is_guest() else "やめておく", x + 60.0, y, bw - 120.0, 76, close, Color(0.42, 0.1, 0.07), 27)
 	p.head(nm + "　　所持金 %sG" % comma(m.gold))
 
 # ================================================= 突撃（やり込み）の入り口。中身は rush.gd

@@ -136,10 +136,7 @@ func _down(id: int, p: Vector2) -> void:
 		return
 	var cx := context()
 	if not cx.is_empty() and ctx_rect().grow(6.0).has_point(p):
-		if cx["wp"]:
-			main._npc_click(main.wp_pos())
-		else:
-			main._npc_click(cx["p"])
+		main.npc_touch(cx["npc"])
 		reset()
 		return
 	if main.hill.has_chain() and p.distance_to(ch_c()) <= 48.0:
@@ -340,12 +337,12 @@ func context() -> Dictionary:
 	var out := {}
 	var bd := 3.2
 	for n in main.npcs:
-		var d: float = Vector2(n["p"]).distance_to(main.ppos)
+		var d: float = main.npc_dist(n)
 		if d < bd:
 			bd = d
-			out = {"p": n["p"], "wp": false, "t": KIND_T.get(n["kind"], "倉庫を開く"), "n": n["name"]}
+			out = {"p": n["p"], "npc": n, "wp": false, "t": KIND_T.get(n["kind"], "倉庫を開く"), "n": n["name"]}
 	if main.wp_pos().distance_to(main.ppos) < minf(bd, 2.4):
-		out = {"p": main.wp_pos(), "wp": true, "t": "ワープする", "n": "ワープポイント"}
+		out = {"p": main.wp_pos(), "npc": main.wp_npc(), "wp": true, "t": "ワープする", "n": "ワープポイント"}
 	return out
 
 ## 毎フレーム：スティック・押しっぱなしのボタン

@@ -4772,58 +4772,141 @@ func _wp_mouse(p: Vector2) -> void:
 				msg_t = 2.0
 			return
 
-func _npc_click(g: Vector2) -> bool:
-	if mode == "" and g.distance_to(wp_pos()) < 1.6:
-		if ppos.distance_to(wp_pos()) > 9.0:
-			msg_text = "もっと近づこう"
-			msg_t = 1.5
+## 話しかけられる人・物までの近さ。馬車は、つながれた馬の先までが「近く」
+func npc_dist(n: Dictionary) -> float:
+	if n["kind"] == "coach":
+		var a: Vector2 = n["p"]
+		return maxf(0.0, ppos.distance_to(Geometry2D.get_closest_point_to_segment(ppos, a, a + Vector2(4.6, 0.0))) - 0.9)
+	return ppos.distance_to(n["p"])
+
+func wp_npc() -> Dictionary:
+	return {"p": wp_pos(), "name": "ワープポイント", "kind": "wp"}
+
+const NPC_NEAR := 3.3
+var npc_go := {}             # 押した相手。そばまで歩いてから話す
+var npc_go_t := 0.0
+
+## 画面で押した所にいる人・物。体でも、頭の上の札でもよい。いなければ空
+func _npc_at(ms: Vector2) -> Dictionary:
+	if mode != "" or npcs.is_empty() or ppos.distance_to(village_c) > 40.0:
+		return {}
+	var best := {}
+	var bd := 1.0
+	for n in npcs + [wp_npc()]:
+		var k: String = n["kind"]
+		var segs: Array = []
+		var wid := 34.0
+		if k == "coach":
+			wid = 62.0
+			for z in [0.0, 1.5, 3.0, 4.4]:
+				segs.append([Vector2(n["p"]) + Vector2(z, 0.0), 2.6 if z < 1.0 else 1.9, 150.0 if z < 1.0 else 90.0])
+			segs.append([n["p"], 4.6, 215.0])
+		elif k == "stash" or k == "wp":
+			wid = 46.0
+			segs.append([n["p"], 1.4 if k == "wp" else 2.6, 50.0 if k == "wp" else 126.0])
 		else:
+			segs.append([n["p"], 2.75, 138.0])
+		for q in segs:
+			var a := top_of(q[0], 0.0, 0.0)
+			var b := top_of(q[0], q[1], q[2])
+			if a.x < -5000.0 or b.x < -5000.0:
+				continue
+			var w := wid
+			if tp_on():
+				w = maxf(24.0, a.distance_to(b) / maxf(0.5, float(q[1])) * (0.55 if k != "coach" else 1.0))
+			var d := ms.distance_to(Geometry2D.get_closest_point_to_segment(ms, a, b)) / w
+			if d < bd:
+				bd = d
+				best = n
+	if tp_on() and not best.is_empty() and npc_dist(best) > 14.0:
+		return {}
+	return best
+
+## 押した相手に話しかける。離れていたら、歩いて行ってから話す
+func npc_touch(n: Dictionary) -> void:
+	npc_go = {}
+	hold_l = false
+	atk_target = -1
+	atk_once = false
+	atk_boss = false
+	if npc_dist(n) <= NPC_NEAR:
+		npc_act(n)
+		return
+	npc_go = n
+	npc_go_t = 0.0
+	au_man = true
+	nav_t = 0.0
+	_nav_to(_npc_side(n))
+
+func _npc_side(n: Dictionary) -> Vector2:
+	var p: Vector2 = n["p"]
+	if n["kind"] == "coach":
+		p = Geometry2D.get_closest_point_to_segment(ppos, p, p + Vector2(4.6, 0.0))
+	return p + (ppos - p).normalized() * 1.9
+
+func _npc_walk(dt: float) -> void:
+	if npc_go.is_empty():
+		return
+	npc_go_t += dt
+	if _ui_blocks() or kb_move or stick_id != -1 or npc_go_t > 20.0 or php <= 0.0:
+		npc_go = {}
+		return
+	if npc_dist(npc_go) <= NPC_NEAR - 0.5 or (not moving and npc_go_t > 0.3 and npc_dist(npc_go) <= NPC_NEAR + 1.2):
+		var n := npc_go
+		npc_go = {}
+		moving = false
+		nav.clear()
+		npc_act(n)
+	elif not moving and npc_go_t > 0.3:
+		nav_t = 0.0
+		_nav_to(_npc_side(npc_go))
+		if npc_go_t > 12.0:
+			npc_go = {}
+
+func ctx_btn() -> Rect2:
+	var vs := get_viewport().get_visible_rect().size
+	return Rect2(vs.x * 0.5 - 150.0, vs.y - 196.0, 300.0, 44.0)
+
+func npc_act(npc: Dictionary) -> void:
+	moving = false
+	hold_l = false
+	nav.clear()
+	match npc["kind"]:
+		"wp":
 			wp_open = true
 			inv_open = false
 			quest_open = false
 			char_open = false
 			shop_open = false
-		return true
-	for npc in npcs:
-		if g.distance_to(npc["p"]) < (2.6 if npc["kind"] == "coach" else 1.3):
-			if ppos.distance_to(npc["p"]) > 9.0:
-				msg_text = "もっと近づいて話しかけよう"
-				msg_t = 2.0
-				return true
-			match npc["kind"]:
-				"trader", "villager", "guard":
-					wu.talk_to(npc["kind"])
-					moving = false
-					hold_l = false
-				"coach":
-					_coach_go()
-				"elder":
-					quest_open = true
-					inv_open = false
-				"heal":
-					php = pmaxhp
-					pmp = pmaxmp
-					msg_text = "癒し手：傷が癒えた"
-					msg_t = 2.0
-				"smith":
-					smith_open = true
-					msg_t = 0.0
-					rf_new = {}
-					moving = false
-					hold_l = false
-				"shop":
-					shop_open = true
-					inv_open = true
-					quest_open = false
-					char_open = false
-				_:
-					stash_open = true
-					inv_open = true
-					quest_open = false
-					char_open = false
-					shop_open = false
-			return true
-	return false
+		"trader", "villager", "guard", "coach":
+			wu.talk_to(npc["kind"])
+			moving = false
+			hold_l = false
+		"elder":
+			quest_open = true
+			inv_open = false
+		"heal":
+			php = pmaxhp
+			pmp = pmaxmp
+			msg_text = "癒し手：傷が癒えた"
+			msg_t = 2.0
+		"smith":
+			smith_open = true
+			msg_t = 0.0
+			rf_new = {}
+			moving = false
+			hold_l = false
+		"shop":
+			shop_open = true
+			inv_open = true
+			quest_open = false
+			char_open = false
+		_:
+			stash_open = true
+			inv_open = true
+			quest_open = false
+			char_open = false
+			shop_open = false
 
 # ---------- マップ生成 ----------
 func _gen_map() -> void:
@@ -5045,16 +5128,14 @@ func _view_load() -> void:
 # ---------- 悪魔の馬車：村から主の近くまで運んでくれる ----------
 var coach_t := -1.0
 func _coach_go() -> void:
-	if is_guest():
-		say("馬車はホストが乗ると、全員で出発します")
-	elif boss.is_empty() or not boss["alive"]:
-		say("この地には、もう主がいない")
-	elif coach_t < 0.0:
+	if coach_t < 0.0 and not is_guest():
 		coach_t = 0.0
 		moving = false
 		hold_l = false
-		talk.sys("「乗れ…地獄の入口まで連れて行ってやる」", "story")
 		coach_show = HellRide.Show.new(HellRide, self)
+
+func coach_to() -> String:
+	return "%s の領域" % boss["name"] if not boss.is_empty() and boss["alive"] else "次の地への階段"
 
 func _coach_tick(dt: float) -> void:
 	if coach_t < 0.0:
@@ -5075,7 +5156,7 @@ func _coach_tick(dt: float) -> void:
 		coach_t = -1.0
 		coach_show.done()
 		coach_show = null
-		talk.sys("悪魔の馬車は %s の領域に着いた…" % boss.get("name", "主"), "danger")
+		talk.sys("悪魔の馬車は、%sに着いた…" % coach_to(), "danger")
 
 var vis25_was := -1
 func _coach_wake() -> void:
@@ -6371,6 +6452,8 @@ func _touch_input(ev: InputEvent) -> void:
 	tch.input(ev)
 
 func _unhandled_input(ev: InputEvent) -> void:
+	if ev is InputEventKey and ev.keycode in [KEY_NONE, KEY_UNKNOWN] and ev.physical_keycode != KEY_NONE:
+		ev.keycode = DisplayServer.keyboard_get_keycode_from_physical(ev.physical_keycode)      # 日本語入力が入っていると、文字キーが届かないため
 	if cloud != null and cloud.is_open():
 		# ログイン画面が開いている間は、ゲームに何も届けない
 		if ev is InputEventKey and ev.pressed and ev.keycode == KEY_ESCAPE:
@@ -6505,6 +6588,13 @@ func _unhandled_input(ev: InputEvent) -> void:
 			ui_hold = true
 			get_viewport().set_input_as_handled()
 			return
+		if ev.button_index == MOUSE_BUTTON_LEFT and not tab_on() and not _ui_blocks() and ctx_btn().has_point(ev.position):
+			var bcx: Dictionary = tch.context()
+			if not bcx.is_empty():
+				npc_touch(bcx["npc"])
+				ui_hold = true
+				get_viewport().set_input_as_handled()
+				return
 		if ev.button_index == MOUSE_BUTTON_LEFT:
 			mm_press(ev.position)
 		if ev.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE] and ui_over(ev.position):
@@ -6535,14 +6625,12 @@ func _unhandled_input(ev: InputEvent) -> void:
 			swap_weapons()
 		elif ev.keycode == KEY_V:
 			view_toggle()
-		elif ev.keycode == KEY_F and tp_on():
+		elif ev.keycode == KEY_F:
 			var tcx: Dictionary = tch.context()
 			if not tcx.is_empty():
-				_npc_click(tcx["p"])
+				npc_touch(tcx["npc"])
 			else:
 				hill.chain(_aim())
-		elif ev.keycode == KEY_F:
-			hill.chain(_aim())
 		elif ev.keycode == KEY_I:
 			inv_open = not inv_open
 			if inv_open:
@@ -6702,8 +6790,12 @@ var nav_pt := Vector2(-999, -999)
 var wall_t := 0.0
 
 func _left_press(g: Vector2) -> void:
-	if _npc_click(g):
-		return
+	npc_go = {}
+	if not tp_on() or _pick_at(_ptr()) == -1:
+		var tn := _npc_at(_ptr())
+		if not tn.is_empty():
+			npc_touch(tn)
+			return
 	hold_l = true
 	atk_boss = false
 	atk_once = false
@@ -7045,6 +7137,7 @@ func _process(dt: float) -> void:
 		v25.t3.tick()
 	_view_keep(dt)
 	_coach_tick(dt)
+	_npc_walk(dt)
 	if minimap != null:
 		minimap.visible = not title_open and not (tab_on() and ph.active()) and mm_big != 2 and coach_t < 0.0
 		minimap.offset_left = (-246.0 if mm_big != 1 else -640.0) - (ph.inr if tab_on() else 0.0)
@@ -12960,12 +13053,17 @@ class Hud extends Control:
 				draw_line(c + d * g, c + d * (g + 8.0), Color(0, 0, 0, 0.6), 4.0)
 				draw_line(c + d * g, c + d * (g + 8.0), col, 2.0)
 			draw_circle(c, 1.8, col)
-		if not main.touch_mode and not main.tab_on():
-			var cx: Dictionary = main.tch.context()
-			if not cx.is_empty():
-				var t := "F：" + String(cx["t"])
-				draw_string_outline(font, Vector2(c.x - 200.0, c.y + 128.0), t, HORIZONTAL_ALIGNMENT_CENTER, 400.0, 20, 5, Color(0, 0, 0, 0.9))
-				draw_string(font, Vector2(c.x - 200.0, c.y + 128.0), t, HORIZONTAL_ALIGNMENT_CENTER, 400.0, 20, Color(1.0, 0.9, 0.6))
+
+	## 近くの人・物に話しかけるボタン（PC）。押しても [F] でもよい
+	func _ctx_btn(font: Font) -> void:
+		var cx: Dictionary = main.tch.context()
+		if cx.is_empty() or main._ui_blocks():
+			return
+		var r: Rect2 = main.ctx_btn()
+		var hv: bool = r.has_point(main.hover_pos)
+		_stone(r, Color(0.30, 0.18, 0.07, 0.96) if hv else Color(0.13, 0.085, 0.05, 0.94), Color(1.0, 0.84, 0.45) if hv else Color(0.72, 0.55, 0.28), 2.0)
+		draw_string_outline(font, r.position + Vector2(0, 29), "[F]  " + String(cx["t"]), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 20, 5, Color(0, 0, 0, 0.9))
+		draw_string(font, r.position + Vector2(0, 29), "[F]  " + String(cx["t"]), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 20, Color(1.0, 0.92, 0.68))
 	func dur_col(it: Dictionary) -> Color:
 		var u := float(Items.dur(it)) / 100.0
 		return Color(1.0, 0.25, 0.2) if u <= 0.2 else (Color(1.0, 0.8, 0.3) if u <= 0.5 else Color(0.62, 0.86, 0.55))
@@ -13042,6 +13140,7 @@ class Hud extends Control:
 			main.tch.draw(self, vs, font)
 		else:
 			_hud_pc(vs, font)
+			_ctx_btn(font)
 		var ox := (vs.x - 1280.0) * 0.5
 		var oy := vs.y - 720.0
 		var x0 := ox + 660.0
@@ -13583,7 +13682,7 @@ class Hud extends Control:
 		draw_rect(Rect2(0, vs.y - bar, vs.x, bar), Color(0, 0, 0, 1))
 		var tx := ""
 		var ta := 0.0
-		for q in [[0.35, 2.45, "「乗れ…地獄の入口まで、連れて行ってやる」"], [3.0, 5.4, "悪魔の馬車が、血の月の空を駆ける…"], [6.0, 8.0, "%s の領域へ" % main.boss.get("name", "主")]]:
+		for q in [[0.35, 2.45, "「乗れ…地獄の入口まで、連れて行ってやる」"], [3.0, 5.4, "悪魔の馬車が、血の月の空を駆ける…"], [6.0, 8.0, main.coach_to() + "へ"]]:
 			if t > q[0] and t < q[1]:
 				tx = q[2]
 				ta = minf(1.0, minf((t - q[0]) / 0.35, (q[1] - t) / 0.35))
