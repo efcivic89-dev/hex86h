@@ -249,9 +249,9 @@ var pause_open := false   # 一時停止（Esc）
 var help_open := false    # 操作方法（H）
 var chests_n := 0         # 開けた宝箱の数（クエスト用）
 const HELP_T := [["2本の指でつまむ", "引く・寄る（距離は保存される）"], ["右上の地図", "下のゲージで縮尺を変える"], ["左側をなぞる", "移動（指を置いた所がスティックになる）"], ["地面をタップ", "そこまで歩く。押したままなら、指についていく"], ["敵をタップ", "近づいて、倒すまで攻撃"], ["右下の大きいボタン", "いちばん近い敵を攻撃。押したままで連続"],
-	["技のボタン", "タップ＝近い敵へ、押したまま＝連発、引っぱって離す＝狙った所へ"], ["2本の指", "広げる・せばめる＝拡大縮小、ひねる＝視点の回転"], ["完全3D", "設定の「画面」→「表示モード」で切替。左下の輪で移動。ほかの場所を押したまま指を動かすと、その方向へ向きが変わる。2本の指で寄る・引く"], ["村人・倉庫・馬車", "そのままタップ。そばまで歩いて話す"], ["左上の三本線", "メニュー（持ち物・技・傭兵・オート・門・地図・視点・設定）"], ["左上のふきだし", "チャットを見せる・しまう。下の欄で書き、右下の角を引っぱると広さが変わる"],
+	["技のボタン", "タップ＝近い敵へ、押したまま＝連発、引っぱって離す＝狙った所へ"], ["2本の指", "広げる・せばめる＝拡大縮小、ひねる＝視点の回転"], ["完全3D", "設定の「画面」→「表示モード」で切替。左下の輪で移動。ほかの場所を押したまま指を動かすと、その方向へ向きが変わる。2本の指で寄る・引く"], ["村人・倉庫・馬車", "そのままタップ。そばまで歩いて話す"], ["左上の三本線", "メニュー（持ち物・技・傭兵・オート・門・地図・視点・設定）"], ["左上のライフゲージ", "自分か味方を押すと、回復の技をかける相手になる（もう一度押すと自分に戻る）"], ["左上のふきだし", "チャットを見せる・しまう。下の欄で書き、右下の角を引っぱると広さが変わる"],
 	["持ち物・店", "品物をタップ＝説明。下のボタンで装備・売る・捨てる（もう一度タップでも可）"], ["能力・技", "技をタップして「ボタンに置く」と、1番目のボタンに入る"], ["閉じる", "右上の「閉じる」か、端末の「戻る」"]]
-const HELP := [["左クリック", "移動（壁は自動でよける）／ 敵を攻撃 ／ 村人・倉庫を使う（長押しで続ける）"], ["右クリック ／ E", "技を使う（長押しで連発。敵の体のどこを指しても狙える）"], ["W A S D ／ 矢印", "移動。動きながら左クリックで攻撃（設定で矢印だけにもできる）"], ["Shift＋左クリック", "その場で攻撃"], ["ホイール ／ 中ボタン", "引く・寄る（距離は保存）。中ボタンを押しながら動かすと回転（Homeで戻す）"], ["Tab ／ 地図のゲージ", "地図を 小→大→しまう。下のゲージか、地図の上でホイールすると縮尺が変わる"], ["J ／ K", "共同クエスト ／ 取引所・記録・キャラクター・突撃"], ["F", "骸の鎖（近接の武器）：離れた敵や崖の上の敵を、足もとへ引きずる。主には自分が飛びこむ"], ["Z ／ B", "寝返った味方を捜索に出す ／ 見つけた主のもとへ"],
+const HELP := [["左上の味方のゲージ", "クリックした人に回復の技をかける（もう一度で自分に戻る）"], ["左クリック", "移動（壁は自動でよける）／ 敵を攻撃 ／ 村人・倉庫を使う（長押しで続ける）"], ["右クリック ／ E", "技を使う（長押しで連発。敵の体のどこを指しても狙える）"], ["W A S D ／ 矢印", "移動。動きながら左クリックで攻撃（設定で矢印だけにもできる）"], ["Shift＋左クリック", "その場で攻撃"], ["ホイール ／ 中ボタン", "引く・寄る（距離は保存）。中ボタンを押しながら動かすと回転（Homeで戻す）"], ["Tab ／ 地図のゲージ", "地図を 小→大→しまう。下のゲージか、地図の上でホイールすると縮尺が変わる"], ["J ／ K", "共同クエスト ／ 取引所・記録・キャラクター・突撃"], ["F", "骸の鎖（近接の武器）：離れた敵や崖の上の敵を、足もとへ引きずる。主には自分が飛びこむ"], ["Z ／ B", "寝返った味方を捜索に出す ／ 見つけた主のもとへ"],
 	["F1〜F7", "技を右ボタンに登録（能力・技の画面で行をクリックしても同じ）"], ["1〜4 ／ Q", "ベルトのポーション（1生命・2マナ・3活力・4大生命。Q=生命）"],
 	["I ／ C", "持ち物 ／ 能力・技"], ["X", "武器セットの切替（持ち物で Shift+クリックで予備に装備）"], ["T", "タウンポータルの巻物を使う"], ["5〜8", "精霊の品を使う（SLチケット・霊馬の手綱・妖精の粉・剣霊の護符）"], ["G", "切符を使う（牛の牧場）"],
 	["V", "見下ろし ⇔ 完全3D（右ボタンを押しながら動かすと、向きが変わる）"], ["完全3Dのとき", "左クリック＝その場所へ歩く・攻撃 ／ 右を短く押す＝技 ／ F＝話す・使う ／ ホイール＝寄る・引く"], ["Enter", "チャットに書く（Tabで送り先を変更。名前を押すと直接話せる）"], ["Esc", "画面を閉じる ／ 一時停止"], ["H", "この操作方法"], ["F9", "FPS などの表示"]]
@@ -579,6 +579,8 @@ const Terrain = preload("res://terrain.gd")
 const EvCard = preload("res://evcard.gd")
 const Eyes = preload("res://eyes.gd")
 const Status = preload("res://status.gd")
+const Aid = preload("res://aid.gd")
+var aid = Aid.new(self)      # 回復の相手えらび
 var stat_ic = null          # 受けている効果のアイコン
 const Dread = preload("res://dread.gd")
 const Nav = preload("res://nav.gd")
@@ -4649,7 +4651,7 @@ func ui_over(p: Vector2) -> bool:
 		return true
 	if minimap != null and minimap.visible and minimap.get_global_rect().has_point(p):
 		return true
-	if ham_btn().has_point(p) or (talk != null and talk.hit(p)):
+	if ham_btn().has_point(p) or (talk != null and talk.hit(p)) or aid.hit_pc(p) >= 0:
 		return true
 	for l in open_panels():
 		if Rect2(l[1]).grow(4.0).has_point(p) or close_btn(l[1]).has_point(p):
@@ -4700,6 +4702,10 @@ func sell_button() -> Rect2:
 
 ## パネル上の欄（ポーション・技）をクリック／タップしたときの処理。処理したら true
 func _hud_tap(p: Vector2) -> bool:
+	var ai: int = aid.hit_pc(p)
+	if ai >= 0 and not _panel_at(p):
+		aid.click(ai)
+		return true
 	if merc_btn().has_point(p):
 		menu_open = false
 		merc_open = true
@@ -6410,6 +6416,9 @@ func use_skill(slot: int, target: Vector2) -> void:
 			msg_text = "マナが足りない"
 			msg_t = 1.0
 			sfx("err")
+		return
+	if is_w and aid.blocked(String(sk["id"])):
+		cds[slot] = 0.3
 		return
 	cds[slot] = sk["cd"]
 	if is_w:
@@ -10310,9 +10319,10 @@ func _cast(sk: Dictionary, target: Vector2, dir: Vector2, ang: float) -> void:
 				if nb >= 0:
 					strike(nb, 1.3 + 0.12 * float(l), 1.5)
 		"heal":
-			fx_ev("heal", ppos, 1.7, "light", Color(0.6, 1.0, 0.65))
-			php = minf(pmaxhp, php + (20.0 + 9.0 * float(l) + pmaxhp * 0.08 + float(p_ene) * 0.6) * heal_k())
-			add_ring(ppos, 1.4, 0.6, Color(0.55, 1.0, 0.69))
+			if not aid.one((20.0 + 9.0 * float(l) + float(p_ene) * 0.6) * heal_k(), 0.08 * heal_k(), 1.7):
+				fx_ev("heal", ppos, 1.7, "light", Color(0.6, 1.0, 0.65))
+				php = minf(pmaxhp, php + (20.0 + 9.0 * float(l) + pmaxhp * 0.08 + float(p_ene) * 0.6) * heal_k())
+				add_ring(ppos, 1.4, 0.6, Color(0.55, 1.0, 0.69))
 		"smite":
 			var sm := smult()
 			aoes.append({"p": clamp_target(ppos, target, 9.0), "t": 0.25, "r": 2.3, "lo": (14.0 + 9.0 * float(l)) * sm, "hi": (24.0 + 12.0 * float(l)) * sm, "el": "light", "col": col, "stun": 0.0})
@@ -10321,6 +10331,7 @@ func _cast(sk: Dictionary, target: Vector2, dir: Vector2, ang: float) -> void:
 			var a7 := _dm(id, l)
 			_area(ppos, 5.0, a7[0], a7[1], "light", col, 0.5)
 			php = minf(pmaxhp, php + pmaxhp * (0.3 + 0.01 * float(l)) * heal_k())
+			aid.all(ppos, 5.0, 0.0, (0.3 + 0.01 * float(l)) * heal_k())
 		"zone":
 			var zc := clamp_target(ppos, target, 9.0)
 			if id == "sanctuary":
@@ -10539,8 +10550,12 @@ func _cast(sk: Dictionary, target: Vector2, dir: Vector2, ang: float) -> void:
 					var fc := clamp_target(ppos, target, float(g.get("rng", 9)))
 					fields.append({"p": fc, "r": float(g["r"]), "t": float(g["dur"]), "tick": 0.0, "every": 0.5, "lo": gd[0] * 0.5, "hi": gd[1] * 0.5, "el": el, "col": col, "heal": float(g.get("healf", 0.0)) * 0.5, "wm": 0.0, "id": id, "chill": float(g.get("ft", 0.0)) if g.get("fx", "") == "chill" else 0.0})
 				"heal":
-					fx_ev("heal", ppos, 2.2, "light", Color(0.7, 1.0, 0.6))
-					php = minf(pmaxhp, php + pmaxhp * (float(g["pc"][0]) + float(g["pc"][1]) * float(l)) / 100.0 * heal_k())
+					var hk := (float(g["pc"][0]) + float(g["pc"][1]) * float(l)) / 100.0 * heal_k()
+					if not (id == "z_miracle" and aid.one(0.0, hk, 2.2, true)):
+						fx_ev("heal", ppos, 2.2, "light", Color(0.7, 1.0, 0.6))
+						php = minf(pmaxhp, php + pmaxhp * hk)
+					if id == "z_mass":
+						aid.all(ppos, 10.0, 0.0, hk)
 					if g.has("mp"):
 						pmp = minf(pmaxmp, pmp + pmaxmp * float(g["mp"]))
 					add_ring(ppos, 2.0, 0.6, Color(0.55, 1.0, 0.69))
@@ -10743,6 +10758,8 @@ func _update_fields(dt: float) -> void:
 					e_slow[e] = maxf(e_slow[e], float(f["chill"]))
 			if float(f["heal"]) > 0.0 and ppos.distance_to(f["p"]) <= float(f["r"]):
 				php = minf(pmaxhp, php + pmaxhp * float(f["heal"]) * heal_k())
+			if float(f["heal"]) > 0.0:
+				aid.all(f["p"], float(f["r"]), 0.0, float(f["heal"]) * heal_k(), true)
 		if f["t"] <= 0.0:
 			fields.remove_at(i)
 		i -= 1
@@ -11539,6 +11556,7 @@ func _merc_cast(a: Dictionary, tgt: int, tboss: bool, tp: Vector2) -> bool:
 	return true
 
 func _update_mercs(dt: float) -> void:
+	aid.tick(dt)
 	mg_t -= dt
 	if mg_t <= 0.0:
 		mg_t = 4.0
@@ -11754,6 +11772,12 @@ func _draw_mercs(n: Node2D) -> void:
 		n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		if not hq_on:
 			Heroes.draw(n, a["cls"], c, float(a["face"]), t_total + float(a["ph"]), float(a["sw"]) / 0.25 if float(a["sw"]) > 0.0 else 0.0, int(a["mv"]) == 1)
+		if aid.key != "" and aid.k_of(a) == aid.key:        # 回復の相手の目印
+			if not tp_on():
+				n.draw_set_transform(c + Vector2(0, -1), 0.0, Vector2(1.0, 0.47))
+				n.draw_arc(Vector2.ZERO, 21.0 + 1.5 * sin(t_total * 4.0), 0.0, TAU, 28, Color(0.45, 1.0, 0.55, 0.95), 2.5)
+				n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			aid.cross(n, c + Vector2(0, -94.0), 6.0)
 		var nm := "%s Lv%d" % [a["name"], int(a["lv"])]
 		var nw := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 		n.draw_string(font, c + Vector2(-nw * 0.5, -74.0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, ct[4])
@@ -11842,7 +11866,8 @@ func _auto_pick_skill(tp: Vector2, dist: float, n_near: int, big: bool) -> Strin
 					continue
 				sc = 1.6
 			"heal":
-				sc = 6.0 if hpr < 0.45 else (2.2 if hpr < 0.7 else -5.0)
+				var hn: float = aid.need()
+				sc = 6.0 if hn < 0.45 else (2.2 if hn < 0.7 else -5.0)
 			"tele", "raise", "cexp":
 				continue
 			"skelwar":
@@ -11893,7 +11918,7 @@ func _auto_support() -> bool:
 		var ok := false
 		match K:
 			"heal":
-				ok = hpr < 0.55
+				ok = aid.need() < 0.55
 			"buff":
 				ok = SkData.BUFF.has(sid) and float(bufs.get(sid, 0.0)) < 1.0 and since > 3.0
 			"aura":
@@ -13210,6 +13235,7 @@ class Hud extends Control:
 			main.tch.draw(self, vs, font)
 		else:
 			_hud_pc(vs, font)
+			main.aid.draw_pc(self, font)
 			main.stat_icons().draw(self, font, Vector2(212.0, vs.y - 158.0), 32.0, 9, 12, -36.0)
 			_ctx_btn(font)
 		var ox := (vs.x - 1280.0) * 0.5

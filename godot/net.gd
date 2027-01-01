@@ -7,6 +7,7 @@ const TAGU := "【U3】"         # 裏の冒険どうし
 const STALE := 75.0            # これ以上知らせがない部屋は、一覧に出さない
 const LOST := 25.0             # これ以上知らせがない人は、いなくなったとみなす
 const EB := 9999               # 主の番号
+const HL := -101               # 傷ではなく、味方の回復
 
 ## つなぎっぱなしで順番に送る口（毎回つなぎ直すと遅くて重いため）
 class Pipe:
@@ -539,6 +540,7 @@ func _drop_all() -> void:
 		main.nv.drop_all()
 	tx.clear()
 	hitq.clear()
+	healq.clear()
 	evs.clear()
 	sent.clear()
 	rep.clear()
@@ -848,8 +850,11 @@ func _tick(dt: float) -> void:
 		for k in delq:
 			o[k] = null
 		delq.clear()
-	elif not hitq.is_empty():
+	elif not hitq.is_empty() or not healq.is_empty():
 		var h: Array = []
+		for u in healq:
+			h.append([HL, int(round(healq[u][0])), u, int(round(healq[u][1] * 1000.0))])
+		healq.clear()
 		for k in hitq:
 			var q: Array = hitq[k]
 			h.append([q[0], maxi(1, int(round(minf(q[1], 2.0e9)))), q[2], 0])
@@ -988,11 +993,42 @@ func _dmg(v) -> void:
 		if not (h is Array) or h.size() < 2:
 			continue
 		var i := int(h[0])
+		if i == HL:
+			if h.size() >= 4:
+				_mend_to(String(h[2]), clampf(float(h[1]), 0.0, 1.0e6), clampf(float(h[3]) / 1000.0, 0.0, 1.0))
+			continue
 		var d := maxf(1.0, float(h[1])) / maxf(0.01, main.dmg_mult)
 		if i == EB:
 			main.boss_hurt(d)
 		elif i >= 0 and i < main.e_count and main.e_alive[i] == 1:
 			main.hurt(i, d)
+
+## 仲間 u を治す。ホストは直接知らせ、参加者はホストに頼む
+var healq := {}
+func mend(u: String, n: float, k: float) -> void:
+	if not live_on:
+		return
+	if role == "host":
+		_mend_to(u, n, k)
+		return
+	if not healq.has(u):
+		healq[u] = [0.0, 0.0]
+	healq[u][0] += n
+	healq[u][1] = minf(1.0, healq[u][1] + k)
+
+func _mend_to(u: String, n: float, k: float) -> void:
+	if u == cl.uid:
+		main.aid.recv(n, k)
+	elif u.begins_with("#"):           # ホストの傭兵。番号は、_mk_snap で並べた順
+		var q := int(u.substr(1))
+		for a in main.mact:
+			if not a.has("remote") and not a["dead"]:
+				if q == 0:
+					main.aid.give(a, n, k)
+					return
+				q -= 1
+	elif rem.has(u):
+		_ev(["l", u, snappedf(n, 0.1), snappedf(k, 0.001)])
 
 ## 参加者：与えた傷をためておき、まとめてホストへ送る
 func hit(i: int, d: float, el: String = "phys") -> void:
@@ -1118,6 +1154,9 @@ func _snap(s: Dictionary) -> void:
 						main._enemy_hit(ty, float(e[4]))
 					else:
 						main.hurt_player(float(e[4]), String(e[5]))
+			"l":
+				if String(e[2]) == cl.uid:
+					main.aid.recv(float(e[3]), float(e[4]))
 			"r":
 				main.add_ring(Vector2(float(e[2]), float(e[3])), float(e[4]), float(e[5]), Color(String(e[6])))
 			"p":

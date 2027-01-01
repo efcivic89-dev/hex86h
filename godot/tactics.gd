@@ -290,6 +290,8 @@ func heal(a: Dictionary) -> void:
 	for b in m.mact:
 		if not b["dead"] and not b.has("remote"):
 			L.append([_frac(b), b])
+		elif b.has("remote") and not b["dead"] and not bool(b.get("vil", false)) and float(b["hp"]) > 0.0 and Vector2(b["p"]).distance_to(a["p"]) < 12.0:
+			L.append([_frac(b), b])          # 協力プレイの仲間
 	if L.is_empty():
 		return
 	L.sort_custom(func(x, y): return x[0] < y[0])
@@ -327,6 +329,10 @@ func _mend(b, k: float, col: Color) -> void:
 		m.php = minf(m.pmaxhp, m.php + m.pmaxhp * k)
 		m.ftext(m.ppos, "+%d" % int(m.pmaxhp * k), Color(0.48, 1.0, 0.6), 13)
 		m.add_ring(m.ppos, 1.6, 0.45, col)
+	elif b.has("remote"):
+		if float(b["hp"]) < float(b["max"]):
+			m.aid.give(b, 0.0, k)
+			m.add_ring(b["p"], 1.3, 0.4, col)
 	elif float(b["hp"]) < float(b["max"]):
 		b["hp"] = minf(float(b["max"]), float(b["hp"]) + float(b["max"]) * k)
 		m.ftext(b["p"], "+%d" % int(float(b["max"]) * k), Color(0.48, 1.0, 0.6), 12)

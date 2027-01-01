@@ -63,13 +63,13 @@ func st_rect() -> Rect2:
 func _mercs() -> Array:
 	var o: Array = []
 	for a in main.mact:
-		if not a.has("remote") and o.size() < 4:
+		if o.size() < main.aid.MAXN:
 			o.append(a)
 	return o
 
 func merc_rect(i: int) -> Rect2:
 	var r := st_rect()
-	return Rect2(r.position.x, st_ic().end.y + 3.0 + float(i) * 19.0 * K(), r.size.x, 18.0 * K())
+	return Rect2(r.position.x, st_ic().end.y + 3.0 + float(i) * 27.0 * K(), r.size.x, 25.0 * K())
 
 ## 受けている効果のアイコンの段（体力のすぐ下）
 func st_ic() -> Rect2:
@@ -211,6 +211,14 @@ func _down(id: int, p: Vector2) -> void:
 		return
 	if main.stat_icons().tap(p):
 		return
+	# ライフゲージを押すと、回復の技をかける相手になる
+	if st_rect().has_point(p):
+		main.aid.click(0)
+		return
+	for mi in _mercs().size():
+		if merc_rect(mi).grow(1.0).has_point(p):
+			main.aid.click(mi + 1)
+			return
 	for k in 4:
 		if (k < 2 or int(main.pots[main.POT_T[k]]) > 0) and p.distance_to(pot_c(k)) <= POT_R + 6.0:
 			main.drink_pot(main.POT_T[k])
@@ -500,7 +508,8 @@ func draw(h: Control, v: Vector2, font: Font) -> void:
 	var kk := K()
 	var r := st_rect()
 	h.draw_rect(r, Color(0.03, 0.022, 0.018, 0.62))
-	h.draw_rect(r, Color(0.42, 0.32, 0.18, 0.8), false, 1.5)
+	var meon: bool = not main.mact.is_empty() and main.aid.sel() == null and main.aid.can_one()      # 回復の相手が自分
+	h.draw_rect(r, Color(0.45, 1.0, 0.55) if meon else Color(0.42, 0.32, 0.18, 0.8), false, 2.0 if meon else 1.5)
 	var fs := int(13.0 * kk)
 	_txt(h, font, r.position + Vector2(5.0, 12.5 * kk), "Lv %d" % main.plvl, fs, Color(0.97, 0.88, 0.66), 0.0, 0)
 	_txt(h, font, r.position + Vector2(0.0, 12.5 * kk), "%dG" % main.gold, fs, Color(0.91, 0.75, 0.42), r.size.x - 5.0, 2)
@@ -511,11 +520,7 @@ func draw(h: Control, v: Vector2, font: Font) -> void:
 	var ms := _mercs()
 	for i in ms.size():
 		var q := merc_rect(i)
-		var a: Dictionary = ms[i]
-		var dead: bool = a["dead"]
-		h.draw_rect(q, Color(0.03, 0.022, 0.018, 0.55))
-		_txt(h, font, q.position + Vector2(5.0, 13.0 * kk), String(a["name"]), int(12.0 * kk), Color(0.6, 0.5, 0.46) if dead else Color(0.93, 0.87, 0.74), 84.0 * kk, 0)
-		_mini(h, font, Rect2(q.position + Vector2(90.0 * kk, 4.0 * kk), Vector2(q.size.x - 94.0 * kk, 10.0 * kk)), 0.0 if dead else float(a["hp"]) / maxf(1.0, float(a["max"])), Color(0.24, 0.58, 0.24), "復帰まち" if dead else "", int(10.0 * kk))
+		main.aid.row(h, font, q, ms[i], int(13.0 * kk))
 	# 三本線と、ふきだし
 	var hb := ham()
 	_btn(h, hb, "", menu, font)

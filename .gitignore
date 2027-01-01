@@ -3,3 +3,4 @@ godot/.godot/
 *.keystore
 *.jks
 *.p12
+__pycache__/
