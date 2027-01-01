@@ -69,7 +69,12 @@ func _mercs() -> Array:
 
 func merc_rect(i: int) -> Rect2:
 	var r := st_rect()
-	return Rect2(r.position.x, r.end.y + 3.0 + float(i) * 19.0 * K(), r.size.x, 18.0 * K())
+	return Rect2(r.position.x, st_ic().end.y + 3.0 + float(i) * 19.0 * K(), r.size.x, 18.0 * K())
+
+## 受けている効果のアイコンの段（体力のすぐ下）
+func st_ic() -> Rect2:
+	var r := st_rect()
+	return Rect2(r.position.x, r.end.y + 3.0, r.size.x, r.size.x / 6.0 - 3.0 + (r.size.x / 6.0 + 1.0 if main.stat_icons().rows > 1 else 0.0))
 
 ## 三本線（メニュー）と、ふきだし（チャット）
 func ham() -> Rect2:
@@ -79,7 +84,7 @@ func say_btn() -> Rect2:
 
 ## チャットの窓の上の端：傭兵と、精霊の品のボタンの下
 func chat_y() -> float:
-	var y := st_rect().end.y + 8.0
+	var y := st_ic().end.y + 8.0
 	var n := _mercs().size()
 	if n > 0:
 		y = merc_rect(n - 1).end.y + 6.0
@@ -88,14 +93,14 @@ func chat_y() -> float:
 func evi_n() -> int:
 	var n := 0
 	for k in main.EVI_K:
-		if int(main.evi[k]) > 0 or float(main.ev3t.get(k, 0.0)) > 0.0:
+		if int(main.evi[k]) > 0:
 			n += 1
 	return n
 
 func evi_rect(k: int) -> Rect2:
 	var n := 0
 	for i in k:
-		if int(main.evi[main.EVI_K[i]]) > 0 or float(main.ev3t.get(main.EVI_K[i], 0.0)) > 0.0:
+		if int(main.evi[main.EVI_K[i]]) > 0:
 			n += 1
 	return Rect2(ham().position.x, 60.0 + float(n) * 40.0, 210.0, 36.0)
 
@@ -203,6 +208,8 @@ func _down(id: int, p: Vector2) -> void:
 			main.talk.sleep()
 		else:
 			main.talk.wake()
+		return
+	if main.stat_icons().tap(p):
 		return
 	for k in 4:
 		if (k < 2 or int(main.pots[main.POT_T[k]]) > 0) and p.distance_to(pot_c(k)) <= POT_R + 6.0:
@@ -500,6 +507,7 @@ func draw(h: Control, v: Vector2, font: Font) -> void:
 	_mini(h, font, Rect2(r.position + Vector2(4, 16.0 * kk), Vector2(r.size.x - 8.0, 13.0 * kk)), main.php / maxf(1.0, main.pmaxhp), Color(0.70, 0.10, 0.08), "%d / %d" % [mini(int(ceil(main.php)), int(main.pmaxhp)), int(main.pmaxhp)], int(12.0 * kk))
 	_mini(h, font, Rect2(r.position + Vector2(4, 30.0 * kk), Vector2(r.size.x - 8.0, 8.0 * kk)), main.pmp / maxf(1.0, main.pmaxmp), Color(0.16, 0.34, 0.85), "", fs)
 	_mini(h, font, Rect2(r.position + Vector2(4, 39.5 * kk), Vector2(r.size.x - 8.0, 2.5 * kk)), main.pxp / maxf(1.0, main.xp_need(main.plvl)), Color(0.82, 0.65, 0.3), "", fs)
+	main.stat_icons().draw(h, font, st_ic().position, st_ic().size.x / 6.0 - 3.0, 6, int(12.0 * kk), st_ic().size.x / 6.0 + 1.0)
 	var ms := _mercs()
 	for i in ms.size():
 		var q := merc_rect(i)

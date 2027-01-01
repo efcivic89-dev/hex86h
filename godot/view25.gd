@@ -715,6 +715,13 @@ func proj(p: Vector2, h: float = 0.0) -> Vector2:
 	var c := vs * 0.5
 	return c + (s - c) / z
 
+## 3Dの1点を、2Dの重ね描きの座標へ
+func proj3(p3: Vector3) -> Vector2:
+	if cam3.is_position_behind(p3):
+		return Vector2(-6000, -6000)
+	var c: Vector2 = main.get_viewport().get_visible_rect().size * 0.5
+	return c + (cam3.unproject_position(p3) * k - c) / float(main.cam.zoom.x)
+
 func unproj(s: Vector2) -> Vector2:
 	var vs: Vector2 = main.get_viewport().get_visible_rect().size
 	var z: float = main.cam.zoom.x

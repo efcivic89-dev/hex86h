@@ -79,7 +79,7 @@ func _marks(n: Node2D) -> void:
 			continue
 		var t: float = k["t"]
 		var big: bool = k["big"]
-		var c: Vector2 = m.top_of(m.e_pos[i], 2.45 if big else 2.2, 104.0 if big else 90.0)
+		var c: Vector2 = m.top_of(_vis(i), 2.45 if big else 2.2, 104.0 if big else 90.0)
 		if c.x < -5000.0:
 			continue
 		# 画面の外にいるときは、画面のふちに出して方向を知らせる
@@ -119,6 +119,7 @@ func reset() -> void:
 	fs = {}
 	eyes = 0.0
 	n_eye = 0
+	_lit_off(true)
 
 func _p(nm: String, db: float = 0.0, pit: float = 1.0) -> void:
 	if m.snd != null:
@@ -710,26 +711,30 @@ func _steps(dt: float, fear: int, vil: bool) -> void:
 func draw(n: Node2D) -> void:
 	_marks(n)
 	var t: float = m.t_total
-	if m.glow_tex != null:
-		for i in st:
-			var s: Dictionary = st[i]
-			if not (String(s["k"]) in ["stare", "snipe", "edge", "crawl"]):
-				continue
-			var q: Vector2 = m.e_pos[i]
-			if q.distance_to(m.ppos) > 15.0:
-				continue
-			var c: Vector2 = m.top_of(q, 1.62, 62.0)
+	_lit_off()
+	for i in st:
+		var s: Dictionary = st[i]
+		if not (String(s["k"]) in GLARE):
+			continue
+		var q: Vector2 = m.e_pos[i]
+		if q.distance_to(m.ppos) > 15.0:
+			continue
+		var c := Vector2(-6000, -6000)
+		if lit.has(i):           # 目は3Dで顔に付いている。ここでは、狙う光の始まりだけ使う
+			c = m.v25.proj3(lit[i]["c"])
+		else:                    # 3Dの体がない画質：体の見た目の位置から出す
+			c = m.top_of(_vis(i), 1.62, 62.0) + Vector2(0, -45.0 * float(air.get(i, 0.0)))
 			if c.x < -5000.0:
 				continue
-			# 闇に光る両目
-			var a := clampf((t - float(s.get("t0", t - 1.0))) / 0.5, 0.0, 1.0) * (0.0 if fposmod(t * 0.37 + float(i) * 0.31, 1.0) < 0.05 else 1.0)
-			for z in [-3.2, 3.2]:
-				var e := c + Vector2(z, 0)
-				n.draw_texture_rect(m.glow_tex, Rect2(e - Vector2(9, 9), Vector2(18, 18)), false, Color(1.0, 0.10, 0.05, 0.75 * a))
-				n.draw_circle(e, 1.5, Color(1.0, 0.75, 0.55, a))
-			if String(s["k"]) == "snipe" and bool(s.get("aim", false)):
-				var w := clampf(1.0 - (float(s["cd"]) - t) / 0.75, 0.0, 1.0)
-				n.draw_line(c, m.top_of(m.ppos, 1.1, 42.0), Color(1.0, 0.12, 0.06, 0.12 + 0.45 * w), 1.0 + 1.5 * w)
+			var a := _glare(i, s)
+			if m.glow_tex != null:
+				for z in [-3.2, 3.2]:
+					var e := c + Vector2(z, 0)
+					n.draw_texture_rect(m.glow_tex, Rect2(e - Vector2(9, 9), Vector2(18, 18)), false, Color(1.0, 0.10, 0.05, 0.75 * a))
+					n.draw_circle(e, 1.5, Color(1.0, 0.75, 0.55, a))
+		if c.x > -5000.0 and String(s["k"]) == "snipe" and bool(s.get("aim", false)):
+			var w := clampf(1.0 - (float(s["cd"]) - t) / 0.75, 0.0, 1.0)
+			n.draw_line(c, m.top_of(m.ppos, 1.1, 42.0), Color(1.0, 0.12, 0.06, 0.12 + 0.45 * w), 1.0 + 1.5 * w)
 	# 鎖
 	if not ch.is_empty():
 		var i: int = ch["i"]
@@ -766,6 +771,102 @@ func draw(n: Node2D) -> void:
 				n.draw_string_outline(f, c + Vector2(-60, -26), "鐘を鎮める…", HORIZONTAL_ALIGNMENT_CENTER, 120, 14, 5, Color(0, 0, 0, 0.9))
 				n.draw_string(f, c + Vector2(-60, -26), "鐘を鎮める…", HORIZONTAL_ALIGNMENT_CENTER, 120, 14, Color(1.0, 0.85, 0.6))
 
+# ================================================= 赤く光る両目：頭の骨に付けるので、走っても・首を傾けてもずれない
+const EyeMap = preload("res://eyemap.gd")
+const GLARE := ["stare", "snipe", "edge", "crawl", "leap", "drag"]
+const EYE_SH := "shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, shadows_disabled, depth_draw_never, fog_disabled;
+uniform float a = 0.0;
+void vertex() {
+	float s = length(MODEL_MATRIX[0].xyz);
+	vec4 c = VIEW_MATRIX * vec4(MODEL_MATRIX[3].xyz, 1.0);
+	c.xyz += normalize(-c.xyz) * 0.09;
+	c.xy += VERTEX.xy * s;
+	POSITION = PROJECTION_MATRIX * c;
+}
+void fragment() {
+	float r = length(UV - 0.5) * 2.0;
+	float px = fwidth(r);
+	float h = pow(clamp(1.0 - r, 0.0, 1.0), 2.6);
+	float k = 1.0 - smoothstep(max(0.085, px * 1.1), max(0.15, px * 2.4), r);
+	ALBEDO = (vec3(1.0, 0.06, 0.02) * h * 1.25 + vec3(1.0, 0.62, 0.42) * k * 1.3) * a;
+}"
+var lit := {}                  # 敵の番号 -> {n: [左, 右], mat, c: 両目の真ん中, f: 最後に合わせたコマ}
+var eye_sh: Shader = null
+var eye_qm: QuadMesh = null
+
+## 光の強さ（じわっと付いて、ときどきまばたきする）
+func _glare(i: int, s: Dictionary) -> float:
+	var t: float = m.t_total
+	return clampf((t - float(s.get("t1", s.get("t0", t - 1.0)))) / 0.5, 0.0, 1.0) * (0.0 if fposmod(t * 0.37 + float(i) * 0.31, 1.0) < 0.05 else 1.0)
+
+## 敵の、画面に見えている位置（なめらかに追わせた後のもの）
+func _vis(i: int) -> Vector2:
+	if m.v25 != null:
+		var k := "e%d" % i
+		if m.v25.stage != null and m.v25.stage.rigs.has(k):
+			return m.v25.stage.rigs[k].get("vis", m.e_pos[i])
+		if m.v25.rigs.has(k) and m.v25.hq == false:
+			return m.v25.rigs[k].get("vis", m.e_pos[i])
+	return m.e_pos[i]
+
+## 合わせられなくなった目（倒れた・遠い・もう見ていない）を消す
+func _lit_off(all: bool = false) -> void:
+	var fr := Engine.get_process_frames()
+	for i in lit.keys():
+		if all or fr - int(lit[i]["f"]) > 1:
+			for n in lit[i]["n"]:
+				if is_instance_valid(n):
+					n.queue_free()
+			lit.erase(i)
+
+## 体の動きを決めたあとで呼ぶ：頭の骨の今の向きから、両目の位置を合わせる
+func _eyes3(i: int, e: Dictionary, s, ter) -> void:
+	if s == null or not (String(s["k"]) in GLARE) or not e["rig"]["root"].visible:
+		return
+	var em: Array = EyeMap.E.get(String(e["nm"]), [])
+	if em.is_empty():
+		return
+	if not e.has("sk"):
+		e["sk"] = ter._sk(e["rig"])
+	var sk: Skeleton3D = e["sk"]
+	if sk == null:
+		return
+	if not e.has("eb"):
+		e["eb"] = sk.find_bone(String(em[0]))
+	if int(e["eb"]) < 0:
+		return
+	if not s.has("t1"):
+		s["t1"] = s.get("t0", m.t_total)        # 跳ぶときに t0 が変わっても、光り直さない
+	if not lit.has(i):
+		if eye_sh == null:
+			eye_sh = Shader.new()
+			eye_sh.code = EYE_SH
+			eye_qm = QuadMesh.new()
+		var mt := ShaderMaterial.new()
+		mt.shader = eye_sh
+		var ns: Array = []
+		for k in 2:
+			var q := MeshInstance3D.new()
+			q.mesh = eye_qm
+			q.material_override = mt
+			q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			q.extra_cull_margin = 0.5
+			ter.s.root.add_child(q)
+			ns.append(q)
+		lit[i] = {"n": ns, "mat": mt, "c": Vector3.ZERO, "f": 0}
+	var l: Dictionary = lit[i]
+	var xf: Transform3D = sk.global_transform * sk.get_bone_global_pose(int(e["eb"]))
+	var v: Vector3 = em[1]
+	var p0: Vector3 = xf * v
+	var p1: Vector3 = xf * Vector3(-v.x, v.y, v.z)
+	var z := 0.20 * clampf(p0.distance_to(p1) / 0.075, 0.9, 1.8)
+	for k in 2:
+		l["n"][k].global_transform = Transform3D(Basis.from_scale(Vector3.ONE * z), p0 if k == 0 else p1)
+	l["c"] = (p0 + p1) * 0.5
+	l["f"] = Engine.get_process_frames()
+	l["mat"].set_shader_parameter("a", _glare(i, s))
+
 ## 3D：首の傾き・崖での前のめり・鐘
 func pose(i: int, e: Dictionary, ter, dt: float) -> void:
 	if e.is_empty():
@@ -789,6 +890,7 @@ func pose(i: int, e: Dictionary, ter, dt: float) -> void:
 		var q: float = clampf((m.t_total - float(s.get("t0", 0.0)) - 0.55) / 0.10, 0.0, 1.0)       # ぐいっ、と急に傾く
 		if e["sk"] != null and q > 0.0:
 			ter._turn(e["sk"], "head", 0.12, 0.85 * q * (1.0 if i % 2 == 0 else -1.0), 0.0)
+	_eyes3(i, e, s, ter)
 
 func props(sg) -> void:
 	for k in bells.size():

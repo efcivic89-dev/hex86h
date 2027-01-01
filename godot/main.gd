@@ -578,6 +578,8 @@ var story = null             # 物語（動画・字幕・目的）
 const Terrain = preload("res://terrain.gd")
 const EvCard = preload("res://evcard.gd")
 const Eyes = preload("res://eyes.gd")
+const Status = preload("res://status.gd")
+var stat_ic = null          # 受けている効果のアイコン
 const Dread = preload("res://dread.gd")
 const Nav = preload("res://nav.gd")
 var nv
@@ -624,6 +626,11 @@ var hor
 var tac = Tactics.new()      # 護衛と敵の戦いの判断
 var doll: Node = null       # 装備画面の人物
 const ICO_RAR := ["normal", "magic", "rare", "unique", "set", "elite", "class"]
+
+func stat_icons():
+	if stat_ic == null:
+		stat_ic = Status.new(self)
+	return stat_ic
 
 ## 技アイコンの切り出し位置（ブラウザ版の icoCv を焼いた一覧画像）
 func ico_sk(id: String) -> Rect2:
@@ -13203,6 +13210,7 @@ class Hud extends Control:
 			main.tch.draw(self, vs, font)
 		else:
 			_hud_pc(vs, font)
+			main.stat_icons().draw(self, font, Vector2(212.0, vs.y - 158.0), 32.0, 9, 12, -36.0)
 			_ctx_btn(font)
 		var ox := (vs.x - 1280.0) * 0.5
 		var oy := vs.y - 720.0
@@ -13229,12 +13237,13 @@ class Hud extends Control:
 			var kk: String = main.EVI_K[ek]
 			var cnt: int = main.evi[kk]
 			var left: float = main.ev3t.get(kk, 0.0)
-			if cnt <= 0 and left <= 0.0:
+			if cnt <= 0:          # 使い切った物の残り時間は、体力のそばのアイコンに出る
 				continue
 			var eb: Rect2 = main.evi_btn(ek)
 			var ecol: Color = main.EVI_C[kk]
 			_stone(eb, Color(0.07, 0.05, 0.04, 0.85), Color(ecol.r, ecol.g, ecol.b, 0.9 if left > 0.0 else 0.5), 1.5)
 			draw_string(font, eb.position + (Vector2(10, 25) if tab else Vector2(6, 18)), "%s%s ×%d%s" % ["" if tab else "%d " % (ek + 5), String(main.EVI_N[kk]), cnt, ("  %d秒" % int(ceil(left))) if left > 0.0 else ""], HORIZONTAL_ALIGNMENT_LEFT, eb.size.x - 8.0, 19 if tab else 11, ecol)
+		main.stat_icons().draw_tip(self, font, vs, get_process_delta_time())
 		if tab:
 			main.tch.draw_menu(self, font)
 		var fq := 18 if tab else 12
