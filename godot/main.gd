@@ -731,6 +731,7 @@ func _gs_save() -> void:
 		f.store_string(JSON.stringify(gs))
 
 func _gs_apply() -> void:
+	_ehp_live()
 	if grade_mat:
 		grade_mat.set_shader_parameter("bright", float(gs["bright"]))
 		grade_mat.set_shader_parameter("bloom", float(gs["bloom"]))
@@ -1641,7 +1642,7 @@ func _spawn_boss() -> void:
 	var ml := area_lvl + 2 + (5 if mode == "ghost" else 0)
 	var mt: Dictionary = MonData.MT[bd[0]]
 	var ex: Array = MonData.EXT.get(bd[0], [10.0, 30.0, 1.0])
-	var mx: float = round(float(mt["hp"]) * (1.0 + 0.16 * float(ml - 1)) * Areas.DHP[diff] * float(bd[1]))
+	var mx: float = round(float(mt["hp"]) * (1.0 + 0.16 * float(ml - 1)) * Areas.DHP[diff] * float(bd[1]) * ehp_k(ml, true))
 	var dm: float = (float(mt["dmg"][0]) + float(mt["dmg"][1])) * 0.5 * (1.0 + 0.07 * float(ml - 1)) * Areas.DDMG[diff] * float(bd[2])
 	boss = {"p": boss_c, "hp": mx, "max": mx, "name": bn, "alive": true, "nova": 4.0, "tele": 0.0, "type": bd[0], "dmg": dm, "spd": float(mt["spd"]) * 1.2,
 		"rng": float(mt["rng"]), "acd": float(mt["cd"]), "cd": 1.0, "ar": float(ex[1]) * (1.0 + float(ml) * 0.06), "sp": bd[3], "spT": rng.randf_range(3.0, 5.0), "cs": "", "own": [],
@@ -5630,7 +5631,7 @@ func _build_enemies() -> void:
 			e_cd[placed] = rng.randf_range(0.2, 1.0)
 			# makeMon の式：通常の敵はダメージ 0.65 倍、精鋭は等倍×1.3
 			e_dmg[placed] = (float(mt["dmg"][0]) + float(mt["dmg"][1])) * 0.5 * (1.3 if is_ch else 0.65) * (1.0 + 0.07 * float(ml - 1)) * Areas.DDMG[diff] * (2.2 if mode == "ghost" else 1.0)
-			e_hp[placed] = float(mt["hp"]) * (1.0 + 0.16 * float(ml - 1)) * Areas.DHP[diff]
+			e_hp[placed] = float(mt["hp"]) * (1.0 + 0.16 * float(ml - 1)) * Areas.DHP[diff] * ehp_k(ml)
 			if mode == "cow":
 				e_hp[placed] *= 1.2
 			elif mode == "ghost":
@@ -5722,6 +5723,27 @@ func _roll_vi(ml: int) -> int:
 	return 0
 
 ## 敵を1体その場に出す（分裂・眷属召喚）。空きが無ければ倒れた敵の枠を使う。出せなければ -1
+## 敵のしぶとさ：深い階ほど主人公の技が伸びるので、体力の倍率も上げる（攻撃力・防御力は変えない）。
+## 主はもともと長く戦えるので、上げ幅はひかえめ。設定の「敵の体力」もここで掛ける
+var ehp_now := 1.0      # いまいる敵に掛かっている、設定の倍率
+func ehp_k(lv: int, is_boss: bool = false) -> float:
+	ehp_now = 1.0 if is_guest() else float(gs["ehp"])
+	var k := minf(2.4, 1.5 + 0.05 * float(lv - 1))
+	return (1.0 + (k - 1.0) * 0.5 if is_boss else k) * ehp_now
+
+## 設定の「敵の体力」を変えたら、いまいる敵にもすぐ効かせる
+func _ehp_live() -> void:
+	if is_guest() or is_equal_approx(ehp_now, float(gs["ehp"])):
+		return
+	var r := float(gs["ehp"]) / maxf(0.01, ehp_now)
+	ehp_now = float(gs["ehp"])
+	for i in e_count:
+		e_hp[i] *= r
+		e_max[i] *= r
+	if not boss.is_empty():
+		boss["hp"] = float(boss["hp"]) * r
+		boss["max"] = float(boss["max"]) * r
+
 func spawn_enemy(tname: String, at: Vector2, hp_m: float, tr = null, src: int = -1, force: int = -1) -> int:
 	var idx := -1
 	if is_guest() and not net.allow:
@@ -5758,7 +5780,7 @@ func spawn_enemy(tname: String, at: Vector2, hp_m: float, tr = null, src: int = 
 	e_acd[idx] = float(mt["cd"])
 	e_cd[idx] = rng.randf_range(0.4, 1.0)
 	e_dmg[idx] = (float(mt["dmg"][0]) + float(mt["dmg"][1])) * 0.5 * 0.65 * (1.0 + 0.07 * float(area_lvl - 1)) * Areas.DDMG[diff]
-	e_hp[idx] = float(mt["hp"]) * (1.0 + 0.16 * float(area_lvl - 1)) * Areas.DHP[diff] * hp_m * float(gs["ehp"])
+	e_hp[idx] = float(mt["hp"]) * (1.0 + 0.16 * float(area_lvl - 1)) * Areas.DHP[diff] * hp_m * ehp_k(area_lvl)
 	e_max[idx] = e_hp[idx]
 	e_el[idx] = 0
 	e_mod[idx] = 0

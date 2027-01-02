@@ -1133,6 +1133,7 @@ func _snap(s: Dictionary) -> void:
 			continue
 		tx[i] = [p, float(e[5]) / 10.0, int(e[4]) & 2]
 		main.e_hp[i] = float(e[3])
+		main.e_max[i] = maxf(main.e_max[i], main.e_hp[i])      # 体力の設定がホストと違っても、ゲージを合わせる
 		if main.e_pos[i].distance_to(p) > 5.0:
 			main.e_pos[i] = p
 	var b = s.get("b")
